@@ -1,1 +1,200 @@
-//! Configuration loading. Implemented in Task 2.
+use crate::error::{Error, Result};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use serde::Deserialize;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    Reveal,
+    Grade(u8),
+    Replay,
+    Undo,
+    Suspend,
+    Quit,
+    ScrollUp,
+    ScrollDown,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub anki_url: String,
+    pub autoplay: bool,
+    pub default_code_language: String,
+    pub keys: Keymap,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            anki_url: "http://127.0.0.1:8765".to_string(),
+            autoplay: true,
+            default_code_language: "JavaScript".to_string(),
+            keys: Keymap::default(),
+        }
+    }
+}
+
+impl Config {
+    pub fn load() -> Result<Config> {
+        let dir = directories::BaseDirs::new()
+            .ok_or_else(|| Error::Config("no home directory".into()))?;
+        let path = dir.config_dir().join("tanki/config.toml");
+        match std::fs::read_to_string(&path) {
+            Ok(s) => toml::from_str(&s).map_err(|e| Error::Config(e.to_string())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(e) => Err(Error::Io(e)),
+        }
+    }
+}
+
+/// A key binding described in config as a string like "space", "1", "u", "ctrl-z".
+#[derive(Debug, Clone, Deserialize)]
+#[serde(transparent)]
+pub struct KeyBinding(String);
+
+impl KeyBinding {
+    fn matches(&self, key: KeyEvent) -> bool {
+        parse_binding(&self.0).is_some_and(|(code, mods)| key.code == code && key.modifiers == mods)
+    }
+}
+
+fn parse_binding(s: &str) -> Option<(KeyCode, KeyModifiers)> {
+    let mut mods = KeyModifiers::NONE;
+    let mut parts: Vec<&str> = s.split('-').collect();
+    let main = parts.pop()?;
+    for m in parts {
+        match m.to_ascii_lowercase().as_str() {
+            "ctrl" => mods |= KeyModifiers::CONTROL,
+            "alt" => mods |= KeyModifiers::ALT,
+            "shift" => mods |= KeyModifiers::SHIFT,
+            _ => return None,
+        }
+    }
+    let code = match main.to_ascii_lowercase().as_str() {
+        "space" => KeyCode::Char(' '),
+        "enter" => KeyCode::Enter,
+        "up" => KeyCode::Up,
+        "down" => KeyCode::Down,
+        other if other.chars().count() == 1 => KeyCode::Char(other.chars().next().unwrap()),
+        _ => return None,
+    };
+    Some((code, mods))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Keymap {
+    pub reveal: Vec<KeyBinding>,
+    pub again: Vec<KeyBinding>,
+    pub hard: Vec<KeyBinding>,
+    pub good: Vec<KeyBinding>,
+    pub easy: Vec<KeyBinding>,
+    pub replay: Vec<KeyBinding>,
+    pub undo: Vec<KeyBinding>,
+    pub suspend: Vec<KeyBinding>,
+    pub quit: Vec<KeyBinding>,
+    pub scroll_up: Vec<KeyBinding>,
+    pub scroll_down: Vec<KeyBinding>,
+}
+
+fn b(s: &str) -> KeyBinding {
+    KeyBinding(s.to_string())
+}
+
+impl Default for Keymap {
+    fn default() -> Self {
+        Keymap {
+            reveal: vec![b("space"), b("enter")],
+            again: vec![b("1")],
+            hard: vec![b("2")],
+            good: vec![b("3")],
+            easy: vec![b("4")],
+            replay: vec![b("r")],
+            undo: vec![b("u")],
+            suspend: vec![b("s")],
+            quit: vec![b("q")],
+            scroll_up: vec![b("k"), b("up")],
+            scroll_down: vec![b("j"), b("down")],
+        }
+    }
+}
+
+impl Keymap {
+    pub fn action_for(&self, key: KeyEvent) -> Option<Action> {
+        let any = |v: &Vec<KeyBinding>| v.iter().any(|kb| kb.matches(key));
+        if any(&self.quit) {
+            return Some(Action::Quit);
+        }
+        if any(&self.reveal) {
+            return Some(Action::Reveal);
+        }
+        if any(&self.again) {
+            return Some(Action::Grade(1));
+        }
+        if any(&self.hard) {
+            return Some(Action::Grade(2));
+        }
+        if any(&self.good) {
+            return Some(Action::Grade(3));
+        }
+        if any(&self.easy) {
+            return Some(Action::Grade(4));
+        }
+        if any(&self.replay) {
+            return Some(Action::Replay);
+        }
+        if any(&self.undo) {
+            return Some(Action::Undo);
+        }
+        if any(&self.suspend) {
+            return Some(Action::Suspend);
+        }
+        if any(&self.scroll_up) {
+            return Some(Action::ScrollUp);
+        }
+        if any(&self.scroll_down) {
+            return Some(Action::ScrollDown);
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_sensible() {
+        let c = Config::default();
+        assert_eq!(c.anki_url, "http://127.0.0.1:8765");
+        assert!(c.autoplay);
+        assert_eq!(c.default_code_language, "JavaScript");
+    }
+
+    #[test]
+    fn partial_toml_merges_over_defaults() {
+        let toml = r#"
+autoplay = false
+anki_url = "http://localhost:9000"
+"#;
+        let c: Config = toml::from_str(toml).unwrap();
+        assert!(!c.autoplay);
+        assert_eq!(c.anki_url, "http://localhost:9000");
+        // untouched field keeps its default
+        assert_eq!(c.default_code_language, "JavaScript");
+    }
+
+    #[test]
+    fn space_maps_to_reveal_by_default() {
+        let c = Config::default();
+        let space = KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE);
+        assert_eq!(c.keys.action_for(space), Some(Action::Reveal));
+    }
+
+    #[test]
+    fn digits_map_to_grades() {
+        let c = Config::default();
+        let one = KeyEvent::new(KeyCode::Char('1'), KeyModifiers::NONE);
+        assert_eq!(c.keys.action_for(one), Some(Action::Grade(1)));
+    }
+}
