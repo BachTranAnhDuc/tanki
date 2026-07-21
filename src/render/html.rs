@@ -1,0 +1,180 @@
+use crate::render::media_refs::{extract_audio, extract_images};
+use crate::render::theme::Theme;
+use ratatui::style::Style;
+use ratatui::text::{Line, Span, Text};
+use scraper::{Html, Node};
+
+pub struct RenderedSide {
+    pub text: Text<'static>,
+    pub images: Vec<String>,
+    pub audio: Vec<String>,
+}
+
+struct Ctx<'a> {
+    theme: &'a Theme,
+    lines: Vec<Line<'static>>,
+    current: Vec<Span<'static>>,
+}
+
+impl<'a> Ctx<'a> {
+    fn push_span(&mut self, text: &str, style: Style) {
+        if !text.is_empty() {
+            self.current.push(Span::styled(text.to_string(), style));
+        }
+    }
+    fn break_line(&mut self) {
+        let spans = std::mem::take(&mut self.current);
+        self.lines.push(Line::from(spans));
+    }
+    fn ensure_block_break(&mut self) {
+        if !self.current.is_empty() {
+            self.break_line();
+        }
+    }
+}
+
+pub fn render_side(html: &str, theme: &Theme) -> RenderedSide {
+    let images = extract_images(html);
+    let audio = extract_audio(html);
+
+    let fragment = Html::parse_fragment(html);
+    let mut ctx = Ctx {
+        theme,
+        lines: Vec::new(),
+        current: Vec::new(),
+    };
+    let root = fragment.tree.root();
+    for child in root.children() {
+        walk(child, Style::default(), &mut ctx);
+    }
+    ctx.ensure_block_break();
+    if ctx.lines.is_empty() {
+        ctx.lines.push(Line::default());
+    }
+
+    RenderedSide {
+        text: Text::from(ctx.lines),
+        images,
+        audio,
+    }
+}
+
+fn walk(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
+    match node.value() {
+        Node::Text(t) => {
+            let collapsed = collapse_ws(t);
+            ctx.push_span(&collapsed, style);
+        }
+        Node::Element(el) => {
+            let name = el.name();
+            let class = el.attr("class").unwrap_or("");
+            match name {
+                "br" => ctx.break_line(),
+                "p" | "div" | "table" | "tr" | "h1" | "h2" | "h3" => {
+                    ctx.ensure_block_break();
+                    for c in node.children() {
+                        walk(c, style, ctx);
+                    }
+                    ctx.ensure_block_break();
+                }
+                "li" => {
+                    ctx.ensure_block_break();
+                    ctx.push_span("• ", style);
+                    for c in node.children() {
+                        walk(c, style, ctx);
+                    }
+                    ctx.ensure_block_break();
+                }
+                "img" => { /* stripped; recorded via extract_images */ }
+                "b" | "strong" => descend(node, style.patch(ctx.theme.bold), ctx),
+                "i" | "em" => descend(node, style.patch(ctx.theme.italic), ctx),
+                "a" => descend(node, style.patch(ctx.theme.link), ctx),
+                "code" | "pre" => descend(node, style.patch(ctx.theme.code), ctx),
+                _ if class.split_whitespace().any(|c| c == "cloze") => {
+                    descend(node, style.patch(ctx.theme.cloze), ctx)
+                }
+                _ => descend(node, style, ctx),
+            }
+        }
+        _ => {}
+    }
+}
+
+fn descend(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
+    for c in node.children() {
+        walk(c, style, ctx);
+    }
+}
+
+fn collapse_ws(s: &str) -> String {
+    let mut out = String::new();
+    let mut prev_space = false;
+    for ch in s.chars() {
+        if ch.is_whitespace() {
+            if !prev_space {
+                out.push(' ');
+            }
+            prev_space = true;
+        } else {
+            out.push(ch);
+            prev_space = false;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plain(side: &RenderedSide) -> String {
+        side.text
+            .lines
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn bold_becomes_bold_span() {
+        let r = render_side("<b>hi</b>", &Theme::default());
+        let span = &r.text.lines[0].spans[0];
+        assert_eq!(span.content.as_ref(), "hi");
+        assert!(span
+            .style
+            .add_modifier
+            .contains(ratatui::style::Modifier::BOLD));
+    }
+
+    #[test]
+    fn paragraphs_break_lines() {
+        let r = render_side("<p>one</p><p>two</p>", &Theme::default());
+        assert_eq!(plain(&r), "one\ntwo");
+    }
+
+    #[test]
+    fn cloze_span_is_styled_and_kept() {
+        let r = render_side(r#"<span class="cloze">[...]</span>"#, &Theme::default());
+        assert_eq!(plain(&r), "[...]");
+        assert_eq!(r.text.lines[0].spans[0].style.fg, Theme::default().cloze.fg);
+    }
+
+    #[test]
+    fn list_items_get_bullets() {
+        let r = render_side("<ul><li>a</li><li>b</li></ul>", &Theme::default());
+        assert_eq!(plain(&r), "• a\n• b");
+    }
+
+    #[test]
+    fn img_is_stripped_and_recorded() {
+        let r = render_side(r#"<p>see <img src="c.svg"></p>"#, &Theme::default());
+        assert_eq!(r.images, vec!["c.svg"]);
+        assert!(!plain(&r).contains("img"));
+    }
+}
