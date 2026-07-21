@@ -95,6 +95,10 @@ impl<C: AnkiClient> App<C> {
         self.quit
     }
 
+    pub fn config_keymap_action(&self, key: crossterm::event::KeyEvent) -> Option<Action> {
+        self.config.keys.action_for(key)
+    }
+
     pub fn start(&mut self) -> Result<()> {
         let stats = self.client.deck_stats()?;
         let mut top: Vec<&DeckStat> = stats
