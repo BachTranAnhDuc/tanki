@@ -12,6 +12,9 @@ pub struct FakeClient {
     pub queue: RefCell<Vec<Option<CurrentCard>>>,
     pub answered: RefCell<Vec<u8>>,
     pub reviews_started: RefCell<Vec<String>>,
+    /// When set, `gui_undo` returns an error (simulates AnkiConnect's
+    /// "nothing to undo") so tests can exercise the tolerant-Undo path.
+    pub fail_undo: bool,
 }
 
 impl FakeClient {
@@ -21,6 +24,7 @@ impl FakeClient {
             queue: RefCell::new(queue),
             answered: RefCell::new(vec![]),
             reviews_started: RefCell::new(vec![]),
+            fail_undo: false,
         }
     }
 }
@@ -67,7 +71,11 @@ impl AnkiClient for FakeClient {
         Ok(true)
     }
     fn gui_undo(&self) -> Result<bool> {
-        Ok(true)
+        if self.fail_undo {
+            Err(crate::error::Error::AnkiConnect("nothing to undo".into()))
+        } else {
+            Ok(true)
+        }
     }
     fn suspend(&self, _card_ids: &[i64]) -> Result<bool> {
         Ok(true)

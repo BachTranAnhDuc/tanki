@@ -187,6 +187,11 @@ impl<C: AnkiClient> App<C> {
     }
 
     fn enter_front(&mut self, card: CurrentCard) {
+        // Fix B: always stop any clip from the previous card before this
+        // one's audio (if any) starts -- `play_all` no-ops when the new
+        // side has no audio, so without this a previous clip would keep
+        // playing over a silent card.
+        self.audio.stop();
         self.scroll = 0;
         let front = render_side(&card.question, &self.theme, &self.highlighter);
         if self.config.autoplay {
@@ -222,19 +227,42 @@ impl<C: AnkiClient> App<C> {
                     self.audio.play_all(&self.media_dir, &files.clone());
                 }
             }
-            Action::Reveal => self.reveal()?,
+            // Fix A: the spec keybinding table says space/enter reveals the
+            // answer, then (once already on the Back) grades Good. Without
+            // this branch, `reveal()` no-ops on `Side::Back` and the key
+            // does nothing.
+            Action::Reveal => {
+                if let Screen::Review {
+                    side: Side::Back, ..
+                } = &self.screen
+                {
+                    self.grade(3)?;
+                } else {
+                    self.reveal()?;
+                }
+            }
             Action::Grade(ease) => self.grade(ease)?,
             Action::Suspend => {
                 if let Screen::Review { card, .. } = &self.screen {
                     let id = card.card_id;
-                    self.client.suspend(&[id])?;
-                    self.grade_advance()?;
+                    // Fix E: tolerate a suspend error the same way Undo
+                    // does -- don't let it become a terminal Screen::Error,
+                    // but keep the advance-on-success behavior.
+                    if self.client.suspend(&[id]).is_ok() {
+                        self.grade_advance()?;
+                    }
                 }
             }
             Action::Undo => {
-                self.client.gui_undo()?;
-                if let Some(card) = self.client.gui_current_card()? {
-                    self.enter_front(card);
+                // Fix E: AnkiConnect's `guiUndo` errors when there's
+                // nothing to undo. A stray `u` must not propagate that
+                // error up through `handle()` into `Screen::Error` --
+                // best-effort: ignore failure and stay on the current
+                // card; only refetch/enter_front on success.
+                if self.client.gui_undo().is_ok() {
+                    if let Some(card) = self.client.gui_current_card()? {
+                        self.enter_front(card);
+                    }
                 }
             }
             // `handle()` intercepts `Action::Quit` globally before ever
@@ -281,18 +309,31 @@ impl<C: AnkiClient> App<C> {
                 *side = Side::Back;
                 *b = Some(back);
             }
+            // Fix H: a scrolled front must not carry its offset onto the
+            // answer side.
+            self.scroll = 0;
         }
         Ok(())
     }
 
     fn grade(&mut self, ease: u8) -> Result<()> {
-        if let Screen::Review {
-            side: Side::Back, ..
-        } = &self.screen
-        {
-            self.client.gui_answer_card(ease)?;
-            self.grade_advance()?;
+        // Fix D: `card.buttons` reflects how many grade buttons this
+        // specific card actually has (v3 scheduler is usually 4, but not
+        // guaranteed). Ignore an out-of-range ease rather than answering
+        // with a button that doesn't exist.
+        let buttons_len = match &self.screen {
+            Screen::Review {
+                side: Side::Back,
+                card,
+                ..
+            } => card.buttons.len(),
+            _ => return Ok(()),
+        };
+        if (ease as usize) > buttons_len {
+            return Ok(());
         }
+        self.client.gui_answer_card(ease)?;
+        self.grade_advance()?;
         Ok(())
     }
 
@@ -356,6 +397,21 @@ mod tests {
         }
     }
 
+    // Fix H: a scrolled front must not carry its scroll offset onto the
+    // answer side once revealed. Not explicitly required by the fix list's
+    // test plan, but cheap to cover directly.
+    #[test]
+    fn reveal_resets_scroll() {
+        let mut app = app_with(vec![some_card(1)]);
+        app.handle(Action::ScrollDown).unwrap(); // select deck -> front
+        app.handle(Action::Reveal).unwrap();
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::ScrollDown).unwrap();
+        assert!(app.scroll > 0);
+        app.handle(Action::Reveal).unwrap(); // reveal -> back, resets scroll
+        assert_eq!(app.scroll, 0);
+    }
+
     #[test]
     fn reveal_then_grade_advances_and_counts() {
         let mut app = app_with(vec![some_card(1), some_card(2)]);
@@ -402,6 +458,69 @@ mod tests {
         match app.screen {
             Screen::Done { reviewed } => assert_eq!(reviewed, 0),
             ref other => panic!("expected Done, got {other:?}"),
+        }
+    }
+
+    // Fix A: space/enter on the Back side must grade Good (spec-required),
+    // not no-op.
+    #[test]
+    fn space_on_back_grades_good() {
+        let mut app = app_with(vec![some_card(1), some_card(2)]);
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap(); // select deck -> front of card 1
+        app.handle(Action::Reveal).unwrap(); // reveal -> back of card 1
+        app.handle(Action::Reveal).unwrap(); // space on back -> grade Good -> advance
+        match &app.screen {
+            Screen::Review { card, side, .. } => {
+                assert_eq!(*side, Side::Front);
+                assert_eq!(card.card_id, 2);
+            }
+            other => panic!("expected review of next card, got {other:?}"),
+        }
+        assert_eq!(app.reviewed, 1);
+    }
+
+    // Fix D: grading beyond `card.buttons.len()` must be ignored, not
+    // treated as a valid ease.
+    #[test]
+    fn grade_beyond_button_count_is_ignored() {
+        let three_button_card = CurrentCard {
+            card_id: 1,
+            question: "<p>Q1</p>".into(),
+            answer: "<p>A1</p>".into(),
+            deck_name: "Deck".into(),
+            buttons: vec![1, 2, 3],
+            next_reviews: vec!["<1m".into(), "<10m".into(), "1d".into()],
+        };
+        let mut app = app_with(vec![Some(three_button_card)]);
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap(); // select deck -> front
+        app.handle(Action::Reveal).unwrap(); // reveal -> back
+        app.handle(Action::Grade(4)).unwrap(); // out of range for 3 buttons -> ignored
+        match &app.screen {
+            Screen::Review { card, side, .. } => {
+                assert_eq!(*side, Side::Back);
+                assert_eq!(card.card_id, 1);
+            }
+            other => panic!("expected still on same card, got {other:?}"),
+        }
+        assert_eq!(app.reviewed, 0);
+    }
+
+    // Fix E: a stray Undo when there's nothing to undo must not propagate
+    // an error (which would otherwise turn into Screen::Error and end the
+    // session) -- it should be a no-op that keeps the current card.
+    #[test]
+    fn undo_error_stays_in_review() {
+        let mut app = app_with(vec![some_card(1)]);
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap(); // select deck -> front of card 1
+        app.client.fail_undo = true;
+        let result = app.handle(Action::Undo);
+        assert!(result.is_ok());
+        match &app.screen {
+            Screen::Review { card, .. } => assert_eq!(card.card_id, 1),
+            other => panic!("expected still in review, got {other:?}"),
         }
     }
 }

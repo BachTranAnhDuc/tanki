@@ -1,6 +1,24 @@
 use crate::error::{Error, Result};
 use image::DynamicImage;
 use std::path::Path;
+use std::sync::{Arc, OnceLock};
+
+/// System fonts are expensive to enumerate (`load_system_fonts` walks the
+/// whole font directory tree) and `rasterize_svg` runs on the review hot
+/// path (`enter_front`/`reveal`). Load them once, lazily, and share the
+/// resulting database across every rasterization instead of reloading it
+/// per call.
+static FONTDB: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
+
+fn shared_fontdb() -> Arc<usvg::fontdb::Database> {
+    FONTDB
+        .get_or_init(|| {
+            let mut db = usvg::fontdb::Database::new();
+            db.load_system_fonts();
+            Arc::new(db)
+        })
+        .clone()
+}
 
 /// Load a media image by filename, resolved against `media_dir`.
 ///
@@ -27,8 +45,10 @@ pub fn load_image(media_dir: &Path, filename: &str) -> Result<DynamicImage> {
 
 fn rasterize_svg(path: &Path) -> Result<DynamicImage> {
     let data = std::fs::read(path)?;
-    let mut opt = usvg::Options::default();
-    opt.fontdb_mut().load_system_fonts();
+    let opt = usvg::Options {
+        fontdb: shared_fontdb(),
+        ..usvg::Options::default()
+    };
     let tree =
         usvg::Tree::from_data(&data, &opt).map_err(|e| Error::Media(format!("svg parse: {e}")))?;
     let size = tree.size().to_int_size();
@@ -56,6 +76,16 @@ mod tests {
         let img = load_image(&dir, "box.svg").unwrap();
         assert_eq!(img.width(), 20);
         assert_eq!(img.height(), 10);
+
+        // Fix C: rasterize a second time (and a second file) to confirm the
+        // shared, cached fontdb (populated on the call above) still
+        // produces correct output on reuse rather than only working once.
+        let svg2 = r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"><rect width="8" height="4" fill="blue"/></svg>"#;
+        let mut f2 = std::fs::File::create(dir.join("box2.svg")).unwrap();
+        f2.write_all(svg2.as_bytes()).unwrap();
+        let img2 = load_image(&dir, "box2.svg").unwrap();
+        assert_eq!(img2.width(), 8);
+        assert_eq!(img2.height(), 4);
     }
 
     #[test]

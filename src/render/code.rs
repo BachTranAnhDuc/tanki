@@ -29,20 +29,34 @@ impl Highlighter {
 
         let mut out = Vec::new();
         for line in code.split_inclusive('\n') {
-            let ranges = hl.highlight_line(line, &self.syntaxes).unwrap_or_default();
-            let spans: Vec<Span<'static>> = ranges
-                .into_iter()
-                .map(|(sty, text)| {
-                    Span::styled(text.trim_end_matches('\n').to_string(), to_ratatui(sty))
-                })
-                .collect();
-            out.push(Line::from(spans));
+            let result = hl.highlight_line(line, &self.syntaxes);
+            out.push(line_spans_or_fallback(result, line));
         }
         if out.is_empty() {
             out.push(Line::default());
         }
         out
     }
+}
+
+/// Converts one syntect-highlighted line into a ratatui `Line`. On an `Err`
+/// from syntect (parse failure), falls back to a single unstyled `Span`
+/// carrying the raw line text -- `unwrap_or_default()` would instead yield
+/// an empty vec, silently dropping the line's content (not just its color).
+fn line_spans_or_fallback(
+    result: Result<Vec<(SynStyle, &str)>, syntect::Error>,
+    raw_line: &str,
+) -> Line<'static> {
+    let spans: Vec<Span<'static>> = match result {
+        Ok(ranges) => ranges
+            .into_iter()
+            .map(|(sty, text)| {
+                Span::styled(text.trim_end_matches('\n').to_string(), to_ratatui(sty))
+            })
+            .collect(),
+        Err(_) => vec![Span::raw(raw_line.trim_end_matches('\n').to_string())],
+    };
+    Line::from(spans)
 }
 
 fn to_ratatui(s: SynStyle) -> Style {
@@ -68,5 +82,19 @@ mod tests {
         // language "nope" is unknown; must not panic, still returns the line
         let lines = h.highlight("x = 1", Some("nope"));
         assert_eq!(lines.len(), 1);
+    }
+
+    // Fix F: a syntect `Err` must fall back to the raw line text, not an
+    // empty vec (which would silently drop the line's content). Triggering
+    // a *real* internal syntect parse failure isn't practical from the
+    // public API, so this exercises the fallback helper directly with a
+    // constructed `Err` -- the same `syntect::Error` type `highlight_line`
+    // returns.
+    #[test]
+    fn highlight_fallback_preserves_line_content_on_error() {
+        let err = syntect::Error::LoadingError(syntect::LoadingError::BadPath);
+        let line = line_spans_or_fallback(Err(err), "let x = 1;\n");
+        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(text, "let x = 1;");
     }
 }

@@ -124,8 +124,10 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
     } = &app.screen
     {
         let labels = ["Again", "Hard", "Good", "Easy"];
+        // Fix D: only render as many grade buttons as this card actually
+        // has (usually 4 on the v3 scheduler, but not guaranteed).
         let mut spans: Vec<Line> = Vec::new();
-        for (i, label) in labels.iter().enumerate() {
+        for (i, label) in labels.iter().take(card.buttons.len()).enumerate() {
             let interval = card.next_reviews.get(i).cloned().unwrap_or_default();
             spans.push(Line::from(format!(" [{}] {label} {interval} ", i + 1)));
         }

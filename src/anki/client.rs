@@ -169,6 +169,42 @@ mod tests {
     }
 
     #[test]
+    fn deck_stats_maps_two_calls() {
+        let server = MockServer::start();
+        let names_mock = server.mock(|when, then| {
+            when.method(POST)
+                .json_body_includes(r#"{"action":"deckNamesAndIds"}"#);
+            then.status(200).json_body(json!({
+                "result": {"Spanish": 1, "French": 2},
+                "error": null
+            }));
+        });
+        let stats_mock = server.mock(|when, then| {
+            when.method(POST)
+                .json_body_includes(r#"{"action":"getDeckStats"}"#);
+            then.status(200).json_body(json!({
+                "result": {
+                    "1": {"name": "Spanish", "new_count": 1, "learn_count": 0, "review_count": 2},
+                    "2": {"name": "French", "new_count": 0, "learn_count": 1, "review_count": 0}
+                },
+                "error": null
+            }));
+        });
+        let client = HttpAnkiClient::new(server.url("/"));
+        let mut stats = client.deck_stats().unwrap();
+        stats.sort_by(|a, b| a.name.cmp(&b.name));
+        assert_eq!(stats.len(), 2);
+        assert_eq!(stats[0].name, "French");
+        assert_eq!(stats[0].learn_count, 1);
+        assert_eq!(stats[0].total(), 1);
+        assert_eq!(stats[1].name, "Spanish");
+        assert_eq!(stats[1].new_count, 1);
+        assert_eq!(stats[1].review_count, 2);
+        names_mock.assert();
+        stats_mock.assert();
+    }
+
+    #[test]
     fn gui_answer_card_sends_ease() {
         let server = MockServer::start();
         let m = server.mock(|when, then| {
