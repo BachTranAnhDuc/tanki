@@ -1,1 +1,3 @@
-//! Terminal UI widgets and layout. Implemented in a later task.
+//! Terminal rendering.
+pub mod draw;
+pub use draw::draw;

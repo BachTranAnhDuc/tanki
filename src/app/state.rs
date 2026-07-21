@@ -67,6 +67,8 @@ pub struct App<C: AnkiClient> {
     pub screen: Screen,
     pub reviewed: u32,
     pub scroll: u16,
+    pub image: Option<ratatui_image::protocol::StatefulProtocol>,
+    pub picker: Option<ratatui_image::picker::Picker>,
 }
 
 impl<C: AnkiClient> App<C> {
@@ -84,6 +86,8 @@ impl<C: AnkiClient> App<C> {
             screen: Screen::Done { reviewed: 0 }, // replaced by start()
             reviewed: 0,
             scroll: 0,
+            image: None,
+            picker: None,
         }
     }
 
@@ -184,6 +188,12 @@ impl<C: AnkiClient> App<C> {
         if self.config.autoplay {
             self.audio.play_all(&self.media_dir, &front.audio);
         }
+        self.image = None;
+        if let (Some(picker), Some(file)) = (self.picker.as_mut(), front.images.first()) {
+            if let Ok(img) = crate::media::load_image(&self.media_dir, file) {
+                self.image = Some(picker.new_resize_protocol(img));
+            }
+        }
         self.screen = Screen::Review {
             card,
             side: Side::Front,
@@ -248,6 +258,12 @@ impl<C: AnkiClient> App<C> {
                     unreachable!("guarded by the outer if let")
                 };
             let back = render_side(&answer_html, &self.theme, &self.highlighter);
+            self.image = None;
+            if let (Some(picker), Some(file)) = (self.picker.as_mut(), back.images.first()) {
+                if let Ok(img) = crate::media::load_image(&self.media_dir, file) {
+                    self.image = Some(picker.new_resize_protocol(img));
+                }
+            }
             let back_only: Vec<String> = back
                 .audio
                 .iter()
