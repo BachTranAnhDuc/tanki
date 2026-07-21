@@ -51,4 +51,10 @@ mod tests {
         let html = r#"<img src="pic.jpg"><a data-file="clip.mp3"></a>"#;
         assert_eq!(extract_audio(html), vec!["clip.mp3"]);
     }
+
+    #[test]
+    fn dedupes_file_matched_by_both_mechanisms() {
+        let html = r#"[sound:clip.mp3]<a class="replay-button" data-file="clip.mp3"></a>"#;
+        assert_eq!(extract_audio(html), vec!["clip.mp3"]);
+    }
 }
