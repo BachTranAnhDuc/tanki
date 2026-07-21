@@ -27,7 +27,16 @@ impl<'a> Ctx<'a> {
         self.lines.push(Line::from(spans));
     }
     fn ensure_block_break(&mut self) {
-        if !self.current.is_empty() {
+        if self.current.is_empty() {
+            return;
+        }
+        let all_whitespace = self
+            .current
+            .iter()
+            .all(|s| s.content.chars().all(char::is_whitespace));
+        if all_whitespace {
+            self.current.clear();
+        } else {
             self.break_line();
         }
     }
@@ -176,5 +185,17 @@ mod tests {
         let r = render_side(r#"<p>see <img src="c.svg"></p>"#, &Theme::default());
         assert_eq!(r.images, vec!["c.svg"]);
         assert!(!plain(&r).contains("img"));
+    }
+
+    #[test]
+    fn whitespace_between_blocks_makes_no_stray_line() {
+        let r = render_side("<p>one</p>\n<hr id=answer>\n<p>two</p>", &Theme::default());
+        assert_eq!(plain(&r), "one\ntwo");
+    }
+
+    #[test]
+    fn indented_block_has_no_leading_or_trailing_blank() {
+        let r = render_side("<div>\n  <p>hi</p>\n</div>", &Theme::default());
+        assert_eq!(plain(&r), "hi");
     }
 }
