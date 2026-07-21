@@ -1,0 +1,7 @@
+[env]
+# ratatui-image's default "chafa-dyn" feature links against the system libchafa
+# via pkg-config. On this machine chafa is installed through linuxbrew rather
+# than the distro package manager, so point pkg-config at its .pc file.
+# If you install chafa-devel through your system package manager instead,
+# this line becomes unnecessary (but is harmless to leave).
+PKG_CONFIG_PATH = "/home/linuxbrew/.linuxbrew/lib/pkgconfig"
