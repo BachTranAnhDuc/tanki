@@ -1,9 +1,19 @@
+use crate::anki::types::{CurrentCard, DeckStat};
 use crate::error::{Error, Result};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
+use std::path::PathBuf;
 
 pub trait AnkiClient {
     fn version(&self) -> Result<u32>;
+    fn deck_stats(&self) -> Result<Vec<DeckStat>>;
+    fn gui_deck_review(&self, name: &str) -> Result<bool>;
+    fn gui_current_card(&self) -> Result<Option<CurrentCard>>;
+    fn gui_show_answer(&self) -> Result<bool>;
+    fn gui_answer_card(&self, ease: u8) -> Result<bool>;
+    fn gui_undo(&self) -> Result<bool>;
+    fn suspend(&self, card_ids: &[i64]) -> Result<bool>;
+    fn media_dir(&self) -> Result<PathBuf>;
 }
 
 pub struct HttpAnkiClient {
@@ -45,6 +55,45 @@ impl AnkiClient for HttpAnkiClient {
     fn version(&self) -> Result<u32> {
         self.invoke("version", json!({}))
     }
+
+    fn deck_stats(&self) -> Result<Vec<DeckStat>> {
+        use std::collections::BTreeMap;
+        let names: BTreeMap<String, i64> = self.invoke("deckNamesAndIds", json!({}))?;
+        let deck_names: Vec<&String> = names.keys().collect();
+        // getDeckStats returns a map keyed by deck id -> stat object.
+        let stats: BTreeMap<String, DeckStat> =
+            self.invoke("getDeckStats", json!({ "decks": deck_names }))?;
+        Ok(stats.into_values().collect())
+    }
+
+    fn gui_deck_review(&self, name: &str) -> Result<bool> {
+        self.invoke("guiDeckReview", json!({ "name": name }))
+    }
+
+    fn gui_current_card(&self) -> Result<Option<CurrentCard>> {
+        self.invoke("guiCurrentCard", json!({}))
+    }
+
+    fn gui_show_answer(&self) -> Result<bool> {
+        self.invoke("guiShowAnswer", json!({}))
+    }
+
+    fn gui_answer_card(&self, ease: u8) -> Result<bool> {
+        self.invoke("guiAnswerCard", json!({ "ease": ease }))
+    }
+
+    fn gui_undo(&self) -> Result<bool> {
+        self.invoke("guiUndo", json!({}))
+    }
+
+    fn suspend(&self, card_ids: &[i64]) -> Result<bool> {
+        self.invoke("suspend", json!({ "cards": card_ids }))
+    }
+
+    fn media_dir(&self) -> Result<PathBuf> {
+        let p: String = self.invoke("getMediaDirPath", json!({}))?;
+        Ok(PathBuf::from(p))
+    }
 }
 
 #[cfg(test)]
@@ -79,5 +128,57 @@ mod tests {
             Err(Error::AnkiConnect(msg)) => assert_eq!(msg, "boom"),
             other => panic!("expected AnkiConnect error, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn gui_current_card_null_is_none() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(POST)
+                .json_body_includes(r#"{"action":"guiCurrentCard"}"#);
+            then.status(200)
+                .json_body(json!({"result": null, "error": null}));
+        });
+        let client = HttpAnkiClient::new(server.url("/"));
+        assert!(client.gui_current_card().unwrap().is_none());
+    }
+
+    #[test]
+    fn gui_current_card_parses_card() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(POST)
+                .json_body_includes(r#"{"action":"guiCurrentCard"}"#);
+            then.status(200).json_body(json!({
+                "result": {
+                    "cardId": 42,
+                    "question": "<p>Q</p>",
+                    "answer": "<p>A</p>",
+                    "deckName": "Spanish",
+                    "buttons": [1, 2, 3],
+                    "nextReviews": ["<1m", "<10m", "1d"]
+                },
+                "error": null
+            }));
+        });
+        let client = HttpAnkiClient::new(server.url("/"));
+        let card = client.gui_current_card().unwrap().unwrap();
+        assert_eq!(card.card_id, 42);
+        assert_eq!(card.deck_name, "Spanish");
+        assert_eq!(card.next_reviews, vec!["<1m", "<10m", "1d"]);
+    }
+
+    #[test]
+    fn gui_answer_card_sends_ease() {
+        let server = MockServer::start();
+        let m = server.mock(|when, then| {
+            when.method(POST)
+                .json_body_includes(r#"{"action":"guiAnswerCard","params":{"ease":3}}"#);
+            then.status(200)
+                .json_body(json!({"result": true, "error": null}));
+        });
+        let client = HttpAnkiClient::new(server.url("/"));
+        assert!(client.gui_answer_card(3).unwrap());
+        m.assert();
     }
 }
