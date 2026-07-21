@@ -233,10 +233,23 @@ impl<C: AnkiClient> App<C> {
             // does nothing.
             Action::Reveal => {
                 if let Screen::Review {
-                    side: Side::Back, ..
+                    side: Side::Back,
+                    card,
+                    ..
                 } = &self.screen
                 {
-                    self.grade(3)?;
+                    // Anki's ease numbering shifts with button count: Good
+                    // is the second-to-last button (3 on a 4-button card,
+                    // 2 on a 3-button card), except on a 2-button card
+                    // where there is no "Hard" and Good is button 2, and a
+                    // degenerate 1-button card where it's button 1.
+                    let n = card.buttons.len();
+                    let good = if n >= 3 {
+                        (n - 1) as u8
+                    } else {
+                        n.max(1) as u8
+                    };
+                    self.grade(good)?;
                 } else {
                     self.reveal()?;
                 }
@@ -462,7 +475,7 @@ mod tests {
     }
 
     // Fix A: space/enter on the Back side must grade Good (spec-required),
-    // not no-op.
+    // not no-op. On the default 4-button card, Good is ease 3.
     #[test]
     fn space_on_back_grades_good() {
         let mut app = app_with(vec![some_card(1), some_card(2)]);
@@ -478,6 +491,30 @@ mod tests {
             other => panic!("expected review of next card, got {other:?}"),
         }
         assert_eq!(app.reviewed, 1);
+        assert_eq!(*app.client.answered.borrow(), vec![3]);
+    }
+
+    // Follow-up to Fix A: Anki's ease numbering shifts with button count --
+    // Good is ease 2 on a 3-button card (Again/Good/Easy), not 3. A
+    // hardcoded `grade(3)` would silently grade "Easy" instead of "Good"
+    // on such a card, corrupting scheduling.
+    #[test]
+    fn space_on_back_grades_good_three_button() {
+        let three_button_card = CurrentCard {
+            card_id: 1,
+            question: "<p>Q1</p>".into(),
+            answer: "<p>A1</p>".into(),
+            deck_name: "Deck".into(),
+            buttons: vec![1, 2, 3],
+            next_reviews: vec!["<1m".into(), "1d".into(), "4d".into()],
+        };
+        let mut app = app_with(vec![Some(three_button_card)]);
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap(); // select deck -> front
+        app.handle(Action::Reveal).unwrap(); // reveal -> back
+        app.handle(Action::Reveal).unwrap(); // space on back -> grade Good (ease 2) -> advance
+        assert_eq!(app.reviewed, 1);
+        assert_eq!(*app.client.answered.borrow(), vec![2]);
     }
 
     // Fix D: grading beyond `card.buttons.len()` must be ignored, not
