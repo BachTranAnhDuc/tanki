@@ -113,6 +113,13 @@ impl<C: AnkiClient> App<C> {
                 decks: vec![d.name.clone()],
             });
         }
+        if entries.is_empty() {
+            // Nothing due anywhere: an empty Picker has no valid selection
+            // to act on (`Reveal` would panic on `entries[selected]`), so
+            // land directly on a coherent terminal state instead.
+            self.screen = Screen::Done { reviewed: 0 };
+            return Ok(());
+        }
         self.screen = Screen::Picker {
             entries,
             selected: 0,
@@ -216,7 +223,10 @@ impl<C: AnkiClient> App<C> {
                     self.enter_front(card);
                 }
             }
-            Action::Quit => self.quit = true,
+            // `handle()` intercepts `Action::Quit` globally before ever
+            // dispatching into `handle_review`, so this arm only exists to
+            // keep the match exhaustive against future `Action` variants.
+            Action::Quit => unreachable!("Action::Quit is handled in App::handle before dispatch"),
         }
         Ok(())
     }
@@ -360,6 +370,18 @@ mod tests {
         match app.screen {
             Screen::Done { reviewed } => assert_eq!(reviewed, 1),
             other => panic!("expected done, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn start_with_no_due_decks_goes_to_done() {
+        // deck present but nothing due (all counts zero)
+        let client = FakeClient::new(vec![deck("Spanish", 0)], vec![]);
+        let mut app = App::new(client, Config::default(), std::path::PathBuf::from("/tmp"));
+        app.start().unwrap();
+        match app.screen {
+            Screen::Done { reviewed } => assert_eq!(reviewed, 0),
+            ref other => panic!("expected Done, got {other:?}"),
         }
     }
 }
