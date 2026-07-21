@@ -1,0 +1,78 @@
+// This module is only ever compiled under test: `src/app/mod.rs` declares it
+// as `#[cfg(test)] mod fake;`. (An inner `#![cfg(test)]` here too would just
+// duplicate that gate and trip clippy::duplicated_attributes.)
+use crate::anki::{AnkiClient, CurrentCard, DeckStat};
+use crate::error::Result;
+use std::cell::RefCell;
+use std::path::PathBuf;
+
+/// Scripted fake: `queue` holds the sequence guiCurrentCard should return.
+pub struct FakeClient {
+    pub decks: Vec<DeckStat>,
+    pub queue: RefCell<Vec<Option<CurrentCard>>>,
+    pub answered: RefCell<Vec<u8>>,
+    pub reviews_started: RefCell<Vec<String>>,
+}
+
+impl FakeClient {
+    pub fn new(decks: Vec<DeckStat>, queue: Vec<Option<CurrentCard>>) -> Self {
+        FakeClient {
+            decks,
+            queue: RefCell::new(queue),
+            answered: RefCell::new(vec![]),
+            reviews_started: RefCell::new(vec![]),
+        }
+    }
+}
+
+fn card(id: i64) -> CurrentCard {
+    CurrentCard {
+        card_id: id,
+        question: format!("<p>Q{id}</p>"),
+        answer: format!("<p>A{id}</p>"),
+        deck_name: "Deck".into(),
+        buttons: vec![1, 2, 3, 4],
+        next_reviews: vec!["<1m".into(), "<10m".into(), "1d".into(), "4d".into()],
+    }
+}
+
+pub fn some_card(id: i64) -> Option<CurrentCard> {
+    Some(card(id))
+}
+
+impl AnkiClient for FakeClient {
+    fn version(&self) -> Result<u32> {
+        Ok(6)
+    }
+    fn deck_stats(&self) -> Result<Vec<DeckStat>> {
+        Ok(self.decks.clone())
+    }
+    fn gui_deck_review(&self, name: &str) -> Result<bool> {
+        self.reviews_started.borrow_mut().push(name.to_string());
+        Ok(true)
+    }
+    fn gui_current_card(&self) -> Result<Option<CurrentCard>> {
+        let mut q = self.queue.borrow_mut();
+        if q.is_empty() {
+            Ok(None)
+        } else {
+            Ok(q.remove(0))
+        }
+    }
+    fn gui_show_answer(&self) -> Result<bool> {
+        Ok(true)
+    }
+    fn gui_answer_card(&self, ease: u8) -> Result<bool> {
+        self.answered.borrow_mut().push(ease);
+        Ok(true)
+    }
+    fn gui_undo(&self) -> Result<bool> {
+        Ok(true)
+    }
+    fn suspend(&self, _card_ids: &[i64]) -> Result<bool> {
+        Ok(true)
+    }
+    fn media_dir(&self) -> Result<PathBuf> {
+        Ok(PathBuf::from("/tmp"))
+    }
+}
