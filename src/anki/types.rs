@@ -1,0 +1,29 @@
+use serde::Deserialize;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CurrentCard {
+    #[serde(rename = "cardId")]
+    pub card_id: i64,
+    pub question: String,
+    pub answer: String,
+    #[serde(rename = "deckName")]
+    pub deck_name: String,
+    #[serde(default)]
+    pub buttons: Vec<u8>,
+    #[serde(rename = "nextReviews", default)]
+    pub next_reviews: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeckStat {
+    pub name: String,
+    pub new_count: u32,
+    pub learn_count: u32,
+    pub review_count: u32,
+}
+
+impl DeckStat {
+    pub fn total(&self) -> u32 {
+        self.new_count + self.learn_count + self.review_count
+    }
+}
