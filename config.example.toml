@@ -1,0 +1,17 @@
+# Copy to ~/.config/tanki/config.toml
+anki_url = "http://127.0.0.1:8765"
+autoplay = true
+default_code_language = "JavaScript"
+
+[keys]
+reveal = ["space", "enter"]
+again = ["1"]
+hard = ["2"]
+good = ["3"]
+easy = ["4"]
+replay = ["r"]
+undo = ["u"]
+suspend = ["s"]
+quit = ["q"]
+scroll_up = ["k", "up"]
+scroll_down = ["j", "down"]
