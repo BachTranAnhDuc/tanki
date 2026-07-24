@@ -299,6 +299,32 @@ mod tests {
     }
 
     #[test]
+    fn parse_token_at_start_of_string() {
+        let (tf, stripped) = parse_type_field("[[type:Answer]]<p>rest</p>").unwrap();
+        assert_eq!(tf.name, "Answer");
+        assert_eq!(stripped, "<p>rest</p>");
+    }
+
+    #[test]
+    fn parse_token_at_end_of_string() {
+        let (tf, stripped) = parse_type_field("<p>Spell: </p>[[type:Answer]]").unwrap();
+        assert_eq!(tf.name, "Answer");
+        assert_eq!(stripped, "<p>Spell: </p>");
+    }
+
+    #[test]
+    fn parse_multiple_tokens_first_wins() {
+        let (tf, _) = parse_type_field("[[type:First]] ... [[type:Second]]").unwrap();
+        assert_eq!(tf.name, "First");
+    }
+
+    #[test]
+    fn parse_trims_whitespace_inside_token() {
+        let (tf, _) = parse_type_field("<p>[[type: Answer ]]</p>").unwrap();
+        assert_eq!(tf.name, "Answer");
+    }
+
+    #[test]
     fn expected_answer_strips_html_tags() {
         assert_eq!(expected_answer("<b>Paris</b>"), "Paris");
     }

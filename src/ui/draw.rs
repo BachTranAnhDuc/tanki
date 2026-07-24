@@ -96,6 +96,11 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
             ..
         }
     );
+    // Only a *supported* type-answer front is actually in typing mode
+    // (matches `App::is_typing`); cloze / missing-field cards fall back to
+    // the normal reveal keymap, so their header/footer hints must not claim
+    // "enter: check".
+    let type_front = app.is_typing();
     let constraints = if is_type {
         vec![
             Constraint::Length(1),
@@ -117,15 +122,9 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
     let footer_area = chunks[chunks.len() - 1];
 
     // Header
-    if let Screen::Review {
-        card,
-        side,
-        type_answer,
-        ..
-    } = &app.screen
-    {
+    if let Screen::Review { card, side, .. } = &app.screen {
         let hint = match side {
-            Side::Front if type_answer.is_some() => "type answer · enter: check",
+            Side::Front if type_front => "type answer · enter: check",
             Side::Front => "space: reveal",
             Side::Back => "1 Again · 2 Hard · 3 Good · 4 Easy",
         };
@@ -207,10 +206,12 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
         let footer = Paragraph::new(spans).block(bordered("grade"));
         frame.render_widget(footer, footer_area);
     } else {
-        frame.render_widget(
-            Paragraph::new(" space: show answer ").block(bordered("")),
-            footer_area,
-        );
+        let label = if type_front {
+            " enter: check answer "
+        } else {
+            " space: show answer "
+        };
+        frame.render_widget(Paragraph::new(label).block(bordered("")), footer_area);
     }
 }
 
@@ -271,7 +272,30 @@ mod tests {
         assert!(text.contains("Good"));
     }
 
-    use crate::app::fake::some_type_card;
+    use crate::app::fake::{some_cloze_card, some_type_card};
+
+    #[test]
+    fn supported_type_front_header_and_footer_show_enter_check() {
+        let mut a = app(vec![some_type_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap(); // select deck -> type front
+        let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("enter: check"));
+        assert!(!text.contains("[[type:"));
+    }
+
+    #[test]
+    fn unsupported_type_front_does_not_show_enter_check() {
+        let mut a = app(vec![some_cloze_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap(); // select deck -> unsupported front
+        let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(!text.contains("enter: check"));
+    }
 
     #[test]
     fn type_front_shows_input_strip_not_raw_token() {
