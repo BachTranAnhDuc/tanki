@@ -1,8 +1,9 @@
 use crate::anki::AnkiClient;
-use crate::app::{App, Screen, Side};
+use crate::app::{App, Screen, Side, TypeAnswerState};
+use crate::render::{DiffKind, DiffSpan, Theme};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Style;
-use ratatui::text::{Line, Text};
+use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Frame;
 
@@ -15,6 +16,37 @@ pub fn image_area_and_body(area: Rect) -> (Rect, Rect) {
         .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
         .split(area);
     (split[0], split[1])
+}
+
+/// Builds the input line (front) or the two-line diff (back) for a type card.
+/// Everything is owned, so the lines carry a `'static` lifetime.
+fn type_strip_lines(ta: &TypeAnswerState, side: &Side, theme: &Theme) -> Vec<Line<'static>> {
+    if let Some(note) = &ta.unsupported {
+        return vec![Line::from(note.clone())];
+    }
+    match side {
+        Side::Front => vec![Line::from(format!("> {}\u{2588}", ta.input))],
+        Side::Back => match &ta.comparison {
+            Some(cmp) => vec![
+                diff_line("you", &cmp.provided, theme),
+                diff_line("correct", &cmp.correct, theme),
+            ],
+            None => vec![Line::from("> ".to_string())],
+        },
+    }
+}
+
+fn diff_line(label: &str, spans: &[DiffSpan], theme: &Theme) -> Line<'static> {
+    let mut out: Vec<Span<'static>> = vec![Span::raw(format!("{label:<8}"))];
+    for s in spans {
+        let style = match s.kind {
+            DiffKind::Good => theme.type_good,
+            DiffKind::Bad => theme.type_bad,
+            DiffKind::Missed => theme.type_missed,
+        };
+        out.push(Span::styled(s.text.clone(), style));
+    }
+    Line::from(out)
 }
 
 pub fn draw<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>) {
@@ -57,18 +89,43 @@ fn draw_picker<C: AnkiClient>(frame: &mut Frame, app: &App<C>, area: Rect) {
 }
 
 fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
+    let is_type = matches!(
+        &app.screen,
+        Screen::Review {
+            type_answer: Some(_),
+            ..
+        }
+    );
+    let constraints = if is_type {
+        vec![
+            Constraint::Length(1),
+            Constraint::Min(3),
+            Constraint::Length(4),
+            Constraint::Length(3),
+        ]
+    } else {
+        vec![
             Constraint::Length(1),
             Constraint::Min(3),
             Constraint::Length(3),
-        ])
+        ]
+    };
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints(constraints)
         .split(area);
+    let footer_area = chunks[chunks.len() - 1];
 
     // Header
-    if let Screen::Review { card, side, .. } = &app.screen {
+    if let Screen::Review {
+        card,
+        side,
+        type_answer,
+        ..
+    } = &app.screen
+    {
         let hint = match side {
+            Side::Front if type_answer.is_some() => "type answer · enter: check",
             Side::Front => "space: reveal",
             Side::Back => "1 Again · 2 Hard · 3 Good · 4 Easy",
         };
@@ -116,6 +173,22 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
         frame.render_stateful_widget(widget, img_area, proto);
     }
 
+    // Type-answer strip: input line (front) or provided/correct diff (back).
+    if is_type {
+        if let Screen::Review {
+            side,
+            type_answer: Some(ta),
+            ..
+        } = &app.screen
+        {
+            let lines = type_strip_lines(ta, side, app.theme());
+            frame.render_widget(
+                Paragraph::new(lines).block(bordered("type-answer")),
+                chunks[2],
+            );
+        }
+    }
+
     // Footer: grade buttons + next intervals (Back only).
     if let Screen::Review {
         side: Side::Back,
@@ -132,11 +205,11 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
             spans.push(Line::from(format!(" [{}] {label} {interval} ", i + 1)));
         }
         let footer = Paragraph::new(spans).block(bordered("grade"));
-        frame.render_widget(footer, chunks[2]);
+        frame.render_widget(footer, footer_area);
     } else {
         frame.render_widget(
             Paragraph::new(" space: show answer ").block(bordered("")),
-            chunks[2],
+            footer_area,
         );
     }
 }
@@ -196,5 +269,50 @@ mod tests {
         let text = buffer_text(&term);
         assert!(text.contains("Again"));
         assert!(text.contains("Good"));
+    }
+
+    use crate::app::fake::some_type_card;
+
+    #[test]
+    fn type_front_shows_input_strip_not_raw_token() {
+        let mut a = app(vec![some_type_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap(); // select deck -> type front
+        for c in "algo".chars() {
+            a.type_key(crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Char(c),
+                crossterm::event::KeyModifiers::NONE,
+            ))
+            .unwrap();
+        }
+        let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("algo"));
+        assert!(!text.contains("[[type:"));
+    }
+
+    #[test]
+    fn type_back_shows_provided_and_correct_lines() {
+        let mut a = app(vec![some_type_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap(); // select deck -> type front
+        for c in "algoritm".chars() {
+            a.type_key(crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Char(c),
+                crossterm::event::KeyModifiers::NONE,
+            ))
+            .unwrap();
+        }
+        a.type_key(crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Enter,
+            crossterm::event::KeyModifiers::NONE,
+        ))
+        .unwrap(); // reveal
+        let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("you"));
+        assert!(text.contains("correct"));
     }
 }

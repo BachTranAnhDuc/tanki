@@ -7,6 +7,9 @@ pub struct Theme {
     pub link: Style,
     pub bold: Style,
     pub italic: Style,
+    pub type_good: Style,
+    pub type_bad: Style,
+    pub type_missed: Style,
 }
 
 impl Default for Theme {
@@ -21,6 +24,11 @@ impl Default for Theme {
                 .add_modifier(Modifier::UNDERLINED),
             bold: Style::default().add_modifier(Modifier::BOLD),
             italic: Style::default().add_modifier(Modifier::ITALIC),
+            type_good: Style::default().fg(Color::Green),
+            type_bad: Style::default().fg(Color::Red),
+            type_missed: Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::UNDERLINED),
         }
     }
 }

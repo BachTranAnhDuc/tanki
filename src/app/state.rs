@@ -109,6 +109,10 @@ impl<C: AnkiClient> App<C> {
         self.quit
     }
 
+    pub fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
     pub fn config_keymap_action(&self, key: crossterm::event::KeyEvent) -> Option<Action> {
         self.config.keys.action_for(key)
     }
