@@ -169,6 +169,34 @@ mod tests {
     }
 
     #[test]
+    fn gui_current_card_parses_fields_map() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(POST)
+                .json_body_includes(r#"{"action":"guiCurrentCard"}"#);
+            then.status(200).json_body(json!({
+                "result": {
+                    "cardId": 7,
+                    "question": "<p>Q</p>",
+                    "answer": "<p>A</p>",
+                    "deckName": "Deck",
+                    "modelName": "Typing",
+                    "buttons": [1, 2, 3],
+                    "nextReviews": ["<1m", "1d", "4d"],
+                    "fields": {
+                        "Answer": {"value": "algorithm", "order": 1}
+                    }
+                },
+                "error": null
+            }));
+        });
+        let client = HttpAnkiClient::new(server.url("/"));
+        let card = client.gui_current_card().unwrap().unwrap();
+        assert_eq!(card.model_name, "Typing");
+        assert_eq!(card.fields.get("Answer").unwrap().value, "algorithm");
+    }
+
+    #[test]
     fn deck_stats_maps_two_calls() {
         let server = MockServer::start();
         let names_mock = server.mock(|when, then| {

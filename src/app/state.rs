@@ -507,6 +507,8 @@ mod tests {
             deck_name: "Deck".into(),
             buttons: vec![1, 2, 3],
             next_reviews: vec!["<1m".into(), "1d".into(), "4d".into()],
+            fields: std::collections::BTreeMap::new(),
+            model_name: "Basic".into(),
         };
         let mut app = app_with(vec![Some(three_button_card)]);
         app.handle(Action::ScrollDown).unwrap();
@@ -528,6 +530,8 @@ mod tests {
             deck_name: "Deck".into(),
             buttons: vec![1, 2, 3],
             next_reviews: vec!["<1m".into(), "<10m".into(), "1d".into()],
+            fields: std::collections::BTreeMap::new(),
+            model_name: "Basic".into(),
         };
         let mut app = app_with(vec![Some(three_button_card)]);
         app.handle(Action::ScrollDown).unwrap();

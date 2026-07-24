@@ -1,4 +1,12 @@
 use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct FieldValue {
+    pub value: String,
+    #[serde(default)]
+    pub order: u32,
+}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct CurrentCard {
@@ -12,6 +20,10 @@ pub struct CurrentCard {
     pub buttons: Vec<u8>,
     #[serde(rename = "nextReviews", default)]
     pub next_reviews: Vec<String>,
+    #[serde(default)]
+    pub fields: BTreeMap<String, FieldValue>,
+    #[serde(rename = "modelName", default)]
+    pub model_name: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

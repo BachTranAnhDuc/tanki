@@ -37,6 +37,8 @@ fn card(id: i64) -> CurrentCard {
         deck_name: "Deck".into(),
         buttons: vec![1, 2, 3, 4],
         next_reviews: vec!["<1m".into(), "<10m".into(), "1d".into(), "4d".into()],
+        fields: std::collections::BTreeMap::new(),
+        model_name: "Basic".into(),
     }
 }
 
