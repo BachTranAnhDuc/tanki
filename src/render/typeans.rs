@@ -2,6 +2,49 @@
 
 use similar::{ChangeTag, TextDiff};
 
+use regex::Regex;
+use scraper::Html;
+use std::sync::OnceLock;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeField {
+    pub name: String,
+    pub cloze: bool,
+}
+
+fn type_token_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\[\[type:(?:(cloze):)?([^\]]+)\]\]").unwrap())
+}
+
+fn sound_ref_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\[sound:[^\]]*\]").unwrap())
+}
+
+/// Detects the first `[[type:Field]]` / `[[type:cloze:Field]]` token Anki
+/// embeds in rendered card HTML. Returns the field plus the HTML with that
+/// token removed, or `None` when the card is not a type-answer card.
+pub fn parse_type_field(html: &str) -> Option<(TypeField, String)> {
+    let caps = type_token_re().captures(html)?;
+    let cloze = caps.get(1).is_some();
+    let name = caps.get(2)?.as_str().trim().to_string();
+    let m = caps.get(0)?;
+    let mut stripped = String::with_capacity(html.len());
+    stripped.push_str(&html[..m.start()]);
+    stripped.push_str(&html[m.end()..]);
+    Some((TypeField { name, cloze }, stripped))
+}
+
+/// Reduces a note field's raw value to the plain text Anki compares against:
+/// media refs removed, HTML tags stripped, entities decoded, trimmed.
+pub fn expected_answer(field_value: &str) -> String {
+    let no_sound = sound_ref_re().replace_all(field_value, "");
+    let frag = Html::parse_fragment(&no_sound);
+    let text: String = frag.root_element().text().collect::<Vec<_>>().join("");
+    text.trim().to_string()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiffKind {
     Good,
@@ -151,5 +194,40 @@ mod tests {
     fn ignore_whitespace_trims_and_collapses() {
         let opts = CompareOpts { ignore_case: false, ignore_whitespace: true };
         assert!(compare("  hi  ", "hi", opts).exact);
+    }
+
+    #[test]
+    fn parse_plain_type_token() {
+        let (tf, stripped) = parse_type_field("<p>Spell: [[type:Answer]]</p>").unwrap();
+        assert_eq!(tf.name, "Answer");
+        assert!(!tf.cloze);
+        assert_eq!(stripped, "<p>Spell: </p>");
+    }
+
+    #[test]
+    fn parse_cloze_type_token() {
+        let (tf, _) = parse_type_field("[[type:cloze:Text]]").unwrap();
+        assert_eq!(tf.name, "Text");
+        assert!(tf.cloze);
+    }
+
+    #[test]
+    fn parse_returns_none_without_token() {
+        assert!(parse_type_field("<p>no token here</p>").is_none());
+    }
+
+    #[test]
+    fn expected_answer_strips_html_tags() {
+        assert_eq!(expected_answer("<b>Paris</b>"), "Paris");
+    }
+
+    #[test]
+    fn expected_answer_strips_sound_refs() {
+        assert_eq!(expected_answer("Bonjour[sound:b.mp3]"), "Bonjour");
+    }
+
+    #[test]
+    fn expected_answer_decodes_entities() {
+        assert_eq!(expected_answer("A &amp; B"), "A & B");
     }
 }
