@@ -2,7 +2,7 @@ use crate::anki::{AnkiClient, CurrentCard, DeckStat};
 use crate::config::{Action, Config};
 use crate::error::Result;
 use crate::media::AudioPlayer;
-use crate::render::typeans::{self, TypeComparison};
+use crate::render::typeans::{self, CompareOpts, TypeComparison};
 use crate::render::{render_side, Highlighter, RenderedSide, Theme};
 use std::path::PathBuf;
 
@@ -318,6 +318,23 @@ impl<C: AnkiClient> App<C> {
                 } else {
                     unreachable!("guarded by the outer if let")
                 };
+
+            // Type-answer cards: compute the diff from what was typed, and
+            // strip the `[[type:…]]` token so it never renders raw.
+            let opts = CompareOpts {
+                ignore_case: self.config.type_cfg.ignore_case,
+                ignore_whitespace: self.config.type_cfg.ignore_whitespace,
+            };
+            if let Screen::Review { type_answer: Some(ta), .. } = &mut self.screen {
+                if ta.unsupported.is_none() {
+                    ta.comparison = Some(typeans::compare(&ta.input, &ta.expected, opts));
+                }
+            }
+            let answer_html = match typeans::parse_type_field(&answer_html) {
+                Some((_, stripped)) => stripped,
+                None => answer_html,
+            };
+
             let back = render_side(&answer_html, &self.theme, &self.highlighter);
             self.image = None;
             if let (Some(picker), Some(file)) = (self.picker.as_mut(), back.images.first()) {
@@ -384,6 +401,30 @@ impl<C: AnkiClient> App<C> {
             Screen::Review { side: Side::Front, type_answer: Some(ta), .. }
                 if ta.unsupported.is_none()
         )
+    }
+
+    /// Routes a raw key while the reviewer is typing an answer. Printable
+    /// characters (including space and digits) are literal text; `enter`
+    /// reveals; `up`/`down` scroll the body.
+    pub fn type_key(&mut self, key: crossterm::event::KeyEvent) -> Result<()> {
+        use crossterm::event::KeyCode;
+        match key.code {
+            KeyCode::Char(c) => {
+                if let Screen::Review { type_answer: Some(ta), .. } = &mut self.screen {
+                    ta.input.push(c);
+                }
+            }
+            KeyCode::Backspace => {
+                if let Screen::Review { type_answer: Some(ta), .. } = &mut self.screen {
+                    ta.input.pop();
+                }
+            }
+            KeyCode::Enter => self.reveal()?,
+            KeyCode::Up => self.scroll = self.scroll.saturating_sub(1),
+            KeyCode::Down => self.scroll = self.scroll.saturating_add(1),
+            _ => {}
+        }
+        Ok(())
     }
 }
 
@@ -658,6 +699,74 @@ mod tests {
             assert!(type_answer.is_none());
         } else {
             panic!("expected review front");
+        }
+    }
+
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    fn press(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
+    }
+
+    fn enter_type_front(queue: Vec<Option<CurrentCard>>) -> App<FakeClient> {
+        let mut app = app_with(queue);
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap(); // select deck -> type-card front
+        app
+    }
+
+    #[test]
+    fn type_key_appends_and_backspaces() {
+        let mut app = enter_type_front(vec![some_type_card(1)]);
+        for c in "algo".chars() {
+            app.type_key(press(c)).unwrap();
+        }
+        app.type_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)).unwrap();
+        if let Screen::Review { type_answer: Some(ta), .. } = &app.screen {
+            assert_eq!(ta.input, "alg");
+        } else {
+            panic!("expected typing front");
+        }
+    }
+
+    #[test]
+    fn space_is_literal_while_typing() {
+        let mut app = enter_type_front(vec![some_type_card(1)]);
+        app.type_key(press(' ')).unwrap();
+        // Still on the front — space did NOT reveal.
+        assert!(matches!(app.screen, Screen::Review { side: Side::Front, .. }));
+        if let Screen::Review { type_answer: Some(ta), .. } = &app.screen {
+            assert_eq!(ta.input, " ");
+        }
+    }
+
+    #[test]
+    fn enter_reveals_and_computes_exact_match() {
+        let mut app = enter_type_front(vec![some_type_card(1)]);
+        for c in "algorithm".chars() {
+            app.type_key(press(c)).unwrap();
+        }
+        app.type_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)).unwrap();
+        if let Screen::Review { side, type_answer: Some(ta), .. } = &app.screen {
+            assert_eq!(*side, Side::Back);
+            let cmp = ta.comparison.as_ref().unwrap();
+            assert!(cmp.exact);
+        } else {
+            panic!("expected back with comparison");
+        }
+    }
+
+    #[test]
+    fn enter_computes_diff_for_wrong_answer() {
+        let mut app = enter_type_front(vec![some_type_card(1)]);
+        for c in "algoritm".chars() {
+            app.type_key(press(c)).unwrap();
+        }
+        app.type_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)).unwrap();
+        if let Screen::Review { type_answer: Some(ta), .. } = &app.screen {
+            assert!(!ta.comparison.as_ref().unwrap().exact);
+        } else {
+            panic!("expected comparison");
         }
     }
 }
