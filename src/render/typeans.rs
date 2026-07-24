@@ -81,7 +81,10 @@ fn push_span(spans: &mut Vec<DiffSpan>, kind: DiffKind, ch: &str) {
             return;
         }
     }
-    spans.push(DiffSpan { kind, text: ch.to_string() });
+    spans.push(DiffSpan {
+        kind,
+        text: ch.to_string(),
+    });
 }
 
 /// Character-level diff of the typed answer against the expected answer,
@@ -123,7 +126,11 @@ pub fn compare(typed: &str, expected: &str, opts: CompareOpts) -> TypeComparison
             }
         }
     }
-    TypeComparison { provided, correct, exact }
+    TypeComparison {
+        provided,
+        correct,
+        exact,
+    }
 }
 
 #[cfg(test)]
@@ -134,45 +141,108 @@ mod tests {
     fn exact_match_is_all_good() {
         let c = compare("paris", "paris", CompareOpts::default());
         assert!(c.exact);
-        assert_eq!(c.provided, vec![DiffSpan { kind: DiffKind::Good, text: "paris".into() }]);
-        assert_eq!(c.correct, vec![DiffSpan { kind: DiffKind::Good, text: "paris".into() }]);
+        assert_eq!(
+            c.provided,
+            vec![DiffSpan {
+                kind: DiffKind::Good,
+                text: "paris".into()
+            }]
+        );
+        assert_eq!(
+            c.correct,
+            vec![DiffSpan {
+                kind: DiffKind::Good,
+                text: "paris".into()
+            }]
+        );
     }
 
     #[test]
     fn extra_char_is_bad_on_provided() {
         let c = compare("pariss", "paris", CompareOpts::default());
         assert!(!c.exact);
-        assert_eq!(c.provided, vec![
-            DiffSpan { kind: DiffKind::Good, text: "paris".into() },
-            DiffSpan { kind: DiffKind::Bad, text: "s".into() },
-        ]);
-        assert_eq!(c.correct, vec![DiffSpan { kind: DiffKind::Good, text: "paris".into() }]);
+        assert_eq!(
+            c.provided,
+            vec![
+                DiffSpan {
+                    kind: DiffKind::Good,
+                    text: "paris".into()
+                },
+                DiffSpan {
+                    kind: DiffKind::Bad,
+                    text: "s".into()
+                },
+            ]
+        );
+        assert_eq!(
+            c.correct,
+            vec![DiffSpan {
+                kind: DiffKind::Good,
+                text: "paris".into()
+            }]
+        );
     }
 
     #[test]
     fn missing_char_is_missed_on_correct() {
         let c = compare("algoritm", "algorithm", CompareOpts::default());
         assert!(!c.exact);
-        assert_eq!(c.provided, vec![DiffSpan { kind: DiffKind::Good, text: "algoritm".into() }]);
-        assert_eq!(c.correct, vec![
-            DiffSpan { kind: DiffKind::Good, text: "algorit".into() },
-            DiffSpan { kind: DiffKind::Missed, text: "h".into() },
-            DiffSpan { kind: DiffKind::Good, text: "m".into() },
-        ]);
+        assert_eq!(
+            c.provided,
+            vec![DiffSpan {
+                kind: DiffKind::Good,
+                text: "algoritm".into()
+            }]
+        );
+        assert_eq!(
+            c.correct,
+            vec![
+                DiffSpan {
+                    kind: DiffKind::Good,
+                    text: "algorit".into()
+                },
+                DiffSpan {
+                    kind: DiffKind::Missed,
+                    text: "h".into()
+                },
+                DiffSpan {
+                    kind: DiffKind::Good,
+                    text: "m".into()
+                },
+            ]
+        );
     }
 
     #[test]
     fn wrong_char_is_bad_and_missed() {
         let c = compare("cat", "car", CompareOpts::default());
         assert!(!c.exact);
-        assert_eq!(c.provided, vec![
-            DiffSpan { kind: DiffKind::Good, text: "ca".into() },
-            DiffSpan { kind: DiffKind::Bad, text: "t".into() },
-        ]);
-        assert_eq!(c.correct, vec![
-            DiffSpan { kind: DiffKind::Good, text: "ca".into() },
-            DiffSpan { kind: DiffKind::Missed, text: "r".into() },
-        ]);
+        assert_eq!(
+            c.provided,
+            vec![
+                DiffSpan {
+                    kind: DiffKind::Good,
+                    text: "ca".into()
+                },
+                DiffSpan {
+                    kind: DiffKind::Bad,
+                    text: "t".into()
+                },
+            ]
+        );
+        assert_eq!(
+            c.correct,
+            vec![
+                DiffSpan {
+                    kind: DiffKind::Good,
+                    text: "ca".into()
+                },
+                DiffSpan {
+                    kind: DiffKind::Missed,
+                    text: "r".into()
+                },
+            ]
+        );
     }
 
     #[test]
@@ -180,19 +250,31 @@ mod tests {
         let c = compare("", "paris", CompareOpts::default());
         assert!(!c.exact);
         assert!(c.provided.is_empty());
-        assert_eq!(c.correct, vec![DiffSpan { kind: DiffKind::Missed, text: "paris".into() }]);
+        assert_eq!(
+            c.correct,
+            vec![DiffSpan {
+                kind: DiffKind::Missed,
+                text: "paris".into()
+            }]
+        );
     }
 
     #[test]
     fn ignore_case_makes_it_exact() {
         assert!(!compare("Paris", "paris", CompareOpts::default()).exact);
-        let opts = CompareOpts { ignore_case: true, ignore_whitespace: false };
+        let opts = CompareOpts {
+            ignore_case: true,
+            ignore_whitespace: false,
+        };
         assert!(compare("Paris", "paris", opts).exact);
     }
 
     #[test]
     fn ignore_whitespace_trims_and_collapses() {
-        let opts = CompareOpts { ignore_case: false, ignore_whitespace: true };
+        let opts = CompareOpts {
+            ignore_case: false,
+            ignore_whitespace: true,
+        };
         assert!(compare("  hi  ", "hi", opts).exact);
     }
 

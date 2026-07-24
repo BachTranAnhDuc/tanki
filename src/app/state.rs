@@ -329,7 +329,11 @@ impl<C: AnkiClient> App<C> {
                 ignore_case: self.config.type_cfg.ignore_case,
                 ignore_whitespace: self.config.type_cfg.ignore_whitespace,
             };
-            if let Screen::Review { type_answer: Some(ta), .. } = &mut self.screen {
+            if let Screen::Review {
+                type_answer: Some(ta),
+                ..
+            } = &mut self.screen
+            {
                 if ta.unsupported.is_none() {
                     ta.comparison = Some(typeans::compare(&ta.input, &ta.expected, opts));
                 }
@@ -414,12 +418,20 @@ impl<C: AnkiClient> App<C> {
         use crossterm::event::KeyCode;
         match key.code {
             KeyCode::Char(c) => {
-                if let Screen::Review { type_answer: Some(ta), .. } = &mut self.screen {
+                if let Screen::Review {
+                    type_answer: Some(ta),
+                    ..
+                } = &mut self.screen
+                {
                     ta.input.push(c);
                 }
             }
             KeyCode::Backspace => {
-                if let Screen::Review { type_answer: Some(ta), .. } = &mut self.screen {
+                if let Screen::Review {
+                    type_answer: Some(ta),
+                    ..
+                } = &mut self.screen
+                {
                     ta.input.pop();
                 }
             }
@@ -681,7 +693,10 @@ mod tests {
         app.handle(Action::Reveal).unwrap(); // select deck -> front
         assert!(app.is_typing());
         // The raw token must never reach the rendered front.
-        if let Screen::Review { front, type_answer, .. } = &app.screen {
+        if let Screen::Review {
+            front, type_answer, ..
+        } = &app.screen
+        {
             let rendered: String = format!("{:?}", front.text);
             assert!(!rendered.contains("[[type:"));
             let ta = type_answer.as_ref().unwrap();
@@ -725,8 +740,13 @@ mod tests {
         for c in "algo".chars() {
             app.type_key(press(c)).unwrap();
         }
-        app.type_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)).unwrap();
-        if let Screen::Review { type_answer: Some(ta), .. } = &app.screen {
+        app.type_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE))
+            .unwrap();
+        if let Screen::Review {
+            type_answer: Some(ta),
+            ..
+        } = &app.screen
+        {
             assert_eq!(ta.input, "alg");
         } else {
             panic!("expected typing front");
@@ -738,8 +758,18 @@ mod tests {
         let mut app = enter_type_front(vec![some_type_card(1)]);
         app.type_key(press(' ')).unwrap();
         // Still on the front — space did NOT reveal.
-        assert!(matches!(app.screen, Screen::Review { side: Side::Front, .. }));
-        if let Screen::Review { type_answer: Some(ta), .. } = &app.screen {
+        assert!(matches!(
+            app.screen,
+            Screen::Review {
+                side: Side::Front,
+                ..
+            }
+        ));
+        if let Screen::Review {
+            type_answer: Some(ta),
+            ..
+        } = &app.screen
+        {
             assert_eq!(ta.input, " ");
         }
     }
@@ -750,8 +780,14 @@ mod tests {
         for c in "algorithm".chars() {
             app.type_key(press(c)).unwrap();
         }
-        app.type_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)).unwrap();
-        if let Screen::Review { side, type_answer: Some(ta), .. } = &app.screen {
+        app.type_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        if let Screen::Review {
+            side,
+            type_answer: Some(ta),
+            ..
+        } = &app.screen
+        {
             assert_eq!(*side, Side::Back);
             let cmp = ta.comparison.as_ref().unwrap();
             assert!(cmp.exact);
@@ -766,8 +802,13 @@ mod tests {
         for c in "algoritm".chars() {
             app.type_key(press(c)).unwrap();
         }
-        app.type_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)).unwrap();
-        if let Screen::Review { type_answer: Some(ta), .. } = &app.screen {
+        app.type_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        if let Screen::Review {
+            type_answer: Some(ta),
+            ..
+        } = &app.screen
+        {
             assert!(!ta.comparison.as_ref().unwrap().exact);
         } else {
             panic!("expected comparison");

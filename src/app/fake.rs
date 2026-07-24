@@ -50,7 +50,10 @@ pub fn some_type_card(id: i64) -> Option<CurrentCard> {
     let mut fields = std::collections::BTreeMap::new();
     fields.insert(
         "Answer".to_string(),
-        crate::anki::FieldValue { value: "algorithm".into(), order: 1 },
+        crate::anki::FieldValue {
+            value: "algorithm".into(),
+            order: 1,
+        },
     );
     Some(CurrentCard {
         card_id: id,
