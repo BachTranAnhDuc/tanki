@@ -14,6 +14,13 @@ pub enum Action {
     ScrollDown,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct TypeConfig {
+    pub ignore_case: bool,
+    pub ignore_whitespace: bool,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -21,6 +28,8 @@ pub struct Config {
     pub autoplay: bool,
     pub default_code_language: String,
     pub keys: Keymap,
+    #[serde(rename = "type")]
+    pub type_cfg: TypeConfig,
 }
 
 impl Default for Config {
@@ -30,6 +39,7 @@ impl Default for Config {
             autoplay: true,
             default_code_language: "JavaScript".to_string(),
             keys: Keymap::default(),
+            type_cfg: TypeConfig::default(),
         }
     }
 }
@@ -196,5 +206,23 @@ anki_url = "http://localhost:9000"
         let c = Config::default();
         let one = KeyEvent::new(KeyCode::Char('1'), KeyModifiers::NONE);
         assert_eq!(c.keys.action_for(one), Some(Action::Grade(1)));
+    }
+
+    #[test]
+    fn type_config_defaults_to_strict() {
+        let c = Config::default();
+        assert!(!c.type_cfg.ignore_case);
+        assert!(!c.type_cfg.ignore_whitespace);
+    }
+
+    #[test]
+    fn type_section_merges_over_defaults() {
+        let toml = r#"
+[type]
+ignore_case = true
+"#;
+        let c: Config = toml::from_str(toml).unwrap();
+        assert!(c.type_cfg.ignore_case);
+        assert!(!c.type_cfg.ignore_whitespace); // untouched keeps default
     }
 }

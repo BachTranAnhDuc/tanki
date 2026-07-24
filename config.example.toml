@@ -15,3 +15,10 @@ suspend = ["s"]
 quit = ["q"]
 scroll_up = ["k", "up"]
 scroll_down = ["j", "down"]
+
+# Type-in-the-answer cards ({{type:Field}}).
+# On these cards, letters/space/digits are typed into the box; press
+# `enter` to check (space types a space, it does not reveal).
+[type]
+ignore_case = false        # true = case-insensitive comparison
+ignore_whitespace = false  # true = trim and collapse whitespace before comparing
