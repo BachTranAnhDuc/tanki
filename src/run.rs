@@ -1,6 +1,7 @@
 use crate::anki::AnkiClient;
 use crate::anki::HttpAnkiClient;
 use crate::app::App;
+use crate::config::Action;
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::ui::draw;
@@ -63,6 +64,13 @@ pub fn run() -> Result<()> {
     loop_result
 }
 
+/// Ctrl-C is the universal exit — it must quit even while typing an answer,
+/// where every printable key is captured as literal text.
+fn is_ctrl_c(key: crossterm::event::KeyEvent) -> bool {
+    use crossterm::event::{KeyCode, KeyModifiers};
+    key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL)
+}
+
 fn event_loop(
     terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
     app: &mut App<HttpAnkiClient>,
@@ -73,12 +81,19 @@ fn event_loop(
         if event::poll(Duration::from_millis(200))? {
             if let Event::Key(key) = event::read()? {
                 if key.kind == event::KeyEventKind::Press {
-                    if let Some(action) = app.config_keymap_action(key) {
-                        if let Err(e) = app.handle(action) {
-                            app.screen = crate::app::Screen::Error {
-                                message: e.to_string(),
-                            };
-                        }
+                    let result = if is_ctrl_c(key) {
+                        app.handle(Action::Quit)
+                    } else if app.is_typing() {
+                        app.type_key(key)
+                    } else if let Some(action) = app.config_keymap_action(key) {
+                        app.handle(action)
+                    } else {
+                        Ok(())
+                    };
+                    if let Err(e) = result {
+                        app.screen = crate::app::Screen::Error {
+                            message: e.to_string(),
+                        };
                     }
                 }
             }
@@ -94,11 +109,20 @@ fn event_loop(
 mod tests {
     use super::*;
     use crate::app::fake::FakeClient;
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     #[test]
     fn preflight_returns_media_dir() {
         let client = FakeClient::new(vec![], vec![]);
         let dir = preflight(&client).unwrap();
         assert_eq!(dir, PathBuf::from("/tmp"));
+    }
+
+    #[test]
+    fn ctrl_c_is_a_hard_quit() {
+        let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert!(is_ctrl_c(ctrl_c));
+        let plain_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE);
+        assert!(!is_ctrl_c(plain_c));
     }
 }
