@@ -3364,6 +3364,7 @@ dependencies = [
  "scraper",
  "serde",
  "serde_json",
+ "similar",
  "syntect",
  "thiserror 2.0.19",
  "tiny-skia",

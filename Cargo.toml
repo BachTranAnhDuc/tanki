@@ -16,6 +16,7 @@ resvg = "0.47.0"
 scraper = "0.27.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
+similar = "2"
 syntect = "5.3.0"
 thiserror = "2.0.19"
 tiny-skia = "0.12.0"
