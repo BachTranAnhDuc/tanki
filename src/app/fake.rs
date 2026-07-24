@@ -46,6 +46,24 @@ pub fn some_card(id: i64) -> Option<CurrentCard> {
     Some(card(id))
 }
 
+pub fn some_type_card(id: i64) -> Option<CurrentCard> {
+    let mut fields = std::collections::BTreeMap::new();
+    fields.insert(
+        "Answer".to_string(),
+        crate::anki::FieldValue { value: "algorithm".into(), order: 1 },
+    );
+    Some(CurrentCard {
+        card_id: id,
+        question: "<p>Spell it: [[type:Answer]]</p>".into(),
+        answer: "<p>algorithm [[type:Answer]]</p>".into(),
+        deck_name: "Deck".into(),
+        buttons: vec![1, 2, 3, 4],
+        next_reviews: vec!["<1m".into(), "<10m".into(), "1d".into(), "4d".into()],
+        fields,
+        model_name: "Typing".into(),
+    })
+}
+
 impl AnkiClient for FakeClient {
     fn version(&self) -> Result<u32> {
         Ok(6)

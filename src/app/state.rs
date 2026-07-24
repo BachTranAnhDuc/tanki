@@ -2,6 +2,7 @@ use crate::anki::{AnkiClient, CurrentCard, DeckStat};
 use crate::config::{Action, Config};
 use crate::error::Result;
 use crate::media::AudioPlayer;
+use crate::render::typeans::{self, TypeComparison};
 use crate::render::{render_side, Highlighter, RenderedSide, Theme};
 use std::path::PathBuf;
 
@@ -15,6 +16,18 @@ pub enum Side {
 pub struct PickerEntry {
     pub label: String,
     pub decks: Vec<String>,
+}
+
+/// Per-card type-in-the-answer state. Present only for cards whose HTML
+/// carries a `[[type:Field]]` token. `unsupported` is `Some(note)` for
+/// cloze type-in or a missing field — those show the note and fall back to
+/// a normal reveal instead of an input box.
+pub struct TypeAnswerState {
+    pub field: String,
+    pub expected: String,
+    pub input: String,
+    pub comparison: Option<TypeComparison>,
+    pub unsupported: Option<String>,
 }
 
 // `Review`'s payload (CurrentCard + rendered sides) is legitimately larger
@@ -31,6 +44,7 @@ pub enum Screen {
         side: Side,
         front: RenderedSide,
         back: Option<RenderedSide>,
+        type_answer: Option<TypeAnswerState>,
     },
     Done {
         reviewed: u32,
@@ -193,7 +207,8 @@ impl<C: AnkiClient> App<C> {
         // playing over a silent card.
         self.audio.stop();
         self.scroll = 0;
-        let front = render_side(&card.question, &self.theme, &self.highlighter);
+        let (front_html, type_answer) = build_type_answer(&card);
+        let front = render_side(&front_html, &self.theme, &self.highlighter);
         if self.config.autoplay {
             self.audio.play_all(&self.media_dir, &front.audio);
         }
@@ -208,6 +223,7 @@ impl<C: AnkiClient> App<C> {
             side: Side::Front,
             front,
             back: None,
+            type_answer,
         };
     }
 
@@ -359,6 +375,52 @@ impl<C: AnkiClient> App<C> {
         }
         Ok(())
     }
+
+    /// True while the reviewer should be typing an answer: the front of a
+    /// supported type-answer card.
+    pub fn is_typing(&self) -> bool {
+        matches!(
+            &self.screen,
+            Screen::Review { side: Side::Front, type_answer: Some(ta), .. }
+                if ta.unsupported.is_none()
+        )
+    }
+}
+
+/// Inspects a card's question for a `[[type:Field]]` token and builds the
+/// type state. Returns the HTML to render the front from (token stripped
+/// for type cards, unchanged otherwise) and the optional state.
+fn build_type_answer(card: &CurrentCard) -> (String, Option<TypeAnswerState>) {
+    let Some((tf, stripped)) = typeans::parse_type_field(&card.question) else {
+        return (card.question.clone(), None);
+    };
+    let state = if tf.cloze {
+        TypeAnswerState {
+            field: tf.name,
+            expected: String::new(),
+            input: String::new(),
+            comparison: None,
+            unsupported: Some("cloze type-in not yet supported".into()),
+        }
+    } else if let Some(fv) = card.fields.get(&tf.name) {
+        TypeAnswerState {
+            field: tf.name,
+            expected: typeans::expected_answer(&fv.value),
+            input: String::new(),
+            comparison: None,
+            unsupported: None,
+        }
+    } else {
+        let note = format!("type field '{}' not found", tf.name);
+        TypeAnswerState {
+            field: tf.name,
+            expected: String::new(),
+            input: String::new(),
+            comparison: None,
+            unsupported: Some(note),
+        }
+    };
+    (stripped, Some(state))
 }
 
 #[cfg(test)]
@@ -562,6 +624,40 @@ mod tests {
         match &app.screen {
             Screen::Review { card, .. } => assert_eq!(card.card_id, 1),
             other => panic!("expected still in review, got {other:?}"),
+        }
+    }
+
+    use crate::app::fake::some_type_card;
+
+    #[test]
+    fn entering_a_type_card_enables_typing() {
+        let mut app = app_with(vec![some_type_card(1)]);
+        app.handle(Action::ScrollDown).unwrap(); // select the Spanish entry
+        app.handle(Action::Reveal).unwrap(); // select deck -> front
+        assert!(app.is_typing());
+        // The raw token must never reach the rendered front.
+        if let Screen::Review { front, type_answer, .. } = &app.screen {
+            let rendered: String = format!("{:?}", front.text);
+            assert!(!rendered.contains("[[type:"));
+            let ta = type_answer.as_ref().unwrap();
+            assert_eq!(ta.field, "Answer");
+            assert_eq!(ta.expected, "algorithm");
+            assert!(ta.unsupported.is_none());
+        } else {
+            panic!("expected review front");
+        }
+    }
+
+    #[test]
+    fn entering_a_regular_card_does_not_enable_typing() {
+        let mut app = app_with(vec![some_card(1)]);
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap();
+        assert!(!app.is_typing());
+        if let Screen::Review { type_answer, .. } = &app.screen {
+            assert!(type_answer.is_none());
+        } else {
+            panic!("expected review front");
         }
     }
 }
