@@ -20,3 +20,10 @@ AnkiConnect add-on, so every grade syncs exactly as it would on desktop.
 Pick a deck (or "All due"), press `space` to reveal, `1`–`4` to grade.
 See `config.example.toml` for keybindings and options; copy it to
 `~/.config/tanki/config.toml` to customize.
+
+On cards that use Anki's *type-in-the-answer* (`{{type:Field}}`), an input
+box appears on the front: type your answer and press `enter` to check it
+(`space` types a space here, it does not reveal). The answer side shows a
+character diff against the expected text. Comparison is case- and
+whitespace-sensitive by default; relax it with `ignore_case` /
+`ignore_whitespace` under `[type]` in your config.
