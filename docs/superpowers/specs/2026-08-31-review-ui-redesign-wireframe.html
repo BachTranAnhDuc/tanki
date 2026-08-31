@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>tanki — review UI, final design</title>
+<style>
+:root{--base:#1e1e2e;--mant:#181825;--crust:#11111b;--surf:#313244;--surf2:#45475a;
+--text:#cdd6f4;--sub:#a6adc8;--ov:#6c7086;--ov2:#585b70;
+--mauve:#cba6f7;--green:#a6e3a1;--red:#f38ba8;--yellow:#f9e2af;--blue:#89b4fa;
+--peach:#fab387;--pink:#f5c2e7;--teal:#94e2d5;--sky:#89dceb}
+*{box-sizing:border-box}
+body{background:var(--crust);color:var(--text);font-family:ui-sans-serif,system-ui,sans-serif;
+margin:0;padding:40px 32px 90px;line-height:1.55}
+h1{font-size:23px;margin:0 0 4px;font-weight:600}
+h2{font-size:15px;margin:46px 0 6px;font-weight:600;color:var(--mauve);
+border-bottom:1px solid var(--surf);padding-bottom:6px}
+h3{font-size:13px;margin:26px 0 0;color:var(--sub);font-weight:600;
+text-transform:uppercase;letter-spacing:.07em}
+p.lede{color:var(--sub);max-width:80ch;margin:0 0 8px;font-size:14px}
+p.note{color:var(--sub);max-width:92ch;font-size:13.5px;margin:10px 0 0}
+p.note b{color:var(--text);font-weight:600}
+ul{color:var(--sub);font-size:13.5px;max-width:92ch;margin:8px 0 0;padding-left:20px}
+ul b{color:var(--text);font-weight:600}
+code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.9em;color:var(--teal)}
+pre.term{background:var(--base);border:1px solid var(--surf);border-radius:7px;
+padding:14px 16px;overflow-x:auto;font-family:"JetBrains Mono","Fira Code",ui-monospace,monospace;
+font-size:13px;line-height:1.3;color:var(--text);margin:10px 0 0;
+font-variant-ligatures:none;letter-spacing:0;white-space:pre}
+table{border-collapse:collapse;margin-top:12px;font-size:13px;width:100%;max-width:92ch}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--surf);vertical-align:top}
+th{color:var(--sub);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em}
+td.free{color:var(--green)}td.cheap{color:var(--yellow)}td.cost{color:var(--peach)}
+.tag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:99px;
+background:var(--surf);color:var(--sub);margin-left:8px;vertical-align:2px;font-weight:500}
+.rec{background:rgba(166,227,161,.16);color:var(--green)}
+.old{background:rgba(108,112,134,.28);color:var(--ov)}
+/* ---- terminal cell classes ---- */
+.b{color:var(--ov2)}
+.ttl{color:var(--sub);font-weight:600}
+.ttl2{color:var(--ov)}
+.hdr{background:var(--sub);color:var(--base)}
+.dim{color:var(--ov)}
+.rule{color:var(--surf2)}
+.bold{font-weight:700;color:#fff}
+.crumb{color:var(--sub)}
+.label{color:var(--peach);font-weight:700}
+.tip{color:var(--pink);font-weight:700}
+.cloze{color:var(--mauve);font-weight:700}
+.good{color:var(--green)}
+.bad2{color:var(--red)}
+.miss{color:var(--yellow)}
+.cur{background:var(--text);color:var(--base)}
+.prompt{color:var(--mauve);font-weight:700}
+.key{color:var(--sky);font-weight:700}
+.img{color:var(--surf2)}
+.prog{color:var(--green)}
+.progoff{color:var(--surf)}
+.new{color:var(--blue)}
+.lrn{color:var(--red)}
+.due{color:var(--green)}
+.sel{background:var(--surf);color:#fff;font-weight:700}
+.new.sel{background:var(--surf);color:var(--blue)}
+.lrn.sel{background:var(--surf);color:var(--red)}
+.due.sel{background:var(--surf);color:var(--green)}
+.railf{color:var(--blue)}
+.railb{color:var(--green)}
+.pillf{background:var(--blue);color:var(--crust);font-weight:700}
+.pillb{background:var(--green);color:var(--crust);font-weight:700}
+.g1{color:var(--red)}.g2{color:var(--peach)}.g3{color:var(--green)}.g4{color:var(--blue)}
+.g1t{color:var(--red);font-weight:600}.g2t{color:var(--peach);font-weight:600}
+.g3t{color:var(--green);font-weight:600}.g4t{color:var(--blue);font-weight:600}
+.g1t2{color:var(--red)}.g2t2{color:var(--peach)}.g3t2{color:var(--green)}.g4t2{color:var(--blue)}
+.g1k{color:var(--red);font-weight:700;text-decoration:underline}
+.g2k{color:var(--peach);font-weight:700;text-decoration:underline}
+.g3k{color:var(--green);font-weight:700;text-decoration:underline}
+.g4k{color:var(--blue);font-weight:700;text-decoration:underline}
+.p1{background:rgba(243,139,168,.22);color:var(--red);font-weight:700}
+.p2{background:rgba(250,179,135,.22);color:var(--peach);font-weight:700}
+.p3{background:rgba(166,227,161,.22);color:var(--green);font-weight:700}
+.p4{background:rgba(137,180,250,.22);color:var(--blue);font-weight:700}
+
+.b{color:var(--surf2)}
+.rule{color:var(--surf2)}
+.ttl{color:var(--sub);font-weight:600}
+.ttl2{color:var(--ov)}
+.dim{color:var(--ov)}
+.dim2{color:var(--sub)}
+.bold{color:#fff;font-weight:700}
+.tq{color:var(--blue);font-weight:700}
+.ta{color:var(--green);font-weight:700}
+.railf{color:var(--blue)}
+.railb{color:var(--green)}
+.accg{color:var(--green)}
+.selq{color:#fff;font-weight:700}
+.label{color:var(--peach);font-weight:700}
+.tip{color:var(--pink);font-weight:700}
+.cloze{color:var(--mauve);font-weight:700}
+.clozeblank{color:var(--ov)}
+.chip{color:var(--ov)}
+.code{color:#dcdcaa}
+.key{color:var(--sky);font-weight:700}
+.prompt{color:var(--mauve);font-weight:700}
+.cur{background:var(--text);color:var(--base)}
+.prog{color:var(--green)}
+.progoff{color:var(--surf2)}
+.new{color:var(--blue)}
+.lrn{color:var(--red)}
+.due{color:var(--green)}
+.good{color:var(--green)}
+.bad2{color:var(--red)}
+.miss{color:var(--yellow);text-decoration:underline}
+.img{color:var(--surf2)}
+</style></head><body>
+<h1>tanki — review UI, final design</h1>
+<p class="lede">Colour is back, and the layout discipline stays. One rule decides everything
+below: <b>colour is reserved for meaning; chrome is always grey.</b> Borders, rules and the
+progress track never take an accent, so every coloured thing on screen is a fact about the card,
+the queue, or your answer. All frames are the real 80 columns and use only ratatui primitives
+already present in <code>src/ui/draw.rs</code>.</p>
+
+<h2>Where colour is allowed</h2>
+<pre class="term">   <span class="dim">chrome</span>     <span class="b">borders   rules   progress track</span>           <span class="dim">grey, never accented   </span>
+                                                                                
+   <span class="dim">state</span>      <span class="tq">question</span><span class="dim"> / </span><span class="ta">answer</span>  + matching rail     <span class="dim">blue asks, green answers   </span>
+   <span class="dim">content</span>    <span class="label">LABEL</span>  <span class="tip">TIP</span>  <span class="cloze">cloze</span>  <span class="chip">[ chip ]</span>  <span class="code">code</span>      <span class="dim">the class map, unchanged   </span>
+   <span class="dim">queue</span>      <span class="new">new</span>  <span class="lrn">learning</span>  <span class="due">review</span>                          <span class="dim">Anki&#x27;s own three   </span>
+   <span class="dim">grades</span>     <span class="g1t2">again</span>  <span class="g2t2">hard</span>  <span class="g3t2">good</span>  <span class="g4t2">easy</span>                         <span class="dim">Anki&#x27;s own four   </span>
+   <span class="dim">typing</span>     <span class="good">matched</span>  <span class="bad2">wrong</span>  <span class="miss">missing</span>                    <span class="dim">green / red / yellow   </span></pre>
+<p class="note">Six vocabularies, each with a job. Two of them (<b>content</b> and
+<b>typing</b>) already exist in <code>theme.rs</code> and the class map — this design adds
+<b>state</b>, <b>queue</b> and <b>grades</b>, and takes colour <em>away</em> from chrome, which
+is where the previous draft spent it: reverse-video header, filled pills, boxed buttons.</p>
+
+<h2>1 · Review — type-in card</h2>
+<h3>front</h3>
+<pre class="term">  <span class="dim">Word Skills</span><span class="dim"> › </span><span class="dim">02 - SENSES</span><span class="dim"> › </span><span class="bold">2.2 - Taste</span>               <span class="dim">new </span><span class="new">4</span><span class="dim"> · lrn </span><span class="lrn">3</span><span class="dim"> · due </span><span class="due">33</span>  
+  <span class="prog">━━━━━━━━━━━━━━━━━━━</span><span class="progoff">╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌</span>   <span class="bold">12</span><span class="dim">/40</span><span class="dim">   </span><span class="dim">1:04</span>
+                                                                                
+<span class="b">╭─</span><span class="b"> </span><span class="tq">question</span><span class="b"> </span><span class="b">─────────────────────────────────────────────</span><span class="b"> </span><span class="dim">cloze 2/3 · type-in</span><span class="b"> </span><span class="b">─╮</span>
+<span class="b">│</span><span class="railf">▏</span>                                                                             <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>   <span class="label">TASTE</span>                                                                     <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>                                                                             <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>   The receptors for taste are found in the <span class="clozeblank">______</span> on                        <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>   the tongue.                                                               <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>                                                                             <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>   <span class="tip">TIP</span>  Sour and bitter protect against spoiled or toxic                     <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>        food.                                                                <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>                                                                             <span class="b">│</span>
+<span class="b">╰</span><span class="b">──────────────────────────────────────────────────────────────────────────────</span><span class="b">╯</span>
+                                                                                
+   <span class="prompt">❯ </span>taste bud<span class="cur">▏</span>                              <span class="key">enter</span><span class="dim"> check   </span><span class="key">space</span><span class="dim"> types a space  </span>
+ <span class="rule">──────────────────────────────────────────────────────────────────────────────</span> 
+   <span class="key">r</span><span class="dim"> replay    </span><span class="key">u</span><span class="dim"> undo    </span><span class="key">s</span><span class="dim"> suspend    </span><span class="key">esc</span><span class="dim"> decks    </span><span class="key">q</span><span class="dim"> quit</span>                       </pre>
+<h3>back</h3>
+<pre class="term">  <span class="dim">Word Skills</span><span class="dim"> › </span><span class="dim">02 - SENSES</span><span class="dim"> › </span><span class="bold">2.2 - Taste</span>               <span class="dim">new </span><span class="new">4</span><span class="dim"> · lrn </span><span class="lrn">3</span><span class="dim"> · due </span><span class="due">33</span>  
+  <span class="prog">━━━━━━━━━━━━━━━━━━━</span><span class="progoff">╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌</span>   <span class="bold">12</span><span class="dim">/40</span><span class="dim">   </span><span class="dim">1:19</span>
+                                                                                
+<span class="b">╭─</span><span class="b"> </span><span class="ta">answer</span><span class="b"> </span><span class="b">─────────────────────────────────────────────────</span><span class="b"> </span><span class="dim">cloze 2/3 · typed</span><span class="b"> </span><span class="b">─╮</span>
+<span class="b">│</span><span class="railb">▏</span>                                                                             <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>   <span class="dim">The receptors for taste are found in the ______ on the …</span>                  <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>   <span class="rule">───────────────────────────────────────────────────────────────────────</span>   <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>                                                                             <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>   <span class="label">TASTE</span>                                                                     <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>                                                                             <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>   The receptors for taste are found in the <span class="cloze">taste buds</span> on                    <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>   the tongue.                                                               <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>                                                                             <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>   <span class="tip">TIP</span>  Sour and bitter protect against spoiled or toxic                     <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>        food.                                                                <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>                                                                             <span class="b">│</span>
+<span class="b">╰</span><span class="b">──────────────────────────────────────────────────────────────────────────────</span><span class="b">╯</span>
+                                                                                
+   <span class="dim">you  </span><span class="good">taste bud</span><span class="miss">▁</span>     <span class="dim">ans  </span>taste bud<span class="miss">s</span>                          <span class="dim">1 char missing  </span>
+ <span class="rule">──────────────────────────────────────────────────────────────────────────────</span> 
+  <span class="g1k">1</span> <span class="g1t2">again</span> <span class="dim">10m</span>    <span class="g2k">2</span> <span class="g2t2">hard</span> <span class="dim">1d</span>    <span class="g3k">3</span> <span class="g3t2">good</span> <span class="dim">3d</span>    <span class="g4k">4</span> <span class="g4t2">easy</span> <span class="dim">6d</span>        <span class="dim2">esc</span><span class="dim"> decks   </span><span class="dim2">u</span><span class="dim"> undo  </span></pre>
+<p class="note">Reading top to bottom:</p>
+<ul>
+<li><b>Breadcrumb, not a reverse bar.</b> Ancestors dim, current deck bright; the deep segment
+survives truncation because it is the last one. Right end carries Anki's three queue counts in
+Anki's three colours — already in the <code>DeckStat</code> row the picker fetched.</li>
+<li><b>Progress hairline.</b> Green <code>━</code> over grey <code>╌</code>, reviewed against the
+deck total at entry, with <code>12/40</code> and elapsed dim at the end. One row, no widget.</li>
+<li><b>State is blue vs green, twice.</b> The box title flips <code>question</code> →
+<code>answer</code>, and the rail down the card's left edge takes the same colour. Two cues, one
+meaning, no filled background to fight the card text or kitty graphics.</li>
+<li><b>Card body keeps the class map.</b> Peach labels, pink tips, mauve cloze, dim chips, and a
+dim <code>______</code> for the deletion you have to fill. Unchanged from what ships — it was
+never the problem.</li>
+<li><b>The answer keeps the question.</b> One dim ellipsized recap line, a rule, then the answer.
+Today reveal throws the question away.</li>
+<li><b>Only the card is boxed.</b> Input row, diff row, grade row and hint row are bare, separated
+by a single hairline. That is 4 rows of border reclaimed versus today, and it makes the card the
+only object on screen.</li>
+<li><b>Grades in Anki's four colours, one row.</b> Underlined key, coloured label, dim interval —
+rendered from <code>card.buttons.len()</code> and <code>next_reviews</code>, so a 3-button card
+draws three. Boxed buttons were louder and cost 3 rows for the same information.</li>
+</ul>
+
+<h2>2 · Review — ordinary card</h2>
+<h3>front</h3>
+<pre class="term">  <span class="dim">Word Skills</span><span class="dim"> › </span><span class="bold">03 - MOVEMENT</span>                           <span class="dim">new </span><span class="new">2</span><span class="dim"> · lrn </span><span class="lrn">2</span><span class="dim"> · due </span><span class="due">24</span>  
+  <span class="prog">━━━━━━━━━━━━━━━━</span><span class="progoff">╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌</span>   <span class="bold">7</span><span class="dim">/28</span><span class="dim">   </span><span class="dim">0:41</span>
+                                                                                
+<span class="b">╭─</span><span class="b"> </span><span class="tq">question</span><span class="b"> </span><span class="b">────────────────────────────────────────────────</span><span class="b"> </span><span class="dim">basic · Movement</span><span class="b"> </span><span class="b">─╮</span>
+<span class="b">│</span><span class="railf">▏</span>                                                                             <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>   <span class="label">HIP HINGE</span>                                                                 <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>                                                                             <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>   Which two muscles do most of the work in a <span class="bold">deadlift</span>?                      <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>                                                                             <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>   <span class="chip">[ posture ]</span> <span class="chip">[ strength ]</span>                                                  <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>                                                                             <span class="b">│</span>
+<span class="b">╰</span><span class="b">──────────────────────────────────────────────────────────────────────────────</span><span class="b">╯</span>
+                                                                                
+ <span class="rule">──────────────────────────────────────────────────────────────────────────────</span> 
+   <span class="key">space</span><span class="dim"> show answer    </span><span class="key">r</span><span class="dim"> replay    </span><span class="key">s</span><span class="dim"> suspend    </span><span class="key">esc</span><span class="dim"> decks    </span><span class="key">q</span><span class="dim"> quit</span>            </pre>
+<h3>back</h3>
+<pre class="term">  <span class="dim">Word Skills</span><span class="dim"> › </span><span class="bold">03 - MOVEMENT</span>                           <span class="dim">new </span><span class="new">2</span><span class="dim"> · lrn </span><span class="lrn">2</span><span class="dim"> · due </span><span class="due">24</span>  
+  <span class="prog">━━━━━━━━━━━━━━━━</span><span class="progoff">╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌</span>   <span class="bold">7</span><span class="dim">/28</span><span class="dim">   </span><span class="dim">0:52</span>
+                                                                                
+<span class="b">╭─</span><span class="b"> </span><span class="ta">answer</span><span class="b"> </span><span class="b">──────────────────────────────────────────────────</span><span class="b"> </span><span class="dim">basic · Movement</span><span class="b"> </span><span class="b">─╮</span>
+<span class="b">│</span><span class="railb">▏</span>                                                                             <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>   <span class="dim">Which two muscles do most of the work in a deadlift?</span>                      <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>   <span class="rule">───────────────────────────────────────────────────────────────────────</span>   <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>                                                                             <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>   <span class="bold">Gluteus maximus</span> and the <span class="bold">hamstrings</span>.                                       <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>                                                                             <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>   <span class="tip">TIP</span>  The spine holds position; the hips produce force.                    <span class="b">│</span>
+<span class="b">│</span><span class="railb">▏</span>                                                                             <span class="b">│</span>
+<span class="b">╰</span><span class="b">──────────────────────────────────────────────────────────────────────────────</span><span class="b">╯</span>
+                                                                                
+ <span class="rule">──────────────────────────────────────────────────────────────────────────────</span> 
+  <span class="g1k">1</span> <span class="g1t2">again</span> <span class="dim">10m</span>    <span class="g2k">2</span> <span class="g2t2">hard</span> <span class="dim">1d</span>    <span class="g3k">3</span> <span class="g3t2">good</span> <span class="dim">3d</span>    <span class="g4k">4</span> <span class="g4t2">easy</span> <span class="dim">6d</span>        <span class="dim2">esc</span><span class="dim"> decks   </span><span class="dim2">u</span><span class="dim"> undo  </span></pre>
+<p class="note">The common case: no input row, so the front's hint row leads with
+<code>space</code>. Same skeleton, one fewer row. The <code>[ posture ]</code> chips are the class
+map's <code>chip</code> style, already implemented.</p>
+
+<h2>3 · Row budget</h2>
+<table>
+<tr><th>Row</th><th>Height</th><th>Front (type-in)</th><th>Front (basic)</th><th>Back</th></tr>
+<tr><td>status</td><td>1</td><td>breadcrumb · queue counts</td><td>same</td><td>same</td></tr>
+<tr><td>progress</td><td>1</td><td>hairline · <code>n/total</code> · clock</td><td>same</td><td>same</td></tr>
+<tr><td>gap</td><td>1</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td>card</td><td><code>Min(3)</code></td><td><code>question</code> + blue rail</td><td>same</td><td><code>answer</code> + green rail, recap + rule</td></tr>
+<tr><td>gap</td><td>1</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td>strip</td><td>1</td><td>input <code>❯</code> + cursor</td><td><i>absent</i></td><td>you / ans diff</td></tr>
+<tr><td>rule</td><td>1</td><td>hairline</td><td>hairline</td><td>hairline</td></tr>
+<tr><td>keys</td><td>1</td><td>global keymap</td><td>global keymap</td><td>four grades</td></tr>
+</table>
+<p class="note">Fixed chrome: <b>7 rows</b> on a type-in card, 6 on a basic front — against 8
+today (1 header + 3 boxes × 2 border rows, plus the always-blank second row of the
+<code>type-answer</code> box). The card body gains rows and the screen loses furniture.</p>
+
+<h2>4 · Compact — terminals under 26 rows</h2>
+<pre class="term"> <span class="ta">answer</span>  <span class="bold">2.2 - Taste</span><span class="dim">  ·  cloze 2/3  ·  </span><span class="bold">12</span><span class="dim">/40  </span><span class="prog">▰▰</span><span class="progoff">▱▱▱▱▱▱</span>                     <span class="dim">1:19 </span>
+   The receptors for taste are found in the <span class="cloze">taste buds</span> on                       
+   the tongue.                                                                  
+                                                                                
+   <span class="dim">you  </span><span class="good">taste bud</span><span class="miss">▁</span>     <span class="dim">ans  </span>taste bud<span class="miss">s</span>                                          
+ <span class="rule">──────────────────────────────────────────────────────────────────────────────</span> 
+  <span class="g1k">1</span> <span class="g1t2">again</span> <span class="dim">10m</span>    <span class="g2k">2</span> <span class="g2t2">hard</span> <span class="dim">1d</span>    <span class="g3k">3</span> <span class="g3t2">good</span> <span class="dim">3d</span>    <span class="g4k">4</span> <span class="g4t2">easy</span> <span class="dim">6d</span>        <span class="dim2">esc</span><span class="dim"> decks   </span><span class="dim2">u</span><span class="dim"> undo  </span></pre>
+<p class="note">Card box dissolves; the state word, deck, chip, progress and grades all survive
+inline. Selected from <code>area.height</code> in <code>draw_review</code>, exactly how the footer
+already decides how many grade buttons to draw.</p>
+
+<h2>5 · With an image</h2>
+<pre class="term"><span class="b">╭─</span><span class="b"> </span><span class="tq">question</span><span class="b"> </span><span class="b">─────────────────────────────</span><span class="b"> </span><span class="dim">basic</span><span class="b"> </span><span class="b">─╮</span><span class="b">╭─</span><span class="b"> </span><span class="ttl">image</span><span class="b"> </span><span class="b">───────────────────</span><span class="b">─╮</span>
+<span class="b">│</span><span class="railf">▏</span>                                               <span class="b">│</span><span class="b">│</span>  <span class="img">▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓</span>  <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>   <span class="label">MOVEMENT</span>                                    <span class="b">│</span><span class="b">│</span>  <span class="img">▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓</span>  <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>                                               <span class="b">│</span><span class="b">│</span>  <span class="img">▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓</span>  <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>   Which muscle is highlighted                 <span class="b">│</span><span class="b">│</span>  <span class="img">▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓</span>  <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>   in the diagram?                             <span class="b">│</span><span class="b">│</span>  <span class="img">▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓</span>  <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>                                               <span class="b">│</span><span class="b">│</span>  <span class="img">▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓</span>  <span class="b">│</span>
+<span class="b">│</span><span class="railf">▏</span>                                               <span class="b">│</span><span class="b">│</span>           <span class="dim">kitty · 480×320  </span><span class="b">│</span>
+<span class="b">╰</span><span class="b">────────────────────────────────────────────────</span><span class="b">╯</span><span class="b">╰</span><span class="b">────────────────────────────</span><span class="b">╯</span>
+                                                                                
+   <span class="prompt">❯ </span>gluteus<span class="cur">▏</span>                                                      <span class="key">enter</span><span class="dim"> check  </span></pre>
+<p class="note"><code>image_area_and_body</code> is untouched. The image pane gets a grey frame
+labelled with protocol and pixel size, so a half-block fallback is legibly a fallback rather than
+a mystery blur.</p>
+
+<h2>6 · Deck picker</h2>
+<pre class="term">  <span class="bold">tanki</span><span class="dim">   pick a deck</span>                                   <span class="dim">new </span><span class="new">4</span><span class="dim"> · lrn </span><span class="lrn">3</span><span class="dim"> · due </span><span class="due">33</span>  
+                                                                                
+<span class="b">╭─</span><span class="b"> </span><span class="ttl">decks</span><span class="b"> </span><span class="b">─────────────────────────────────</span><span class="b"> </span><span class="ttl2">j/k move · l/h open · space review</span><span class="b"> </span><span class="b">─╮</span>
+<span class="b">│</span>                                                            <span class="dim"> new  lrn  due</span>    <span class="b">│</span>
+<span class="b">│</span>   ★ All due                                                <span class="new">   4</span><span class="lrn">    3</span><span class="due">   33</span>    <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>   ▾ Word Skills                                            <span class="new">   4</span><span class="lrn">    3</span><span class="due">   33</span>    <span class="b">│</span>
+<span class="b">│</span>     ▾ 02 - SENSES                                          <span class="new">   2</span><span class="lrn">    1</span><span class="due">    9</span>    <span class="b">│</span>
+<span class="b">│</span>       · 2.1 - Sight                                        <span class="new">   1</span><span class="dim">    0</span><span class="due">    4</span>    <span class="b">│</span>
+<span class="b">│</span> <span class="accg">▏</span> <span class="selq">    · 2.2 - Taste</span>                                        <span class="new">   1</span><span class="lrn">    1</span><span class="due">    5</span>    <span class="b">│</span>
+<span class="b">│</span>     ▸ 03 - MOVEMENT                                        <span class="new">   2</span><span class="lrn">    2</span><span class="due">   24</span>    <span class="b">│</span>
+<span class="b">│</span>   ▸ Good Posture                                           <span class="dim">   0</span><span class="dim">    0</span><span class="dim">    0</span><span class="good">  ✓ </span><span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">╰</span><span class="b">──────────────────────────────────────────────────────────────────────────────</span><span class="b">╯</span>
+                                                                                
+   <span class="key">space</span><span class="dim"> review    </span><span class="key">l</span><span class="dim">/</span><span class="key">h</span><span class="dim"> open/close    </span><span class="key">q</span><span class="dim"> quit</span>                                     </pre>
+<p class="note">Three right-aligned count columns in Anki's colours replace one <code>(N due)</code>
+total; zero columns go dim so a finished subtree recedes and <code>✓</code> marks it. Selection is
+a green rail plus a bright row — this replaces the <code>▶</code> marker <em>and</em> the
+reverse-video that vanished on some terminals. Keymap moves out of the border title into a hint
+row, so the title can hold the tree's own summary.</p>
+
+<h2>7 · Session complete</h2>
+<pre class="term"><span class="b">╭─</span><span class="b"> </span><span class="ttl">session complete</span><span class="b"> </span><span class="b">─────────────────────────────────────────────</span><span class="b"> </span><span class="ttl2">Word Skills</span><span class="b"> </span><span class="b">─╮</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>   <span class="bold">40 cards</span><span class="dim">   ·   </span><span class="bold">6:12</span><span class="dim">   ·   </span><span class="dim">avg </span><span class="bold">9s</span><span class="dim"> / card</span><span class="dim">   ·   </span><span class="good">78 %</span><span class="dim"> good or easy</span>            <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>   <span class="g1t2">again  </span><span class="g1t2">▬▬▬▬</span><span class="progoff">▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬</span>   <span class="bold"> 5</span><span class="dim">   12 %</span>                            <span class="b">│</span>
+<span class="b">│</span>   <span class="g2t2">hard   </span><span class="g2t2">▬▬▬</span><span class="progoff">▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬</span>   <span class="bold"> 4</span><span class="dim">   10 %</span>                            <span class="b">│</span>
+<span class="b">│</span>   <span class="g3t2">good   </span><span class="g3t2">▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬</span><span class="progoff">▬▬▬▬▬▬▬▬▬▬▬▬▬</span>   <span class="bold">22</span><span class="dim">   55 %</span>                            <span class="b">│</span>
+<span class="b">│</span>   <span class="g4t2">easy   </span><span class="g4t2">▬▬▬▬▬▬</span><span class="progoff">▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬</span>   <span class="bold"> 9</span><span class="dim">   22 %</span>                            <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>   <span class="key">esc</span><span class="dim"> pick another deck     </span><span class="key">q</span><span class="dim"> quit</span>                                           <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">╰</span><span class="b">──────────────────────────────────────────────────────────────────────────────</span><span class="b">╯</span></pre>
+<p class="note">Per-grade bars in the grade colours, counts and percentages, elapsed and average.
+Tallied locally as you press 1–4 — no extra calls. Replaces today's single line of text.</p>
+
+<h2>8 · Not connected</h2>
+<pre class="term"><span class="b">╭─</span><span class="b"> </span><span class="g1t2">not connected</span><span class="b"> </span><span class="b">─────────────────────────────────────────────────────────────</span><span class="b">─╮</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>   Anki did not answer at <span class="bold">http://127.0.0.1:8765</span>.                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>   <span class="dim">Start Anki, then check that the AnkiConnect add-on is installed</span>            <span class="b">│</span>
+<span class="b">│</span>   <span class="dim">and listening on that port.</span>                                                <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>   <span class="key">r</span><span class="dim"> retry     </span><span class="key">q</span><span class="dim"> quit</span>                                                         <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">╰</span><span class="b">──────────────────────────────────────────────────────────────────────────────</span><span class="b">╯</span></pre>
+<p class="note">Today's error screen dumps the raw error string into a box titled
+<code>Error</code>. Red title, one plain sentence naming the URL, the fix underneath, and
+<code>r</code> to retry instead of only <code>q</code> to quit.</p>
+
+<h2>What changes in the code</h2>
+<table>
+<tr><th>Element</th><th>Data source</th><th>Cost</th><th>Touches</th></tr>
+<tr><td>Breadcrumb, chip, state title + rail</td><td><code>deck_name</code>, <code>model_name</code>, <code>Side</code></td><td class="free">free</td><td><code>draw.rs</code></td></tr>
+<tr><td>Progress hairline, <code>n/total</code></td><td><code>DeckStat.total()</code> at entry</td><td class="free">free</td><td><code>state.rs</code> field, <code>draw.rs</code></td></tr>
+<tr><td>Queue counts, picker columns</td><td><code>DeckStat</code> (already fetched)</td><td class="free">free</td><td><code>draw.rs</code></td></tr>
+<tr><td>Coloured grade row</td><td><code>buttons</code>, <code>next_reviews</code></td><td class="free">free</td><td><code>draw.rs</code>, <code>theme.rs</code></td></tr>
+<tr><td>Question recap on the back</td><td>rendered front <code>Text</code></td><td class="cheap">layout only</td><td><code>draw.rs</code></td></tr>
+<tr><td>Unboxed strips + hairlines</td><td>—</td><td class="cheap">constraint rewrite</td><td><code>draw.rs</code></td></tr>
+<tr><td>Grade tallies, session bars</td><td>local counters</td><td class="cheap">4 <code>u32</code></td><td><code>state.rs</code></td></tr>
+<tr><td>Retry on the error screen</td><td>—</td><td class="cheap">one key branch</td><td><code>run.rs</code></td></tr>
+<tr><td>Elapsed clock</td><td><code>Instant</code> in <code>App</code></td><td class="free">free</td><td><code>state.rs</code> field, <code>draw.rs</code></td></tr>
+</table>
+<p class="note">Nothing here adds an AnkiConnect call, and nothing here needs a new event
+loop: <code>run.rs:81</code> already polls with a 200&nbsp;ms timeout and redraws on every
+iteration, so a live clock and a live progress bar are free. <code>theme.rs</code> keeps every
+existing style and only gains <code>state_front</code>/<code>state_back</code> plus four grade
+styles, all overridable under <code>[styles]</code> like the rest. The whole redesign is layout
+and <code>Style</code> over data already in hand.</p>
+
+<h2>Decisions still open</h2>
+<ul>
+<li><b>Progress denominator.</b> Daily limits mean the entry total can exceed what the reviewer
+serves, so <code>12/40</code> may stall short of full. Show it anyway, or recount the remaining
+queue each card?</li>
+<li><b>Grade row vs grade buttons.</b> One row is drawn above; boxed buttons cost 2 extra rows and
+read as targets. Row wins on 80×24, buttons win on a tall window — worth making it
+height-driven like the compact mode?</li>
+</ul>
+</body></html>
