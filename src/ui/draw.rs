@@ -597,30 +597,33 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
     // even in the compact layout where the card has none. Grey border, grey
     // label; the picture supplies all the colour this region needs.
     if let (Some(img_area), Some(proto)) = (image_area, app.image.as_mut()) {
+        let left = Line::from(vec![
+            Span::styled("\u{2500} ", theme.rule),
+            Span::styled("image", theme.dim),
+            Span::raw(" "),
+        ]);
+        let right = app.image_label.as_deref().map(|label| {
+            Line::from(vec![
+                Span::raw(" "),
+                Span::styled(label.to_string(), theme.dim),
+                Span::styled(" \u{2500}", theme.rule),
+            ])
+            .right_aligned()
+        });
+        // Two titles on one edge: the protocol/size label is dropped rather
+        // than left to collide with `image` on a narrow pane. Measured off the
+        // built lines, plus the two corners, so renaming the pane or repadding
+        // a span cannot leave the guard lying.
         let mut block = Block::default()
             .borders(Borders::ALL)
             .border_type(ratatui::widgets::BorderType::Rounded)
-            .border_style(theme.rule)
-            .title(Line::from(vec![
-                Span::styled("\u{2500} ", theme.rule),
-                Span::styled("image", theme.dim),
-                Span::raw(" "),
-            ]));
-        // Two titles on one edge: the protocol/size label is dropped rather
-        // than left to collide with `image` on a narrow pane.
-        if let Some(label) = app.image_label.as_deref() {
-            let needed = 8 + label.chars().count() + 3 + 2;
-            if img_area.width as usize >= needed {
-                block = block.title_top(
-                    Line::from(vec![
-                        Span::raw(" "),
-                        Span::styled(label.to_string(), theme.dim),
-                        Span::styled(" \u{2500}", theme.rule),
-                    ])
-                    .right_aligned(),
-                );
-            }
+            .border_style(theme.rule);
+        if let Some(right) =
+            right.filter(|r| left.width() + r.width() + 2 <= img_area.width as usize)
+        {
+            block = block.title_top(right);
         }
+        block = block.title(left);
         let inner = block.inner(img_area);
         frame.render_widget(block, img_area);
         frame.render_stateful_widget(ratatui_image::StatefulImage::new(), inner, proto);
@@ -762,6 +765,13 @@ mod tests {
         assert!(
             text.contains("halfblocks \u{b7} 8\u{d7}8"),
             "protocol/size label missing:\n{text}"
+        );
+        // Titles alone do not prove a border. At 80x24 the layout is not
+        // compact, so the card block and the image block each contribute one
+        // top-left corner.
+        assert!(
+            text.matches('\u{256d}').count() >= 2,
+            "image pane is not framed:\n{text}"
         );
     }
 
