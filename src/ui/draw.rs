@@ -96,6 +96,37 @@ fn card_body(area: Rect, framed: bool) -> Rect {
     }
 }
 
+/// Display width of a slice in terminal cells, via the same `unicode-width`
+/// metric `Span::width` and the renderer itself use.
+///
+/// `chars().count()` is *not* this number: a CJK character occupies two cells,
+/// so a Japanese or Chinese deck name — the archetypal case for a
+/// language-learning tool, not an edge case — under-measures, every padding
+/// sum built on it runs long, and the renderer clips the right-hand end of the
+/// row. What gets cut there is the count run, i.e. a wrong number.
+fn cell_width(s: &str) -> usize {
+    Span::raw(s).width()
+}
+
+/// Cuts `s` to at most `width` cells, on a character boundary. A wide
+/// character that would straddle the last cell is dropped rather than
+/// half-drawn, so the result may come up one cell short of `width`; callers
+/// re-measure what they got rather than assuming they got all of it.
+fn cut_to_cells(s: &str, width: usize) -> String {
+    let mut used = 0usize;
+    let mut end = 0usize;
+    for (i, ch) in s.char_indices() {
+        let next = i + ch.len_utf8();
+        let w = cell_width(&s[i..next]);
+        if used + w > width {
+            break;
+        }
+        used += w;
+        end = next;
+    }
+    s[..end].to_string()
+}
+
 /// Truncates a span run to `width` cells. Row builders take a width budget but
 /// cannot always honour it — `breadcrumb` keeps an over-long leaf on purpose,
 /// and a `…` segment on top of it — so every row is clamped before it renders.
@@ -106,14 +137,17 @@ fn clamp_spans(spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>> {
         if used >= width {
             break;
         }
-        let len = span.content.chars().count();
+        let len = span.width();
         if used + len <= width {
             used += len;
             out.push(span);
         } else {
-            let cut: String = span.content.chars().take(width - used).collect();
+            let cut = cut_to_cells(&span.content, width - used);
             out.push(Span::styled(cut, span.style));
-            used = width;
+            // Dropping a wide char at the boundary can leave one cell spare,
+            // but admitting the next span's first cell into it would splice
+            // an unrelated run onto a truncated one. Stop instead.
+            break;
         }
     }
     out
@@ -134,14 +168,12 @@ fn status_line(
     theme: &Theme,
 ) -> Line<'static> {
     let (new, learn, review) = queue;
-    let counts_len = format!("new {new} \u{b7} lrn {learn} \u{b7} due {review}")
-        .chars()
-        .count();
+    let counts_len = cell_width(&format!("new {new} \u{b7} lrn {learn} \u{b7} due {review}"));
     let width = width as usize;
     let mut spans = vec![Span::raw(" ")];
     let mut used = 1;
     if let Some(state) = state {
-        used += state.content.chars().count() + 2;
+        used += state.width() + 2;
         spans.push(state);
         spans.push(Span::raw("  "));
     } else {
@@ -160,10 +192,7 @@ fn status_line(
         ));
     }
     let crumb = clamp_spans(crumb, budget);
-    used += crumb
-        .iter()
-        .map(|s| s.content.chars().count())
-        .sum::<usize>();
+    used += crumb.iter().map(|s| s.width()).sum::<usize>();
     spans.extend(crumb);
     // All or nothing: a clamped count run would render "due 33" as "due 3",
     // and a wrong number is worse than an absent one.
@@ -195,7 +224,7 @@ fn progress_line(
     } else {
         format!("{reviewed}/{total}")
     };
-    let suffix = 3 + count.chars().count() + 3 + elapsed.chars().count();
+    let suffix = 3 + cell_width(&count) + 3 + cell_width(elapsed);
     let bar = (width as usize).saturating_sub(suffix + 2) as u16;
     let (fill, track) = progress_cells(reviewed, total, bar);
     let mut spans = vec![
@@ -242,13 +271,12 @@ fn recap_line(front: &Text<'static>, width: u16, theme: &Theme) -> Line<'static>
         .unwrap_or_default();
     let text = text.trim();
     let width = width as usize;
-    let out = if text.chars().count() <= width {
+    let out = if cell_width(text) <= width {
         text.to_string()
     } else if width >= 3 {
-        let keep: String = text.chars().take(width - 2).collect();
-        format!("{keep} \u{2026}")
+        format!("{} \u{2026}", cut_to_cells(text, width - 2))
     } else {
-        text.chars().take(width).collect()
+        cut_to_cells(text, width)
     };
     Line::from(Span::styled(out, theme.dim))
 }
@@ -261,10 +289,7 @@ fn breadcrumb(deck: &str, width: usize) -> Vec<(bool, String)> {
     let parts: Vec<&str> = deck.split("::").collect();
     let sep = 3; // " › "
     let joined = |from: usize| -> usize {
-        parts[from..]
-            .iter()
-            .map(|p| p.chars().count())
-            .sum::<usize>()
+        parts[from..].iter().copied().map(cell_width).sum::<usize>()
             + sep * (parts.len() - from).saturating_sub(1)
     };
     let mut from = 0;
@@ -367,11 +392,10 @@ fn type_strip_lines(
             Some(cmp) => {
                 let you = diff_spans("you", &cmp.provided, theme);
                 let ans = diff_spans("ans", &cmp.correct, theme);
-                let cells = |run: &[Span<'static>]| -> usize {
-                    run.iter().map(|s| s.content.chars().count()).sum()
-                };
+                let run_w =
+                    |run: &[Span<'static>]| -> usize { run.iter().map(|s| s.width()).sum() };
                 // 3 cells of indent, 5 between the two runs.
-                let one_row: usize = 3 + cells(&you) + 5 + cells(&ans);
+                let one_row: usize = 3 + run_w(&you) + 5 + run_w(&ans);
                 if one_row <= width as usize {
                     let mut spans = vec![Span::raw("   ")];
                     spans.extend(you);
@@ -457,16 +481,14 @@ fn count_cols(counts: (u32, u32, u32), theme: &Theme) -> [Span<'static>; 3] {
 /// run renders a wrong number.
 fn picker_summary_line(counts: (u32, u32, u32), width: u16, theme: &Theme) -> Line<'static> {
     let (new, learn, review) = counts;
-    let tail_len = format!("new {new} \u{b7} lrn {learn} \u{b7} due {review}")
-        .chars()
-        .count();
+    let tail_len = cell_width(&format!("new {new} \u{b7} lrn {learn} \u{b7} due {review}"));
     let width = width as usize;
     let mut spans = vec![
         Span::raw("  "),
         Span::styled("tanki", theme.bold),
         Span::styled("   pick a deck", theme.dim),
     ];
-    let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+    let used: usize = spans.iter().map(|s| s.width()).sum();
     if width >= used + tail_len + 2 {
         spans.push(Span::raw(" ".repeat(width - used - tail_len - 2)));
         spans.push(Span::styled("new ", theme.dim));
@@ -483,8 +505,13 @@ fn picker_summary_line(counts: (u32, u32, u32), width: u16, theme: &Theme) -> Li
 /// so each label sits over its own numbers.
 fn picker_header_line(width: u16, theme: &Theme) -> Line<'static> {
     let width = width as usize;
+    // Below this the rows spend the whole line on the name and print no
+    // columns at all, so a header naming three of them would be a lie.
+    if width < RAIL_W + COUNTS_W + TICK_W {
+        return Line::default();
+    }
     let spans = vec![
-        Span::raw(" ".repeat(width.saturating_sub(COUNTS_W + TICK_W))),
+        Span::raw(" ".repeat(width - COUNTS_W - TICK_W)),
         Span::styled("  new  lrn  due", theme.dim),
     ];
     Line::from(clamp_spans(spans, width))
@@ -496,8 +523,13 @@ fn picker_header_line(width: u16, theme: &Theme) -> Line<'static> {
 /// `name` arrives with a deck row's indent and expand marker already on it;
 /// the synthetic `All due` row passes its label alone, having no deck to
 /// expand. The counts are a fixed-width fact, so the name is the elastic part
-/// and is the only thing truncated: a clipped count digit would render a
-/// wrong number, which is worse than a shortened deck name.
+/// and is the only thing truncated — a clipped count digit would render a
+/// wrong number, which is worse than a shortened deck name — and a cut is
+/// marked with `…` so it reads as one.
+///
+/// Too narrow for the columns at all and the trade reverses: the name takes
+/// the whole row and the counts stand down, because a rail with neither a name
+/// nor a number says nothing.
 fn picker_row_line(
     name: Vec<Span<'static>>,
     counts: (u32, u32, u32),
@@ -507,8 +539,9 @@ fn picker_row_line(
     theme: &Theme,
 ) -> Line<'static> {
     let cols = count_cols(counts, theme);
-    let counts_w: usize = cols.iter().map(|s| s.content.chars().count()).sum();
+    let counts_w: usize = cols.iter().map(|s| s.width()).sum();
     let width = width as usize;
+    let suffix = RAIL_W + counts_w + TICK_W;
     let mut spans = vec![
         Span::raw(" "),
         if selected {
@@ -518,9 +551,23 @@ fn picker_row_line(
         },
         Span::raw(" "),
     ];
-    let budget = width.saturating_sub(RAIL_W + counts_w + TICK_W);
-    let name = clamp_spans(name, budget);
-    let used: usize = name.iter().map(|s| s.content.chars().count()).sum();
+    let budget = if width >= suffix {
+        width - suffix
+    } else {
+        width.saturating_sub(RAIL_W)
+    };
+    let wanted: usize = name.iter().map(|s| s.width()).sum();
+    let name = if wanted > budget && budget >= 2 {
+        let mut cut = clamp_spans(name, budget - 1);
+        cut.push(Span::raw("\u{2026}"));
+        cut
+    } else {
+        clamp_spans(name, budget)
+    };
+    // Re-measured, not assumed: a wide character dropped at the cut boundary
+    // leaves the name a cell short of its budget, and the fill below is what
+    // has to absorb that.
+    let used: usize = name.iter().map(|s| s.width()).sum();
     spans.extend(name);
     if width >= RAIL_W + used + counts_w + TICK_W {
         spans.push(Span::raw(
@@ -885,7 +932,7 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
     let keys_w = chunks[keys_i].width;
     let keys = if side == Side::Back {
         let mut spans = grade_row(buttons, &intervals, &theme).spans;
-        let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+        let used: usize = spans.iter().map(|s| s.width()).sum();
         // The tail is a convenience, not a fact about the card: it goes on
         // only when the grades leave room for it.
         const TAIL: usize = 18; // "esc decks   u undo"
@@ -1103,23 +1150,136 @@ mod tests {
             due: 0,
             new: 12345,
             learn: 678,
-            review: 90123,
+            review: 9012,
             has_children: true,
             expanded: true,
         };
-        let cells = |line: &Line<'static>| -> usize {
-            line.spans.iter().map(|s| s.content.chars().count()).sum()
-        };
         for width in 1u16..=80 {
             for selected in [false, true] {
-                let n = cells(&deck_row_line(&row, selected, width, &theme));
+                let line = deck_row_line(&row, selected, width, &theme);
+                let n = line.width();
                 assert!(n <= width as usize, "row at width {width}: {n} cells");
+                // Fitting is not enough: a clamp that ate the count columns
+                // instead of the name would fit too, and would print a wrong
+                // number. From the width that holds the columns upward, the
+                // row must fill its area and end with every count digit and
+                // the tick slot intact.
+                if width as usize >= RAIL_W + COUNTS_W + TICK_W {
+                    assert_eq!(n, width as usize, "row does not fill width {width}");
+                    let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+                    assert!(
+                        text.ends_with("12345  678 9012  \u{2713} "),
+                        "counts truncated at width {width}: {text:?}"
+                    );
+                }
             }
-            let n = cells(&picker_summary_line((12345, 678, 90123), width, &theme));
+            let n = picker_summary_line((12345, 678, 9012), width, &theme).width();
             assert!(n <= width as usize, "summary at width {width}: {n} cells");
-            let n = cells(&picker_header_line(width, &theme));
+            let n = picker_header_line(width, &theme).width();
             assert!(n <= width as usize, "header at width {width}: {n} cells");
         }
+    }
+
+    #[test]
+    fn narrow_deck_row_keeps_the_name_over_the_counts() {
+        // Regression: at inner widths too small for the count columns the row
+        // rendered as three cells — margin, rail, margin — so the whole deck
+        // list went blank under a header that still named the columns. The
+        // name is what the picker exists to show, so below that width the
+        // counts stand down and the name takes the row.
+        let theme = Theme::default();
+        let row = DeckRow {
+            path: "Word Skills::03 - MOVEMENT AND POSTURE".into(),
+            leaf: "03 - MOVEMENT AND POSTURE".into(),
+            depth: 0,
+            due: 4,
+            new: 2,
+            learn: 2,
+            review: 20,
+            has_children: false,
+            expanded: false,
+        };
+        for width in 4u16..(RAIL_W + COUNTS_W + TICK_W) as u16 {
+            let line = deck_row_line(&row, false, width, &theme);
+            let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+            assert!(
+                line.width() <= width as usize,
+                "row overflows at width {width}: {text:?}"
+            );
+            assert!(
+                line.width() > RAIL_W,
+                "nothing but the rail at width {width}: {text:?}"
+            );
+            // The leaf cannot fit any of these widths, so every row here is a
+            // cut and every cut must read as one.
+            if width >= 5 {
+                assert!(
+                    text.ends_with('\u{2026}'),
+                    "cut not marked at width {width}: {text:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn cjk_deck_name_cannot_clip_the_counts() {
+        // A CJK character is two terminal cells wide. Measured with
+        // `chars().count()` the name under-counts, the computed fill runs
+        // long, the row exceeds its area, and the renderer clips the
+        // right-hand end — the ✓ slot and the tail of the `due` column, i.e.
+        // a wrong number. Japanese decks are this tool's whole point.
+        let theme = Theme::default();
+        let row = DeckRow {
+            path: "\u{65e5}\u{672c}\u{8a9e}::\u{8a9e}\u{5f59}".into(),
+            leaf: "\u{8a9e}\u{5f59}\u{30fb}N1\u{6f22}\u{5b57}\u{306e}\u{8aad}\u{307f}".into(),
+            depth: 1,
+            due: 0,
+            new: 12,
+            learn: 345,
+            review: 6789,
+            has_children: false,
+            expanded: false,
+        };
+        for width in (RAIL_W + COUNTS_W + TICK_W) as u16..=80 {
+            let line = deck_row_line(&row, false, width, &theme);
+            let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+            assert_eq!(
+                line.width(),
+                width as usize,
+                "CJK row is {} cells at width {width}: {text:?}",
+                line.width()
+            );
+            assert!(
+                text.ends_with("   12  345 6789  \u{2713} "),
+                "counts clipped by a wide name at width {width}: {text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn cjk_deck_path_cannot_clip_the_status_counts() {
+        // Same mis-measure on the review status row, where the breadcrumb is
+        // the elastic part and the queue counts are the fact.
+        let theme = Theme::default();
+        let deck = "\u{65e5}\u{672c}\u{8a9e}::\u{8a9e}\u{5f59}::N1 \u{6f22}\u{5b57}";
+        for width in 1u16..=80 {
+            let line = status_line(None, deck, (4, 3, 33), width, &theme);
+            assert!(
+                line.width() <= width as usize,
+                "status row is {} cells at width {width}",
+                line.width()
+            );
+        }
+        let line = status_line(None, deck, (4, 3, 33), 60, &theme);
+        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert!(
+            text.contains("due 33"),
+            "count tail clipped by a wide deck name: {text:?}"
+        );
+        assert!(
+            text.contains("\u{6f22}\u{5b57}"),
+            "deepest breadcrumb segment lost: {text:?}"
+        );
     }
 
     #[test]
@@ -1473,7 +1633,7 @@ mod tests {
         for width in 1u16..=80 {
             for state in [None, Some(Span::styled("question", theme.state_front))] {
                 let line = status_line(state, deck, (4, 3, 33), width, &theme);
-                let cells: usize = line.spans.iter().map(|s| s.content.chars().count()).sum();
+                let cells = line.width();
                 assert!(
                     cells <= width as usize,
                     "status row is {cells} cells at width {width}"
