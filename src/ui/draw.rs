@@ -1,5 +1,5 @@
 use crate::anki::AnkiClient;
-use crate::app::{App, Screen, Side, TypeAnswerState};
+use crate::app::{App, DeckRow, Screen, Side, TypeAnswerState};
 use crate::render::{DiffKind, DiffSpan, Theme, RULE_SENTINEL};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -430,37 +430,268 @@ fn bordered(title: &str) -> Block<'_> {
         .title(title.to_string())
 }
 
-fn draw_picker<C: AnkiClient>(frame: &mut Frame, app: &App<C>, area: Rect) {
-    if let Screen::Picker { tree, selected } = &app.screen {
-        let mut items: Vec<ListItem> = vec![ListItem::new("All due")];
-        for row in tree.visible_rows() {
-            let marker = if !row.has_children {
-                " "
-            } else if row.expanded {
-                "\u{25be}"
-            } else {
-                "\u{25b8}"
-            };
-            items.push(ListItem::new(format!(
-                "{}{marker} {}  ({} due)",
-                "  ".repeat(row.depth),
-                row.leaf,
-                row.due
-            )));
-        }
-        // A visible "▶ " marker is the reliable selection cue: reverse-video
-        // alone renders invisibly on some terminals (e.g. alongside kitty
-        // graphics), which hides which deck is highlighted.
-        let list = List::new(items)
-            .block(bordered(
-                "Pick a deck  (j/k move \u{b7} l/h expand \u{b7} space select \u{b7} q quit)",
-            ))
-            .highlight_symbol("\u{25b6} ")
-            .highlight_style(Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED));
-        let mut state = ListState::default();
-        state.select(Some(*selected));
-        frame.render_stateful_widget(list, area, &mut state);
+/// Cells the `✓` column occupies, blank on a subtree that still has cards due.
+const TICK_W: usize = 4;
+
+/// Cells before a picker row's name: a margin, the selection rail, a margin.
+const RAIL_W: usize = 3;
+
+/// Width the count header assumes, i.e. three 5-wide columns.
+const COUNTS_W: usize = 15;
+
+/// The three right-aligned count columns. A zero column goes dim so a
+/// finished subtree recedes; the rest carry Anki's queue colours.
+fn count_cols(counts: (u32, u32, u32), theme: &Theme) -> [Span<'static>; 3] {
+    let col =
+        |n: u32, hot: Style| Span::styled(format!("{n:>5}"), if n == 0 { theme.dim } else { hot });
+    [
+        col(counts.0, theme.queue_new),
+        col(counts.1, theme.queue_learn),
+        col(counts.2, theme.queue_review),
+    ]
+}
+
+/// Collection summary above the deck box: the app's name, what the screen is
+/// for, and the whole collection's queue split right-aligned. The counts are
+/// all or nothing for the same reason [`status_line`]'s are — a clamped count
+/// run renders a wrong number.
+fn picker_summary_line(counts: (u32, u32, u32), width: u16, theme: &Theme) -> Line<'static> {
+    let (new, learn, review) = counts;
+    let tail_len = format!("new {new} \u{b7} lrn {learn} \u{b7} due {review}")
+        .chars()
+        .count();
+    let width = width as usize;
+    let mut spans = vec![
+        Span::raw("  "),
+        Span::styled("tanki", theme.bold),
+        Span::styled("   pick a deck", theme.dim),
+    ];
+    let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+    if width >= used + tail_len + 2 {
+        spans.push(Span::raw(" ".repeat(width - used - tail_len - 2)));
+        spans.push(Span::styled("new ", theme.dim));
+        spans.push(Span::styled(new.to_string(), theme.queue_new));
+        spans.push(Span::styled(" \u{b7} lrn ", theme.dim));
+        spans.push(Span::styled(learn.to_string(), theme.queue_learn));
+        spans.push(Span::styled(" \u{b7} due ", theme.dim));
+        spans.push(Span::styled(review.to_string(), theme.queue_review));
     }
+    Line::from(clamp_spans(spans, width))
+}
+
+/// Names the count columns, right-aligned by the same geometry the rows use
+/// so each label sits over its own numbers.
+fn picker_header_line(width: u16, theme: &Theme) -> Line<'static> {
+    let width = width as usize;
+    let spans = vec![
+        Span::raw(" ".repeat(width.saturating_sub(COUNTS_W + TICK_W))),
+        Span::styled("  new  lrn  due", theme.dim),
+    ];
+    Line::from(clamp_spans(spans, width))
+}
+
+/// One picker row: the selection rail, a name, the three count columns, and a
+/// `✓` for a subtree with nothing left due.
+///
+/// `name` arrives with a deck row's indent and expand marker already on it;
+/// the synthetic `All due` row passes its label alone, having no deck to
+/// expand. The counts are a fixed-width fact, so the name is the elastic part
+/// and is the only thing truncated: a clipped count digit would render a
+/// wrong number, which is worse than a shortened deck name.
+fn picker_row_line(
+    name: Vec<Span<'static>>,
+    counts: (u32, u32, u32),
+    due: u32,
+    selected: bool,
+    width: u16,
+    theme: &Theme,
+) -> Line<'static> {
+    let cols = count_cols(counts, theme);
+    let counts_w: usize = cols.iter().map(|s| s.content.chars().count()).sum();
+    let width = width as usize;
+    let mut spans = vec![
+        Span::raw(" "),
+        if selected {
+            Span::styled("\u{258f}", theme.state_back)
+        } else {
+            Span::raw(" ")
+        },
+        Span::raw(" "),
+    ];
+    let budget = width.saturating_sub(RAIL_W + counts_w + TICK_W);
+    let name = clamp_spans(name, budget);
+    let used: usize = name.iter().map(|s| s.content.chars().count()).sum();
+    spans.extend(name);
+    if width >= RAIL_W + used + counts_w + TICK_W {
+        spans.push(Span::raw(
+            " ".repeat(width - RAIL_W - used - counts_w - TICK_W),
+        ));
+        spans.extend(cols);
+        // Always four cells wide, so a row fills its area whether or not the
+        // subtree is finished.
+        spans.push(if due == 0 {
+            Span::styled("  \u{2713} ", theme.type_good)
+        } else {
+            Span::raw("    ")
+        });
+    }
+    Line::from(clamp_spans(spans, width))
+}
+
+/// A deck's row: two cells of indent per level, an expand marker, the leaf
+/// name, then the shared count columns.
+fn deck_row_line(row: &DeckRow, selected: bool, width: u16, theme: &Theme) -> Line<'static> {
+    let marker = if !row.has_children {
+        "\u{b7}"
+    } else if row.expanded {
+        "\u{25be}"
+    } else {
+        "\u{25b8}"
+    };
+    let name = vec![
+        Span::raw("  ".repeat(row.depth)),
+        Span::raw(format!("{marker} ")),
+        Span::styled(
+            row.leaf.clone(),
+            if selected {
+                theme.bold
+            } else {
+                Style::default()
+            },
+        ),
+    ];
+    picker_row_line(
+        name,
+        (row.new, row.learn, row.review),
+        row.due,
+        selected,
+        width,
+        theme,
+    )
+}
+
+fn draw_picker<C: AnkiClient>(frame: &mut Frame, app: &App<C>, area: Rect) {
+    let Screen::Picker { tree, selected } = &app.screen else {
+        return;
+    };
+    let theme = app.theme();
+    let rows = tree.visible_rows();
+    // "All due" belongs to no deck, so its columns are the sum over the roots
+    // — the same arithmetic `App` uses for that row's session total. Deeper
+    // rows are already counted in their root's aggregate.
+    let roots = || rows.iter().filter(|r| r.depth == 0);
+    let totals = (
+        roots().map(|r| r.new).sum::<u32>(),
+        roots().map(|r| r.learn).sum::<u32>(),
+        roots().map(|r| r.review).sum::<u32>(),
+    );
+    let total_due: u32 = roots().map(|r| r.due).sum();
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1), // collection summary
+            Constraint::Length(1), // gap
+            Constraint::Min(3),    // deck box
+            Constraint::Length(1), // gap
+            Constraint::Length(1), // keymap
+        ])
+        .split(area);
+
+    frame.render_widget(
+        Paragraph::new(picker_summary_line(totals, chunks[0].width, theme)),
+        chunks[0],
+    );
+
+    let count = match rows.len() {
+        1 => "1 deck".to_string(),
+        n => format!("{n} decks"),
+    };
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(ratatui::widgets::BorderType::Rounded)
+        .border_style(theme.rule)
+        .title(Line::from(vec![
+            Span::styled("\u{2500} ", theme.rule),
+            Span::styled("decks", theme.dim),
+            Span::raw(" "),
+        ]))
+        // The keymap used to live here; with it moved to the hint row the
+        // title can name the tree's own size instead.
+        .title_top(
+            Line::from(vec![
+                Span::raw(" "),
+                Span::styled(count, theme.dim),
+                Span::styled(" \u{2500}", theme.rule),
+            ])
+            .right_aligned(),
+        );
+    let inner = block.inner(chunks[2]);
+    frame.render_widget(block, chunks[2]);
+
+    let body = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1), // column header
+            Constraint::Length(1), // gap
+            Constraint::Min(0),    // rows
+        ])
+        .split(inner);
+    frame.render_widget(
+        Paragraph::new(picker_header_line(body[0].width, theme)),
+        body[0],
+    );
+
+    let w = body[2].width;
+    // One item, two lines: the blank keeps "All due" clear of the tree
+    // without costing the list an index, so `selected` still maps straight
+    // onto the item list.
+    let mut items: Vec<ListItem> = vec![ListItem::new(vec![
+        picker_row_line(
+            vec![Span::styled(
+                "All due",
+                if *selected == 0 {
+                    theme.bold
+                } else {
+                    Style::default()
+                },
+            )],
+            totals,
+            total_due,
+            *selected == 0,
+            w,
+            theme,
+        ),
+        Line::raw(""),
+    ])];
+    for (i, row) in rows.iter().enumerate() {
+        items.push(ListItem::new(deck_row_line(
+            row,
+            *selected == i + 1,
+            w,
+            theme,
+        )));
+    }
+    // Selection is painted into the rows themselves — a rail plus a bold name
+    // — because reverse-video alone renders invisibly on some terminals.
+    // `ListState` stays for the scrolling it owns on a large collection.
+    let mut state = ListState::default();
+    state.select(Some(*selected));
+    frame.render_stateful_widget(List::new(items), body[2], &mut state);
+
+    frame.render_widget(
+        Paragraph::new(hint_line(
+            &[
+                ("j/k", "move"),
+                ("space", "review"),
+                ("l/h", "open/close"),
+                ("q", "quit"),
+            ],
+            chunks[4].width,
+            theme,
+        )),
+        chunks[4],
+    );
 }
 
 fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
@@ -705,6 +936,18 @@ mod tests {
             .collect()
     }
 
+    /// An app parked on the picker over an arbitrary deck list.
+    fn picker_app(decks: Vec<DeckStat>) -> App<FakeClient> {
+        let mut a = App::new(
+            FakeClient::new(decks, vec![]),
+            Config::default(),
+            std::path::PathBuf::from("/tmp"),
+        )
+        .expect("default config has no style overrides to reject");
+        a.start().unwrap();
+        a
+    }
+
     fn app(queue: Vec<Option<crate::anki::CurrentCard>>) -> App<FakeClient> {
         let decks = vec![DeckStat {
             deck_id: 0,
@@ -791,32 +1034,121 @@ mod tests {
     }
 
     #[test]
-    fn picker_marks_selected_row_with_visible_arrow() {
-        // Regression: reverse-video alone was invisible on some terminals, so
-        // the selection appeared stuck. A "▶ " marker must show and move.
+    fn picker_rows_show_the_queue_split_in_columns() {
+        let mut a = app(vec![]);
+        let mut term = Terminal::new(TestBackend::new(80, 14)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("new"), "no column header:\n{text}");
+        assert!(text.contains("lrn"));
+        assert!(text.contains("due"));
+        assert!(
+            !text.contains("(3 due)"),
+            "old single total survives:\n{text}"
+        );
+    }
+
+    #[test]
+    fn picker_marks_the_selected_row_with_a_rail() {
+        // Regression: reverse-video alone was invisible on some terminals; the
+        // replacement cue must be a printed glyph that moves with the selection.
         let mut a = app(vec![some_card(1)]);
-        let mut term = Terminal::new(TestBackend::new(60, 12)).unwrap();
+        let mut term = Terminal::new(TestBackend::new(80, 14)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
         assert!(
-            text.contains("▶ All due"),
-            "arrow should mark All due:\n{text}"
-        );
-        assert!(
-            !text.contains("\u{25b6}   Spanish"),
-            "the arrow must not mark Spanish yet"
+            text.contains("\u{258f} All due"),
+            "rail should mark All due:\n{text}"
         );
 
         a.handle(Action::ScrollDown).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
-        // Deck rows reserve two columns for the expand marker, which a leaf
-        // leaves blank, so the arrow sits three cells from the leaf name.
+        assert!(text.contains("\u{258f}"), "rail lost after moving:\n{text}");
         assert!(
-            text.contains("\u{25b6}   Spanish"),
-            "arrow should move to Spanish:\n{text}"
+            !text.contains("\u{258f} All due"),
+            "rail did not move:\n{text}"
         );
-        assert!(!text.contains("\u{25b6} All due"));
+    }
+
+    #[test]
+    fn deck_row_line_fits_the_width() {
+        let theme = Theme::default();
+        let row = DeckRow {
+            path: "Word Skills::02 - SENSES::2.2 - Taste".into(),
+            leaf: "2.2 - Taste".into(),
+            depth: 2,
+            due: 5,
+            new: 1,
+            learn: 1,
+            review: 3,
+            has_children: false,
+            expanded: false,
+        };
+        let line = deck_row_line(&row, false, 80, &theme);
+        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(text.chars().count(), 80, "row must fill exactly: {text:?}");
+    }
+
+    #[test]
+    fn picker_lines_never_exceed_their_width() {
+        // The rows the columns can break: a deep indent, a long leaf, and
+        // counts wide enough to crowd the name out entirely. Every width, not
+        // just the roomy one — the review status row overflowed exactly here.
+        let theme = Theme::default();
+        let row = DeckRow {
+            path: "Word Skills::02 - SENSES::2.2 - Taste and Smell".into(),
+            leaf: "2.2 - Taste and Smell Vocabulary".into(),
+            depth: 4,
+            due: 0,
+            new: 12345,
+            learn: 678,
+            review: 90123,
+            has_children: true,
+            expanded: true,
+        };
+        let cells = |line: &Line<'static>| -> usize {
+            line.spans.iter().map(|s| s.content.chars().count()).sum()
+        };
+        for width in 1u16..=80 {
+            for selected in [false, true] {
+                let n = cells(&deck_row_line(&row, selected, width, &theme));
+                assert!(n <= width as usize, "row at width {width}: {n} cells");
+            }
+            let n = cells(&picker_summary_line((12345, 678, 90123), width, &theme));
+            assert!(n <= width as usize, "summary at width {width}: {n} cells");
+            let n = cells(&picker_header_line(width, &theme));
+            assert!(n <= width as usize, "header at width {width}: {n} cells");
+        }
+    }
+
+    #[test]
+    fn picker_summary_row_sums_the_collection() {
+        // Two roots: the summary must show the collection's totals, not either
+        // deck's own numbers, and not the first root it happened to see.
+        let mut a = picker_app(vec![
+            DeckStat {
+                deck_id: 1,
+                name: "Spanish".into(),
+                new_count: 1,
+                learn_count: 2,
+                review_count: 3,
+            },
+            DeckStat {
+                deck_id: 2,
+                name: "Rubik".into(),
+                new_count: 4,
+                learn_count: 5,
+                review_count: 6,
+            },
+        ]);
+        let mut term = Terminal::new(TestBackend::new(80, 14)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("new 5 \u{b7} lrn 7 \u{b7} due 9"),
+            "collection totals missing:\n{text}"
+        );
     }
 
     #[test]
