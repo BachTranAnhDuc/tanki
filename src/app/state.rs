@@ -192,7 +192,7 @@ impl<C: AnkiClient> App<C> {
     fn advance_deck_or_finish(&mut self) -> Result<()> {
         while let Some(deck) = self.deck_queue.pop() {
             self.client.gui_deck_review(&deck)?;
-            if let Some(card) = self.client.gui_current_card()? {
+            if let Some(card) = self.client.wait_for_current_card()? {
                 self.enter_front(card);
                 return Ok(());
             }
@@ -393,7 +393,9 @@ impl<C: AnkiClient> App<C> {
 
     fn grade_advance(&mut self) -> Result<()> {
         self.reviewed += 1;
-        if let Some(card) = self.client.gui_current_card()? {
+        // After answering, Anki fetches the next card asynchronously too, so
+        // wait for it rather than mistaking the load window for a finished deck.
+        if let Some(card) = self.client.wait_for_current_card()? {
             self.enter_front(card);
         } else {
             self.advance_deck_or_finish()?;
@@ -488,6 +490,7 @@ mod tests {
 
     fn deck(name: &str, review: u32) -> DeckStat {
         DeckStat {
+            deck_id: 0,
             name: name.into(),
             new_count: 0,
             learn_count: 0,
@@ -512,6 +515,51 @@ mod tests {
             }
             other => panic!("expected picker, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn start_excludes_nested_decks_from_individual_entries() {
+        // Regression: `deck_stats()` used to hand back only a subdeck's own
+        // short name (e.g. "Verbs" for "Spanish::Verbs"), so this filter --
+        // meant to keep individual entries to top-level decks -- was a
+        // no-op, and `Reveal` on such an entry called `gui_deck_review` with
+        // a name AnkiConnect can't resolve, silently failing to open the
+        // deck. Once `deck_stats` returns qualified names, a nested deck
+        // must be reachable only via its top-level ancestor / "All due".
+        let client = FakeClient::new(vec![deck("Spanish", 3), deck("Spanish::Verbs", 2)], vec![]);
+        let mut app = App::new(client, Config::default(), std::path::PathBuf::from("/tmp"));
+        app.start().unwrap();
+        match &app.screen {
+            Screen::Picker { entries, .. } => {
+                assert!(
+                    entries.iter().all(|e| e.label != "Spanish::Verbs  (2 due)"),
+                    "nested deck must not get its own picker entry: {entries:?}"
+                );
+                assert!(entries.iter().any(|e| e.label.starts_with("Spanish  (")));
+            }
+            other => panic!("expected picker, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn down_arrow_and_j_move_the_picker_selection() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut app = app_with(vec![some_card(1)]); // entries: ["All due", "Spanish"]
+        assert!(matches!(app.screen, Screen::Picker { selected: 0, .. }));
+
+        // Full path: keymap resolves the key, then handle() dispatches it.
+        let down = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
+        assert_eq!(app.config_keymap_action(down), Some(Action::ScrollDown));
+        app.handle(app.config_keymap_action(down).unwrap()).unwrap();
+        assert!(matches!(app.screen, Screen::Picker { selected: 1, .. }));
+
+        let up = KeyEvent::new(KeyCode::Up, KeyModifiers::NONE);
+        assert_eq!(app.config_keymap_action(up), Some(Action::ScrollUp));
+        app.handle(Action::ScrollUp).unwrap();
+        assert!(matches!(app.screen, Screen::Picker { selected: 0, .. }));
+
+        let j = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE);
+        assert_eq!(app.config_keymap_action(j), Some(Action::ScrollDown));
     }
 
     #[test]

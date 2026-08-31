@@ -110,6 +110,11 @@ impl AnkiClient for FakeClient {
             Ok(q.remove(0))
         }
     }
+    fn wait_for_current_card(&self) -> Result<Option<CurrentCard>> {
+        // The scripted queue is deterministic, so there is nothing to wait
+        // for: consume exactly one entry, like a single `gui_current_card`.
+        self.gui_current_card()
+    }
     fn gui_show_answer(&self) -> Result<bool> {
         Ok(true)
     }

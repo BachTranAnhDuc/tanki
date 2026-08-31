@@ -28,6 +28,7 @@ pub struct CurrentCard {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct DeckStat {
+    pub deck_id: i64,
     pub name: String,
     pub new_count: u32,
     pub learn_count: u32,

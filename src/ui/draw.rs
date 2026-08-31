@@ -2,7 +2,7 @@ use crate::anki::AnkiClient;
 use crate::app::{App, Screen, Side, TypeAnswerState};
 use crate::render::{DiffKind, DiffSpan, Theme};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Frame;
@@ -79,9 +79,13 @@ fn draw_picker<C: AnkiClient>(frame: &mut Frame, app: &App<C>, area: Rect) {
             .iter()
             .map(|e| ListItem::new(e.label.clone()))
             .collect();
+        // A visible "▶ " marker is the reliable selection cue: reverse-video
+        // alone renders invisibly on some terminals (e.g. alongside kitty
+        // graphics), which hides which deck is highlighted.
         let list = List::new(items)
             .block(bordered("Pick a deck  (j/k move · space select · q quit)"))
-            .highlight_style(Style::default().reversed());
+            .highlight_symbol("▶ ")
+            .highlight_style(Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED));
         let mut state = ListState::default();
         state.select(Some(*selected));
         frame.render_stateful_widget(list, area, &mut state);
@@ -235,6 +239,7 @@ mod tests {
 
     fn app(queue: Vec<Option<crate::anki::CurrentCard>>) -> App<FakeClient> {
         let decks = vec![DeckStat {
+            deck_id: 0,
             name: "Spanish".into(),
             new_count: 0,
             learn_count: 0,
@@ -257,6 +262,30 @@ mod tests {
         let text = buffer_text(&term);
         assert!(text.contains("All due"));
         assert!(text.contains("Spanish"));
+    }
+
+    #[test]
+    fn picker_marks_selected_row_with_visible_arrow() {
+        // Regression: reverse-video alone was invisible on some terminals, so
+        // the selection appeared stuck. A "▶ " marker must show and move.
+        let mut a = app(vec![some_card(1)]);
+        let mut term = Terminal::new(TestBackend::new(60, 12)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("▶ All due"),
+            "arrow should mark All due:\n{text}"
+        );
+        assert!(!text.contains("▶ Spanish"));
+
+        a.handle(Action::ScrollDown).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("▶ Spanish"),
+            "arrow should move to Spanish:\n{text}"
+        );
+        assert!(!text.contains("▶ All due"));
     }
 
     #[test]
