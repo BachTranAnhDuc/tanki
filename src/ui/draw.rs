@@ -433,25 +433,198 @@ pub fn draw<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>) {
     match &app.screen {
         Screen::Picker { .. } => draw_picker(frame, app, area),
         Screen::Review { .. } => draw_review(frame, app, area),
-        Screen::Done { reviewed, .. } => {
-            let msg = format!(
-                "Done — {reviewed} cards reviewed.\n\nPress esc to pick another deck, or q to exit."
-            );
-            frame.render_widget(Paragraph::new(msg).block(bordered("tanki")), area);
-        }
-        Screen::Error { message } => {
-            let p = Paragraph::new(message.clone())
-                .wrap(Wrap { trim: false })
-                .block(bordered("Error"));
-            frame.render_widget(p, area);
-        }
+        Screen::Done {
+            reviewed,
+            elapsed,
+            grades,
+        } => draw_done(frame, *reviewed, elapsed, grades, app.theme(), area),
+        Screen::Error { message } => draw_error(frame, message, app.theme(), area),
     }
 }
 
-fn bordered(title: &str) -> Block<'_> {
+/// Grey rounded frame carrying one title word. The word takes the screen's
+/// colour -- dim for a finished session, red for a failure -- and the border
+/// stays grey, as everywhere else.
+fn screen_block(title: Span<'static>, theme: &Theme) -> Block<'static> {
     Block::default()
         .borders(Borders::ALL)
-        .title(title.to_string())
+        .border_type(ratatui::widgets::BorderType::Rounded)
+        .border_style(theme.rule)
+        .title(Line::from(vec![
+            Span::styled("\u{2500} ", theme.rule),
+            title,
+            Span::raw(" "),
+        ]))
+}
+
+/// Seconds per card, rounded, read back out of the summary's own `m:ss`
+/// string. That string is the snapshot taken when the session ended, so the
+/// average agrees with the elapsed time next to it instead of drifting off a
+/// clock that keeps running behind a finished screen.
+///
+/// `None` when no card was answered: there is no denominator, and `avg 0s`
+/// would describe a session that never happened.
+fn average_secs(reviewed: u32, elapsed: &str) -> Option<u64> {
+    if reviewed == 0 {
+        return None;
+    }
+    let (mins, secs) = elapsed.split_once(':')?;
+    let secs = mins.parse::<u64>().ok()? * 60 + secs.parse::<u64>().ok()?;
+    let reviewed = u64::from(reviewed);
+    Some((2 * secs + reviewed) / (2 * reviewed))
+}
+
+/// `40 cards · 6:12 · avg 9s / card`. Numbers are the facts, so they carry
+/// the weight and the connectives recede.
+fn done_summary_line(reviewed: u32, elapsed: &str, width: u16, theme: &Theme) -> Line<'static> {
+    let noun = if reviewed == 1 { " card" } else { " cards" };
+    let mut spans = vec![
+        Span::raw("   "),
+        Span::styled(reviewed.to_string(), theme.bold),
+        Span::styled(noun, theme.dim),
+        Span::styled("   \u{b7}   ", theme.dim),
+        Span::styled(elapsed.to_string(), theme.bold),
+    ];
+    if let Some(avg) = average_secs(reviewed, elapsed) {
+        spans.push(Span::styled("   \u{b7}   ", theme.dim));
+        spans.push(Span::styled(format!("avg {avg}s"), theme.bold));
+        spans.push(Span::styled(" / card", theme.dim));
+    }
+    Line::from(clamp_spans(spans, width as usize))
+}
+
+/// Track a grade bar gets on a terminal wide enough to pay for it.
+const GRADE_BAR: u16 = 28;
+
+/// Margin, label, count and percentage columns around that track.
+const GRADE_BAR_FIXED: u16 = 3 + 7 + 5 + 7;
+
+/// One grade's row: label, a bar filled in the grade's colour over a grey
+/// track, then the count and its share of the session.
+///
+/// The bars are a shape to compare, not a measurement, so the track is what
+/// shrinks on a narrow terminal -- clamping the row instead would cut the
+/// count and the percentage, which are the numbers being reported.
+fn grade_bar_line(
+    i: usize,
+    label: &str,
+    count: u32,
+    reviewed: u32,
+    width: u16,
+    theme: &Theme,
+) -> Line<'static> {
+    let track = GRADE_BAR.min(width.saturating_sub(GRADE_BAR_FIXED));
+    // An empty session has nothing to divide by, and every bar is empty
+    // anyway; `max(1)` keeps the arithmetic total.
+    let denominator = u64::from(reviewed.max(1));
+    let (fill, rest) = progress_cells(count, reviewed.max(1), track);
+    let pct = (200 * u64::from(count) + denominator) / (2 * denominator);
+    let spans = vec![
+        Span::raw("   "),
+        Span::styled(format!("{label:<7}"), theme.grades[i]),
+        Span::styled("\u{25ac}".repeat(fill as usize), theme.grades[i]),
+        Span::styled("\u{25ac}".repeat(rest as usize), theme.rule),
+        Span::styled(
+            format!("{count:>5}"),
+            if count == 0 { theme.dim } else { theme.bold },
+        ),
+        Span::styled(format!("{pct:>5} %"), theme.dim),
+    ];
+    Line::from(clamp_spans(spans, width as usize))
+}
+
+/// The session summary: what was answered, how long it took, and how the
+/// grades fell. Every number here was tallied locally as the grades were
+/// pressed, so the screen costs no call to Anki.
+fn draw_done(
+    frame: &mut Frame,
+    reviewed: u32,
+    elapsed: &str,
+    grades: &[u32; 4],
+    theme: &Theme,
+    area: Rect,
+) {
+    const LABELS: [&str; 4] = ["again", "hard", "good", "easy"];
+    let block = screen_block(Span::styled("session complete", theme.dim), theme);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1), // gap
+            Constraint::Length(1), // summary
+            Constraint::Length(1), // gap
+            Constraint::Length(4), // one bar per grade
+            Constraint::Min(0),    // fill
+            Constraint::Length(1), // keymap
+            Constraint::Length(1), // gap
+        ])
+        .split(inner);
+
+    frame.render_widget(
+        Paragraph::new(done_summary_line(reviewed, elapsed, rows[1].width, theme)),
+        rows[1],
+    );
+    let bars: Vec<Line<'static>> = LABELS
+        .iter()
+        .enumerate()
+        .map(|(i, label)| grade_bar_line(i, label, grades[i], reviewed, rows[3].width, theme))
+        .collect();
+    frame.render_widget(Paragraph::new(Text::from(bars)), rows[3]);
+    frame.render_widget(
+        Paragraph::new(hint_line(
+            &[("esc", "pick another deck"), ("q", "quit")],
+            rows[5].width,
+            theme,
+        )),
+        rows[5],
+    );
+}
+
+/// A failed action, with a way out of it. The message is Anki's own words and
+/// is reproduced verbatim -- it is the whole diagnostic -- so the colour goes
+/// on the title instead.
+///
+/// The title says `error`, not `not connected`: this screen catches every
+/// action failure, and naming a cause the message may contradict would be
+/// worse than naming none.
+fn draw_error(frame: &mut Frame, message: &str, theme: &Theme, area: Rect) {
+    let block = screen_block(Span::styled("error", theme.type_bad), theme);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1), // gap
+            Constraint::Min(1),    // message
+            Constraint::Length(1), // gap
+            Constraint::Length(1), // keymap
+            Constraint::Length(1), // gap
+        ])
+        .split(inner);
+
+    // Indented to the same rail as the hint row below it. A long AnkiConnect
+    // error is wrapped rather than clipped: the tail of it is often the part
+    // that names the cause.
+    let body = Rect {
+        x: rows[1].x + u16::min(3, rows[1].width),
+        width: rows[1].width.saturating_sub(4),
+        ..rows[1]
+    };
+    frame.render_widget(
+        Paragraph::new(message.to_string()).wrap(Wrap { trim: false }),
+        body,
+    );
+    frame.render_widget(
+        Paragraph::new(hint_line(
+            &[("r", "retry"), ("q", "quit")],
+            rows[3].width,
+            theme,
+        )),
+        rows[3],
+    );
 }
 
 /// Cells the `✓` column occupies, blank on a subtree that still has cards due.
@@ -1745,5 +1918,38 @@ mod tests {
             text.contains(&format!("ans  {LONG_ANSWER}")),
             "expected row clipped by the strip constraint:\n{text}"
         );
+    }
+
+    #[test]
+    fn done_screen_shows_bars_counts_and_elapsed() {
+        let mut a = app(vec![some_card(1), None]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        a.handle(Action::Grade(3)).unwrap(); // good, then the queue runs dry
+        let mut term = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("1 card"), "no card count:\n{text}");
+        for label in ["again", "hard", "good", "easy"] {
+            assert!(text.contains(label), "missing {label}:\n{text}");
+        }
+        assert!(text.contains("esc"), "no exit hint:\n{text}");
+    }
+
+    #[test]
+    fn error_screen_offers_retry() {
+        let mut a = app(vec![some_card(1)]);
+        a.screen = Screen::Error {
+            message: "Anki did not answer".into(),
+        };
+        let mut term = Terminal::new(TestBackend::new(80, 12)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("Anki did not answer"),
+            "message lost:\n{text}"
+        );
+        assert!(text.contains("retry"), "no retry hint:\n{text}");
     }
 }

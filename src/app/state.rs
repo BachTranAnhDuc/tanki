@@ -187,6 +187,14 @@ impl<C: AnkiClient> App<C> {
                     // Finishing a deck should not be a dead end: `esc` goes
                     // back to the picker to choose another.
                     Action::Back => self.return_to_picker()?,
+                    // `r` re-asks Anki: the fix for a failed action is
+                    // usually on the Anki side, and a finished session's
+                    // counts are stale the moment another client grades.
+                    // A retry that fails again propagates, and the event
+                    // loop turns that into a fresh `Error` with the new
+                    // message -- the reviewer stays here and can press `r`
+                    // again.
+                    Action::Replay => self.start()?,
                     Action::Reveal => self.quit = true,
                     _ => {}
                 },
@@ -1370,5 +1378,30 @@ mod tests {
             }
             other => panic!("expected Done, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn replay_on_the_error_screen_restarts() {
+        let decks = vec![DeckStat {
+            deck_id: 1,
+            name: "Spanish".into(),
+            new_count: 0,
+            learn_count: 0,
+            review_count: 1,
+        }];
+        let mut a = App::new(
+            FakeClient::new(decks, vec![some_card(1)]),
+            Config::default(),
+            std::path::PathBuf::from("/tmp"),
+        )
+        .unwrap();
+        a.screen = Screen::Error {
+            message: "boom".into(),
+        };
+        a.handle(Action::Replay).unwrap();
+        assert!(
+            matches!(a.screen, Screen::Picker { .. }),
+            "retry must reach the picker"
+        );
     }
 }
