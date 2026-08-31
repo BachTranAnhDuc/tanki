@@ -123,26 +123,34 @@ fn expand_rules(text: Text<'static>, width: u16) -> Text<'static> {
     Text::from(lines)
 }
 
-/// Builds the input line (front) or the two-line diff (back) for a type card.
-/// Everything is owned, so the lines carry a `'static` lifetime.
+/// Builds the input line (front) or the single-row diff (back) for a type
+/// card. Everything is owned, so the lines carry a `'static` lifetime.
 fn type_strip_lines(ta: &TypeAnswerState, side: &Side, theme: &Theme) -> Vec<Line<'static>> {
     if let Some(note) = &ta.unsupported {
-        return vec![Line::from(note.clone())];
+        return vec![Line::from(Span::styled(note.clone(), theme.dim))];
     }
     match side {
-        Side::Front => vec![Line::from(format!("> {}\u{2588}", ta.input))],
+        Side::Front => vec![Line::from(vec![
+            Span::raw("   "),
+            Span::styled("\u{276f} ", theme.cloze),
+            Span::raw(ta.input.clone()),
+            Span::styled("\u{258f}", theme.bold),
+        ])],
         Side::Back => match &ta.comparison {
-            Some(cmp) => vec![
-                diff_line("you", &cmp.provided, theme),
-                diff_line("correct", &cmp.correct, theme),
-            ],
-            None => vec![Line::from("> ".to_string())],
+            Some(cmp) => {
+                let mut spans = vec![Span::raw("   ")];
+                spans.extend(diff_spans("you", &cmp.provided, theme));
+                spans.push(Span::raw("     "));
+                spans.extend(diff_spans("ans", &cmp.correct, theme));
+                vec![Line::from(spans)]
+            }
+            None => vec![Line::from(String::new())],
         },
     }
 }
 
-fn diff_line(label: &str, spans: &[DiffSpan], theme: &Theme) -> Line<'static> {
-    let mut out: Vec<Span<'static>> = vec![Span::raw(format!("{label:<8}"))];
+fn diff_spans(label: &str, spans: &[DiffSpan], theme: &Theme) -> Vec<Span<'static>> {
+    let mut out: Vec<Span<'static>> = vec![Span::styled(format!("{label}  "), theme.dim)];
     for s in spans {
         let style = match s.kind {
             DiffKind::Good => theme.type_good,
@@ -151,7 +159,7 @@ fn diff_line(label: &str, spans: &[DiffSpan], theme: &Theme) -> Line<'static> {
         };
         out.push(Span::styled(s.text.clone(), style));
     }
-    Line::from(out)
+    out
 }
 
 pub fn draw<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>) {
@@ -628,10 +636,32 @@ mod tests {
     }
 
     #[test]
-    fn type_back_shows_provided_and_correct_lines() {
+    fn type_front_uses_a_prompt_and_a_thin_cursor() {
         let mut a = app(vec![some_type_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
-        a.handle(Action::Reveal).unwrap(); // select deck -> type front
+        a.handle(Action::Reveal).unwrap();
+        for c in "algo".chars() {
+            a.type_key(crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Char(c),
+                crossterm::event::KeyModifiers::NONE,
+            ))
+            .unwrap();
+        }
+        let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("\u{276f} algo"), "no prompt+input:\n{text}");
+        assert!(
+            !text.contains("> algo"),
+            "old ASCII prompt survives:\n{text}"
+        );
+    }
+
+    #[test]
+    fn type_back_labels_the_diff_you_and_ans_on_one_row() {
+        let mut a = app(vec![some_type_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
         for c in "algoritm".chars() {
             a.type_key(crossterm::event::KeyEvent::new(
                 crossterm::event::KeyCode::Char(c),
@@ -643,11 +673,12 @@ mod tests {
             crossterm::event::KeyCode::Enter,
             crossterm::event::KeyModifiers::NONE,
         ))
-        .unwrap(); // reveal
-        let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
+        .unwrap();
+        let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
-        assert!(text.contains("you"));
-        assert!(text.contains("correct"));
+        assert!(text.contains("you"), "no typed label:\n{text}");
+        assert!(text.contains("ans"), "no expected label:\n{text}");
+        assert!(!text.contains("correct"), "old label survives:\n{text}");
     }
 }
