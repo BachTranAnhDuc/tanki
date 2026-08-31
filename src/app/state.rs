@@ -469,6 +469,9 @@ impl<C: AnkiClient> App<C> {
                     // does -- don't let it become a terminal Screen::Error,
                     // but keep the advance-on-success behavior.
                     if self.client.suspend(&[id]).is_ok() {
+                        // A suspend books no grade, so there is nothing of
+                        // ours left for `u` to take off the tally.
+                        self.last_ease = None;
                         self.grade_advance()?;
                     }
                 }
@@ -1085,6 +1088,30 @@ mod tests {
             "the second undo took a second grade"
         );
         assert_eq!(a.reviewed, 1, "the second undo dropped a card nobody undid");
+    }
+
+    #[test]
+    fn undo_after_a_suspend_leaves_the_earlier_grade_on_the_tally() {
+        // A suspend advances the card but books no grade, so the `u` that
+        // takes the suspend back in Anki must not roll back the previous
+        // card's answer -- Anki never un-answered it.
+        let mut a = app_with_decks(
+            vec![deck("Spanish", 3)],
+            vec![some_card(1), some_card(2), some_card(3)],
+        );
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap(); // front of card 1
+        a.handle(Action::Reveal).unwrap(); // back of card 1
+        a.handle(Action::Grade(3)).unwrap(); // good -> front of card 2
+        assert_eq!(a.grades, [0, 0, 1, 0]);
+
+        a.handle(Action::Suspend).unwrap(); // no grade booked
+        a.handle(Action::Undo).unwrap(); // takes the suspend back
+        assert_eq!(
+            a.grades,
+            [0, 0, 1, 0],
+            "undoing a suspend rolled back a grade Anki never un-answered"
+        );
     }
 
     use crate::app::fake::some_type_card;
