@@ -14,6 +14,9 @@ easy = ["4"]
 # deck list, landing back on the picker.
 replay = ["r"]
 undo = ["u"]
+# `suspend` suspends the card in Anki and moves on to the next one *without*
+# recording a grade, so the session summary's percentages can add up to less
+# than 100 % after one.
 suspend = ["s"]
 quit = ["q"]
 scroll_up = ["k", "up"]
@@ -23,7 +26,8 @@ scroll_down = ["j", "down"]
 expand = ["l", "right"]
 collapse = ["h", "left"]
 # Leave the current card and return to the deck picker (also works while
-# typing an answer, and on the "done" screen). `quit` exits tanki entirely.
+# typing an answer, and on both the "done" and the error screens).
+# `quit` exits tanki entirely.
 back = ["esc"]
 
 # Type-in-the-answer cards ({{type:Field}}).

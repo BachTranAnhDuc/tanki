@@ -18,9 +18,10 @@ pub fn image_area_and_body(area: Rect) -> (Rect, Rect) {
     (split[0], split[1])
 }
 
-/// Terminals shorter than this lose the card's frame and both gap rows. Seven
-/// rows of chrome plus a frame leave a 20-row terminal 11 rows of card, which
-/// is still worth framing; below that the frame is what the body needs back.
+/// Terminals shorter than this lose the card's frame, both gap rows, and the
+/// separate progress row, which merges into the status row. Seven rows of
+/// chrome plus a frame leave a 20-row terminal 11 rows of card, which is
+/// still worth framing; below that the frame is what the body needs back.
 const COMPACT_ROWS: u16 = 20;
 
 fn state_label(side: &Side) -> &'static str {
@@ -34,16 +35,18 @@ fn state_label(side: &Side) -> &'static str {
 /// [strip], rule, keys. `strip_rows` is 0 on a non-type card, which has
 /// nothing to put between the card and the hint row, and 2 when the back's
 /// diff needs a row each for `you` and `ans`.
+///
+/// Compact spends four rows on chrome, not five: the status and progress rows
+/// are one merged row there, as the design's compact frame draws them.
 fn review_constraints(height: u16, strip_rows: u16) -> Vec<Constraint> {
-    let mut c = vec![
-        Constraint::Length(1), // status
-        Constraint::Length(1), // progress
-    ];
-    if height >= COMPACT_ROWS {
+    let compact = height < COMPACT_ROWS;
+    let mut c = vec![Constraint::Length(1)]; // status (merged when compact)
+    if !compact {
+        c.push(Constraint::Length(1)); // progress
         c.push(Constraint::Length(1)); // gap
     }
     c.push(Constraint::Min(3)); // card
-    if height >= COMPACT_ROWS {
+    if !compact {
         c.push(Constraint::Length(1)); // gap
     }
     if strip_rows > 0 {
@@ -130,13 +133,22 @@ fn card_body(area: Rect, framed: bool) -> Rect {
 }
 
 /// Display width of a slice in terminal cells, via the same `unicode-width`
-/// metric `Span::width` and the renderer itself use.
+/// metric `Span::width` uses.
 ///
 /// `chars().count()` is *not* this number: a CJK character occupies two cells,
 /// so a Japanese or Chinese deck name — the archetypal case for a
 /// language-learning tool, not an edge case — under-measures, every padding
 /// sum built on it runs long, and the renderer clips the right-hand end of the
 /// row. What gets cut there is the count run, i.e. a wrong number.
+///
+/// One residual gap, so the invariant is not read as unconditional: this is
+/// `unicode-width`'s metric, and ratatui's own `cell_width` — the one the
+/// buffer measures with when it writes — adds a cell for each halfwidth
+/// katakana voiced or semi-voiced sound mark (`U+FF9E` / `U+FF9F`), which
+/// `unicode-width` reports as zero-width because it carries
+/// `Grapheme_Extend`. Halfwidth katakana written with separate marks (`ｶﾞ`)
+/// therefore measures one cell narrow here per mark, and a row built entirely
+/// out of that text can still run over by that much.
 fn cell_width(s: &str) -> usize {
     Span::raw(s).width()
 }
@@ -190,29 +202,14 @@ fn clamp_spans(spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>> {
 /// counts on the right. The counts are a fixed-width fact, so the breadcrumb
 /// gets whatever is left over and is clamped to it.
 ///
-/// `state` is the `question` / `answer` word, and is `Some` only on a compact
-/// terminal: the card there has no frame to carry the state title, and losing
-/// the cue entirely would leave nothing saying which side is showing.
-fn status_line(
-    state: Option<Span<'static>>,
-    deck: &str,
-    queue: (u32, u32, u32),
-    width: u16,
-    theme: &Theme,
-) -> Line<'static> {
+/// The roomy layout only: compact merges this row with the progress row into
+/// [`compact_line`], which has the state word and the card type to carry too.
+fn status_line(deck: &str, queue: (u32, u32, u32), width: u16, theme: &Theme) -> Line<'static> {
     let (new, learn, review) = queue;
     let counts_len = cell_width(&format!("new {new} \u{b7} lrn {learn} \u{b7} due {review}"));
     let width = width as usize;
-    let mut spans = vec![Span::raw(" ")];
-    let mut used = 1;
-    if let Some(state) = state {
-        used += state.width() + 2;
-        spans.push(state);
-        spans.push(Span::raw("  "));
-    } else {
-        spans.push(Span::raw(" "));
-        used += 1;
-    }
+    let mut spans = vec![Span::raw("  ")];
+    let mut used = 2;
     let budget = width.saturating_sub(used + counts_len + 4);
     let mut crumb: Vec<Span<'static>> = Vec::new();
     for (i, (current, name)) in breadcrumb(deck, budget).into_iter().enumerate() {
@@ -291,6 +288,120 @@ fn progress_line(
         }
         if clock_fits {
             spans.push(Span::styled(format!("   {elapsed}"), theme.dim));
+        }
+    }
+    Line::from(clamp_spans(spans, width))
+}
+
+/// Compact mode's one merged row, as the design's compact frame draws it:
+///
+/// ```text
+///  answer  2.2 - Taste  ·  cloze 2/3  ·  12/40  ▰▰▱▱▱▱   1:19
+/// ```
+///
+/// The dissolved card frame can no longer carry the state word or the card
+/// type, and there is no second row left to carry the progress, so everything
+/// the design says survives inline arrives here.
+///
+/// The deck name is the elastic part, truncated from the left by
+/// [`breadcrumb`] like the roomy status row's. Everything else is reserved
+/// ahead of it and stands down in turn once the name would be squeezed past
+/// legibility: the clock first (the design's compact list does not even name
+/// it), then the gauge, which is a shape rather than a measurement, then the
+/// chip. The count run is never cut -- `12/4` for `12/40` is a wrong number,
+/// where an absent count is only a missing one.
+fn compact_line(
+    state: Span<'static>,
+    deck: &str,
+    chip: &str,
+    progress: (u32, u32),
+    elapsed: &str,
+    width: u16,
+    theme: &Theme,
+) -> Line<'static> {
+    /// Cells in the `  ·  ` connective between this row's segments.
+    const SEP: usize = 5;
+    /// A deck name cut below this says nothing, so everything optional stands
+    /// down before the name is squeezed past it.
+    const MIN_DECK: usize = 8;
+    /// The compact gauge is a glance, not the roomy layout's full-width
+    /// hairline: the row has five other things to carry.
+    const GAUGE: usize = 8;
+
+    let (reviewed, total) = progress;
+    let count = if total == 0 {
+        reviewed.to_string()
+    } else {
+        format!("{reviewed}/{total}")
+    };
+    let width = width as usize;
+    let count_w = cell_width(&count);
+    // The mandatory run: leading margin, state word, the `  ·  ` before the
+    // count, the count itself, and the trailing margin.
+    let fixed = 1 + state.width() + 2 + SEP + count_w + 1;
+    let mut chip_run = SEP + cell_width(chip);
+    let mut gauge_run = 2 + GAUGE;
+    let mut clock_run = 2 + cell_width(elapsed);
+    if fixed + chip_run + gauge_run + clock_run + MIN_DECK > width {
+        clock_run = 0;
+    }
+    if fixed + chip_run + gauge_run + MIN_DECK > width {
+        gauge_run = 0;
+    }
+    if fixed + chip_run + MIN_DECK > width {
+        chip_run = 0;
+    }
+
+    let mut spans = vec![Span::raw(" "), state, Span::raw("  ")];
+    let mut used: usize = spans.iter().map(|s| s.width()).sum();
+    let budget = width.saturating_sub(fixed + chip_run + gauge_run + clock_run);
+    let mut crumb: Vec<Span<'static>> = Vec::new();
+    for (i, (current, name)) in breadcrumb(deck, budget).into_iter().enumerate() {
+        if i > 0 {
+            crumb.push(Span::styled(" \u{203a} ", theme.dim));
+        }
+        crumb.push(Span::styled(
+            name,
+            if current { theme.bold } else { theme.dim },
+        ));
+    }
+    // Re-measured, not assumed: `breadcrumb` keeps an over-long leaf on
+    // purpose, and a wide character dropped at the cut boundary can leave the
+    // name a cell short of its budget.
+    let crumb = clamp_spans(crumb, budget);
+    used += crumb.iter().map(|s| s.width()).sum::<usize>();
+    spans.extend(crumb);
+    if chip_run > 0 {
+        spans.push(Span::styled("  \u{b7}  ", theme.dim));
+        spans.push(Span::styled(chip.to_string(), theme.dim));
+        used += chip_run;
+    }
+    // Strict, because the trailing margin is the cell past the count run.
+    if used + SEP + count_w < width {
+        spans.push(Span::styled("  \u{b7}  ", theme.dim));
+        spans.push(Span::styled(reviewed.to_string(), theme.bold));
+        if total > 0 {
+            spans.push(Span::styled(format!("/{total}"), theme.dim));
+        }
+        used += SEP + count_w;
+        if gauge_run > 0 {
+            let (fill, rest) = progress_cells(reviewed, total, GAUGE as u16);
+            spans.push(Span::raw("  "));
+            spans.push(Span::styled(
+                "\u{25b0}".repeat(fill as usize),
+                theme.type_good,
+            ));
+            spans.push(Span::styled("\u{25b1}".repeat(rest as usize), theme.rule));
+            used += gauge_run;
+        }
+        if clock_run > 0 {
+            // The clock is right-aligned, so whatever the elastic name gave
+            // back lands in the fill in front of it.
+            spans.push(Span::raw(
+                " ".repeat(width - used - cell_width(elapsed) - 1),
+            ));
+            spans.push(Span::styled(elapsed.to_string(), theme.dim));
+            spans.push(Span::raw(" "));
         }
     }
     Line::from(clamp_spans(spans, width))
@@ -1018,7 +1129,7 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
         .direction(Direction::Vertical)
         .constraints(review_constraints(area.height, strip.len() as u16))
         .split(area);
-    let card_i = if compact { 2 } else { 3 };
+    let card_i = if compact { 1 } else { 3 };
     let keys_i = chunks.len() - 1;
     let rule_i = chunks.len() - 2;
     let strip_i = if strip.is_empty() {
@@ -1027,37 +1138,47 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
         Some(chunks.len() - 3)
     };
 
-    // Compact loses the card frame, so the state word moves into the status
-    // row rather than off the screen.
-    let state = compact.then(|| {
-        Span::styled(
+    if compact {
+        // The card has no frame to carry the state word or the card type, and
+        // no second row to carry the progress, so one merged row carries all
+        // of it. The queue split is what that row cannot also hold; the
+        // session's own progress outranks a snapshot of the queue it started
+        // from.
+        let state = Span::styled(
             state_label(&side),
             match side {
                 Side::Front => theme.state_front,
                 Side::Back => theme.state_back,
             },
-        )
-    });
-    frame.render_widget(
-        Paragraph::new(status_line(
-            state,
-            &deck_name,
-            queue,
-            chunks[0].width,
-            &theme,
-        )),
-        chunks[0],
-    );
-    frame.render_widget(
-        Paragraph::new(progress_line(
-            app.reviewed,
-            app.session_total,
-            &elapsed,
-            chunks[1].width,
-            &theme,
-        )),
-        chunks[1],
-    );
+        );
+        frame.render_widget(
+            Paragraph::new(compact_line(
+                state,
+                &deck_name,
+                &chip,
+                (app.reviewed, app.session_total),
+                &elapsed,
+                chunks[0].width,
+                &theme,
+            )),
+            chunks[0],
+        );
+    } else {
+        frame.render_widget(
+            Paragraph::new(status_line(&deck_name, queue, chunks[0].width, &theme)),
+            chunks[0],
+        );
+        frame.render_widget(
+            Paragraph::new(progress_line(
+                app.reviewed,
+                app.session_total,
+                &elapsed,
+                chunks[1].width,
+                &theme,
+            )),
+            chunks[1],
+        );
+    }
 
     // Card: text on the left, image (if any) on the right.
     let (text_area, image_area) = if app.image.is_some() {
@@ -1614,14 +1735,14 @@ mod tests {
         let theme = Theme::default();
         let deck = "\u{65e5}\u{672c}\u{8a9e}::\u{8a9e}\u{5f59}::N1 \u{6f22}\u{5b57}";
         for width in 1u16..=80 {
-            let line = status_line(None, deck, (4, 3, 33), width, &theme);
+            let line = status_line(deck, (4, 3, 33), width, &theme);
             assert!(
                 line.width() <= width as usize,
                 "status row is {} cells at width {width}",
                 line.width()
             );
         }
-        let line = status_line(None, deck, (4, 3, 33), 60, &theme);
+        let line = status_line(deck, (4, 3, 33), 60, &theme);
         let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(
             text.contains("due 33"),
@@ -1962,10 +2083,43 @@ mod tests {
     #[test]
     fn compact_drops_the_gaps_below_the_threshold_only() {
         // At the threshold the framed list still fits; one row below it the
-        // card is worth more than the frame and both gaps.
+        // card is worth more than the frame, both gaps, and a progress row of
+        // its own -- four rows of chrome with a strip, not five.
         assert_eq!(review_constraints(COMPACT_ROWS, 1).len(), 8);
-        assert_eq!(review_constraints(COMPACT_ROWS - 1, 1).len(), 6);
-        assert_eq!(review_constraints(COMPACT_ROWS - 1, 0).len(), 5);
+        assert_eq!(review_constraints(COMPACT_ROWS - 1, 1).len(), 5);
+        assert_eq!(review_constraints(COMPACT_ROWS - 1, 0).len(), 4);
+        // The merged row is one row, and the card is still what takes the
+        // slack: a merge that left an empty second row would keep the length
+        // but push the card down.
+        let c = review_constraints(COMPACT_ROWS - 1, 1);
+        assert_eq!(c[0], Constraint::Length(1), "merged status row");
+        assert_eq!(c[1], Constraint::Min(3), "the card follows it directly");
+    }
+
+    #[test]
+    fn a_compact_terminal_still_names_the_card_type() {
+        // The chip was built and then only consumed in the framed branch, so
+        // the card type -- and with it the `type-in` marker that says why the
+        // input row is there -- vanished on every terminal short enough to
+        // lose the frame.
+        let mut a = app(vec![some_type_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        // One row, in the design's order: state, deck, chip, count, gauge,
+        // clock -- and the card body directly under it, not a second chrome
+        // row.
+        assert_eq!(
+            buffer_row(&term, 0),
+            " question  Deck  \u{b7}  typing \u{b7} type-in  \u{b7}  0/3  \
+             \u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}                     0:00 "
+        );
+        assert!(
+            buffer_row(&term, 1).starts_with("   Spell it:"),
+            "the card does not start on the row under the merged one: {:?}",
+            buffer_row(&term, 1)
+        );
     }
 
     #[test]
@@ -1982,24 +2136,99 @@ mod tests {
         let theme = Theme::default();
         let deck = "Word Skills::02 - SENSES::2.2 - Taste";
         for width in 1u16..=80 {
-            for state in [None, Some(Span::styled("question", theme.state_front))] {
-                let line = status_line(state, deck, (4, 3, 33), width, &theme);
-                let cells = line.width();
+            let line = status_line(deck, (4, 3, 33), width, &theme);
+            let cells = line.width();
+            assert!(
+                cells <= width as usize,
+                "status row is {cells} cells at width {width}"
+            );
+            // A count run that is drawn must be drawn whole: "due 3" for a
+            // deck with 33 due is a lie, where no counts at all is not.
+            let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+            if text.contains("due ") {
                 assert!(
-                    cells <= width as usize,
-                    "status row is {cells} cells at width {width}"
+                    text.contains("new 4 \u{b7} lrn 3 \u{b7} due 33"),
+                    "counts truncated at width {width}: {text:?}"
                 );
-                // A count run that is drawn must be drawn whole: "due 3" for a
-                // deck with 33 due is a lie, where no counts at all is not.
-                let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-                if text.contains("due ") {
-                    assert!(
-                        text.contains("new 4 \u{b7} lrn 3 \u{b7} due 33"),
-                        "counts truncated at width {width}: {text:?}"
-                    );
-                }
             }
         }
+    }
+
+    #[test]
+    fn the_compact_row_never_overflows_and_never_cuts_its_count() {
+        // The merged row carries the most of any row in the app -- state word,
+        // deck, chip, count, gauge and clock -- so it is the one most likely
+        // to run long. A CJK deck name doubles the cells the name costs and a
+        // stock model name plus the type-in marker is 36 more, at every width.
+        let theme = Theme::default();
+        // Digit-free, so every digit the row prints comes from the count or
+        // the clock and a cut one is visible in isolation.
+        let deck =
+            "\u{65e5}\u{672c}\u{8a9e}::\u{8a9e}\u{5f59}::\u{6f22}\u{5b57}\u{306e}\u{8aad}\u{307f}";
+        let chip = "basic (type in the answer) \u{b7} type-in";
+        for width in 1u16..=120 {
+            for state in ["question", "answer"] {
+                let line = compact_line(
+                    Span::styled(state, theme.state_front),
+                    deck,
+                    chip,
+                    (12, 40),
+                    "1:19",
+                    width,
+                    &theme,
+                );
+                let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+                assert!(
+                    line.width() <= width as usize,
+                    "compact row is {} cells at width {width}: {text:?}",
+                    line.width()
+                );
+                let digits: String = text.chars().filter(|c| c.is_ascii_digit()).collect();
+                assert!(
+                    matches!(digits.as_str(), "" | "1240" | "1240119"),
+                    "a number was cut at width {width}: {text:?} left {digits:?}"
+                );
+                // The gauge is reserved before the elastic deck name, so a
+                // gauge that is drawn is drawn whole. Letting it be clamped
+                // instead would leave a two-cell stub that reads as a glyph
+                // rather than a track.
+                let gauge = text
+                    .chars()
+                    .filter(|c| *c == '\u{25b0}' || *c == '\u{25b1}')
+                    .count();
+                assert!(
+                    gauge == 0 || gauge == 8,
+                    "partial gauge ({gauge} cells) at width {width}: {text:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_compact_row_carries_the_whole_design_frame() {
+        // Wireframe frame 4: the state word, the deck, the chip, the count,
+        // the gauge and the clock, in that order, on one row.
+        let theme = Theme::default();
+        let line = compact_line(
+            Span::styled("answer", theme.state_back),
+            "Word Skills::02 - SENSES::2.2 - Taste",
+            "cloze 2/3",
+            (12, 40),
+            "1:19",
+            80,
+            &theme,
+        );
+        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(
+            line.width(),
+            80,
+            "merged row does not fill its area: {text:?}"
+        );
+        assert!(
+            text.starts_with(" answer  \u{2026} \u{203a} 02 - SENSES \u{203a} 2.2 - Taste  \u{b7}  cloze 2/3  \u{b7}  12/40  \u{25b0}\u{25b0}\u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}"),
+            "merged row is not the design's row: {text:?}"
+        );
+        assert!(text.ends_with("1:19 "), "clock not right-aligned: {text:?}");
     }
 
     #[test]

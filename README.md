@@ -39,16 +39,23 @@ the right; revealing keeps the question as a dim one-line recap above a rule.
 carrying the interval each would schedule, one entry per button the card
 actually offers. An image renders in its own pane beside the text, labelled
 with the graphics protocol and the source pixel size. Terminals shorter than
-20 rows drop the card's frame and move the `question` / `answer` word up into
-the status row.
+20 rows drop the card's frame and merge the status and progress rows into one:
+the `question` / `answer` word, the deck, the card type, `n/total`, a short
+gauge and the clock, all on the top row. That row has no space left for the
+queue split, which is the one thing the compact layout gives up.
 
 Press `esc` while reviewing to drop back to the picker — it refreshes the due
-counts but keeps the tree's expanded shape and your place in it. Finishing a
-deck ends on a summary: cards answered, elapsed, average per card, and one
-bar per grade with its count and share of the session. A failed call to Anki
-shows as an `error` screen carrying Anki's own message, where `q` quits and
-`r` retries — retry abandons the current card and returns to the picker, so
-an error raised mid-review is not resumable.
+counts but keeps the tree's expanded shape and your place in it. `s` suspends
+the card in Anki and moves straight on to the next one *without* recording a
+grade, so after a suspend the summary's grade percentages describe only the
+cards you answered and can add up to less than 100 %. `u` undoes the last
+grade and takes it back off the session's tally as well, so an undone answer
+is not counted twice. Finishing a deck ends on a summary: cards answered,
+elapsed, average per card, and one bar per grade with its count and share of
+the session. A failed call to Anki shows as an `error` screen carrying Anki's
+own message, where `q` quits, `esc` goes back to the picker, and `r` retries
+— retry abandons the current card and the session's counts and clock with it,
+returning to the picker, so an error raised mid-review is not resumable.
 
 See `config.example.toml` for keybindings and options; copy it to
 `~/.config/tanki/config.toml` to customize.
@@ -57,9 +64,12 @@ On cards that use Anki's *type-in-the-answer* (`{{type:Field}}`), an input
 row appears under the card on the front: type your answer and press `enter`
 to check it (`space` types a space here, it does not reveal). The answer side
 replaces it with a character diff of what you typed against the expected
-text, on one row when both fit and stacked on two when they do not.
-Comparison is case- and whitespace-sensitive by default; relax it with
-`ignore_case` / `ignore_whitespace` under `[type]` in your config.
+text, on one row when both fit and stacked on two when they do not. Stacking
+is not unlimited: each of those two rows is indented and labelled, so an
+expected answer longer than the terminal width less eight cells is still
+clipped on the right of its own row. Comparison is case- and
+whitespace-sensitive by default; relax it with `ignore_case` /
+`ignore_whitespace` under `[type]` in your config.
 
 Cloze cards work too: on `{{type:cloze:Field}}`, the expected answer is the
 cloze deletion that particular card tests, matching desktop Anki.
