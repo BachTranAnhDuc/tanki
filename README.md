@@ -17,22 +17,43 @@ AnkiConnect add-on, so every grade syncs exactly as it would on desktop.
 ## Usage
     tanki
 
-Pick a deck and press `space` to start reviewing, `1`–`4` to grade.
-Nested decks show as a tree: `l`/`→` opens the selected deck's subdecks,
-`h`/`←` closes it (or steps up to its parent when already closed). Selecting
-any deck reviews its whole subtree, since Anki recurses into subdecks itself.
+The picker lists your decks as a tree with three right-aligned count columns
+— `new`, `lrn`, `due`, in Anki's queue colours and dim at zero — and a `✓`
+on any deck with nothing left due; the top row carries the collection's own
+totals. `j`/`k` moves, `space` starts reviewing, `l`/`→` opens the selected
+deck's subdecks, `h`/`←` closes it (or steps up to its parent when already
+closed). Selecting any deck reviews its whole subtree, since Anki recurses
+into subdecks itself. `q` exits tanki outright.
+
+While reviewing, the status row shows the card's deck as a `›`-separated
+breadcrumb with that deck's queue counts on the right, and under it a
+hairline of progress through the deck, `n/total` answered and the session's
+elapsed `m:ss`. The card sits in one box titled `question` on the front and
+`answer` on the back, with the card type named on the right; revealing keeps
+the question as a dim one-line recap above a rule. `1`–`4` grades, from a
+single row of `again` / `hard` / `good` / `easy` carrying the interval each
+would schedule. An image renders in its own pane beside the text, labelled
+with the graphics protocol and the source pixel size. Terminals shorter than
+20 rows drop the card's frame and move the `question` / `answer` word up into
+the status row.
+
 Press `esc` while reviewing to drop back to the picker — it refreshes the due
-counts but keeps the tree's expanded shape and your place in it. `q` exits
-tanki outright.
+counts but keeps the tree's expanded shape and your place in it. Finishing a
+deck ends on a summary: cards answered, elapsed, average per card, and one
+bar per grade with its count and share of the session. A failed call to Anki
+shows as an `error` screen carrying Anki's own message, where `r` retries the
+connection and `q` quits.
+
 See `config.example.toml` for keybindings and options; copy it to
 `~/.config/tanki/config.toml` to customize.
 
 On cards that use Anki's *type-in-the-answer* (`{{type:Field}}`), an input
-box appears on the front: type your answer and press `enter` to check it
-(`space` types a space here, it does not reveal). The answer side shows a
-character diff against the expected text. Comparison is case- and
-whitespace-sensitive by default; relax it with `ignore_case` /
-`ignore_whitespace` under `[type]` in your config.
+row appears under the card on the front: type your answer and press `enter`
+to check it (`space` types a space here, it does not reveal). The answer side
+replaces it with a character diff of what you typed against the expected
+text, on one row when both fit and stacked on two when they do not.
+Comparison is case- and whitespace-sensitive by default; relax it with
+`ignore_case` / `ignore_whitespace` under `[type]` in your config.
 
 Cloze cards work too: on `{{type:cloze:Field}}`, the expected answer is the
 cloze deletion that particular card tests, matching desktop Anki.
@@ -43,4 +64,6 @@ Card HTML renders through a table mapping the CSS classes Anki templates emit
 to terminal styles — labels uppercased, chips bracketed and dim, `<hr>` and
 `.divider` as full-width rules, `<script>`/`<style>` and `display:none`
 subtrees dropped rather than dumped as text. Retune or extend it per class
-under `[styles."<class>"]` in your config.
+under `[styles."<class>"]` in your config. That table covers card HTML only;
+the interface's own colours — the `question` / `answer` states, the queue
+counts, the grades — are compiled defaults.

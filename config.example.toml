@@ -9,6 +9,9 @@ again = ["1"]
 hard = ["2"]
 good = ["3"]
 easy = ["4"]
+# `replay` replays the card's audio while reviewing, and on the error screen
+# it retries the connection: it drops the current card and refetches the deck
+# list from Anki.
 replay = ["r"]
 undo = ["u"]
 suspend = ["s"]
@@ -46,3 +49,7 @@ ignore_whitespace = false  # true = trim and collapse whitespace before comparin
 # [styles."chip"]
 # prefix = "("
 # suffix = ") "
+
+# The interface's own colours — the `question` / `answer` state, the queue
+# counts, the four grades — are compiled defaults and are not configurable.
+# `[styles."<class>"]` reaches card HTML classes only.
