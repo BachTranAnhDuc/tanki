@@ -87,6 +87,9 @@ pub struct App<C: AnkiClient> {
     pub screen: Screen,
     pub reviewed: u32,
     pub scroll: u16,
+    /// Tree shape and selection to restore when returning to the picker: the
+    /// expanded paths plus the selected row index.
+    saved_picker: Option<(Vec<String>, usize)>,
     pub image: Option<ratatui_image::protocol::StatefulProtocol>,
     pub picker: Option<ratatui_image::picker::Picker>,
 }
@@ -112,6 +115,7 @@ impl<C: AnkiClient> App<C> {
             screen: Screen::Done { reviewed: 0 }, // replaced by start()
             reviewed: 0,
             scroll: 0,
+            saved_picker: None,
             image: None,
             picker: None,
         })
@@ -148,11 +152,13 @@ impl<C: AnkiClient> App<C> {
             _ => match &self.screen {
                 Screen::Picker { .. } => self.handle_picker(action)?,
                 Screen::Review { .. } => self.handle_review(action)?,
-                Screen::Done { .. } | Screen::Error { .. } => {
-                    if matches!(action, Action::Reveal) {
-                        self.quit = true;
-                    }
-                }
+                Screen::Done { .. } | Screen::Error { .. } => match action {
+                    // Finishing a deck should not be a dead end: `esc` goes
+                    // back to the picker to choose another.
+                    Action::Back => self.return_to_picker()?,
+                    Action::Reveal => self.quit = true,
+                    _ => {}
+                },
             },
         }
         Ok(())
@@ -205,12 +211,17 @@ impl<C: AnkiClient> App<C> {
                     }
                     None
                 }
-                Action::Reveal => Some(match row_at(&rows, *selected) {
-                    // Anki's `guiDeckReview` recurses into subdecks itself, so
-                    // one qualified path covers the whole selected subtree.
-                    Some(row) => vec![row.path.clone()],
-                    None => tree.root_paths(),
-                }),
+                Action::Reveal => {
+                    // Remember the shape so `Back` can restore it after the
+                    // rebuild that refreshes due counts.
+                    self.saved_picker = Some((tree.expanded_paths(), *selected));
+                    Some(match row_at(&rows, *selected) {
+                        // Anki's `guiDeckReview` recurses into subdecks itself,
+                        // so one qualified path covers the selected subtree.
+                        Some(row) => vec![row.path.clone()],
+                        None => tree.root_paths(),
+                    })
+                }
                 _ => None,
             }
         };
@@ -219,6 +230,36 @@ impl<C: AnkiClient> App<C> {
             self.deck_queue = queue;
             self.advance_deck_or_finish()?;
         }
+        Ok(())
+    }
+
+    /// Abandons the current card and rebuilds the picker. Counts are refetched,
+    /// because grading has changed them, but the tree's expanded shape and
+    /// selection are restored so the reviewer keeps their place in a 100-deck
+    /// hierarchy.
+    fn return_to_picker(&mut self) -> Result<()> {
+        self.audio.stop();
+        self.image = None;
+        self.scroll = 0;
+        self.deck_queue.clear();
+        // Best-effort: leaving Anki's own reviewer keeps the desktop UI in step,
+        // but failing to is no reason to trap the reviewer on this card.
+        let _ = self.client.gui_deck_browser();
+
+        let stats = self.client.deck_stats()?;
+        let mut tree = DeckTree::build(&stats);
+        if tree.is_empty() {
+            self.screen = Screen::Done {
+                reviewed: self.reviewed,
+            };
+            return Ok(());
+        }
+        let (expanded, selected) = self.saved_picker.take().unwrap_or_default();
+        for path in expanded {
+            tree.set_expanded(&path, true);
+        }
+        let selected = selected.min(tree.visible_rows().len());
+        self.screen = Screen::Picker { tree, selected };
         Ok(())
     }
 
@@ -278,6 +319,7 @@ impl<C: AnkiClient> App<C> {
             // Tree navigation belongs to the picker; a stray `l`/`h` mid-review
             // must do nothing rather than scroll or grade.
             Action::Expand | Action::Collapse => {}
+            Action::Back => self.return_to_picker()?,
             Action::Replay => {
                 if let Screen::Review {
                     side, front, back, ..
@@ -458,7 +500,8 @@ impl<C: AnkiClient> App<C> {
 
     /// Routes a raw key while the reviewer is typing an answer. Printable
     /// characters (including space and digits) are literal text; `enter`
-    /// reveals; `up`/`down` scroll the body.
+    /// reveals; `up`/`down` scroll the body; `esc` leaves for the picker,
+    /// since every configured binding is captured as text here.
     pub fn type_key(&mut self, key: crossterm::event::KeyEvent) -> Result<()> {
         use crossterm::event::KeyCode;
         match key.code {
@@ -483,6 +526,7 @@ impl<C: AnkiClient> App<C> {
             KeyCode::Enter => self.reveal()?,
             KeyCode::Up => self.scroll = self.scroll.saturating_sub(1),
             KeyCode::Down => self.scroll = self.scroll.saturating_add(1),
+            KeyCode::Esc => self.return_to_picker()?,
             _ => {}
         }
         Ok(())
@@ -1037,5 +1081,67 @@ mod tests {
         } else {
             panic!("expected unsupported type state");
         }
+    }
+
+    #[test]
+    fn back_from_review_returns_to_the_picker_and_leaves_ankis_reviewer() {
+        let mut app = app_with_decks(
+            vec![deck("Spanish", 3), deck("Spanish::Verbs", 2)],
+            vec![some_card(1), some_card(2)],
+        );
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Expand).unwrap();
+        app.handle(Action::ScrollDown).unwrap(); // "Spanish::Verbs"
+        app.handle(Action::Reveal).unwrap();
+        assert!(matches!(app.screen, Screen::Review { .. }));
+
+        app.handle(Action::Back).unwrap();
+        match &app.screen {
+            Screen::Picker { tree, selected } => {
+                // The expanded shape and the selected row both survive the
+                // rebuild that refreshes due counts.
+                assert_eq!(tree.expanded_paths(), vec!["Spanish".to_string()]);
+                assert_eq!(*selected, 2);
+            }
+            other => panic!("expected picker, got {other:?}"),
+        }
+        assert_eq!(*app.client.deck_browser_calls.borrow(), 1);
+    }
+
+    #[test]
+    fn esc_while_typing_returns_to_the_picker() {
+        // Every printable key is literal text while typing, so `esc` is the
+        // only way out and must not be swallowed by the input buffer.
+        let mut app = app_with(vec![crate::app::fake::some_cloze_card(1)]);
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap();
+        assert!(app.is_typing());
+        app.type_key(press('w')).unwrap();
+        app.type_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+            .unwrap();
+        assert!(matches!(app.screen, Screen::Picker { .. }));
+    }
+
+    #[test]
+    fn back_from_done_returns_to_the_picker() {
+        let mut app = app_with(vec![some_card(1)]);
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap(); // front
+        app.handle(Action::Reveal).unwrap(); // back
+        app.handle(Action::Grade(3)).unwrap(); // queue exhausted -> Done
+        assert!(matches!(app.screen, Screen::Done { .. }));
+        app.handle(Action::Back).unwrap();
+        assert!(matches!(app.screen, Screen::Picker { .. }));
+    }
+
+    #[test]
+    fn back_with_nothing_left_due_lands_on_done() {
+        let mut app = app_with(vec![some_card(1)]);
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap();
+        // Emptying the deck stats mimics finishing everything while reviewing.
+        app.client.decks.clear();
+        app.handle(Action::Back).unwrap();
+        assert!(matches!(app.screen, Screen::Done { .. }));
     }
 }

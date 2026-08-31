@@ -82,6 +82,24 @@ impl DeckTree {
     pub fn has_children(&self, path: &str) -> bool {
         find(&self.roots, path).is_some_and(|n| !n.children.is_empty())
     }
+
+    /// Every expanded node's path, including collapsed-away descendants' own
+    /// flags, so a rebuilt tree can be restored to the same shape. Returning to
+    /// the picker refetches due counts, and re-collapsing the whole hierarchy
+    /// would discard the reviewer's place in it.
+    pub fn expanded_paths(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        fn walk(nodes: &[DeckNode], out: &mut Vec<String>) {
+            for node in nodes {
+                if node.expanded {
+                    out.push(node.path.clone());
+                }
+                walk(&node.children, out);
+            }
+        }
+        walk(&self.roots, &mut out);
+        out
+    }
 }
 
 /// `parent_path("a::b::c") == Some("a::b")`; a single segment has no parent.

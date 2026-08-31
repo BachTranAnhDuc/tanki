@@ -20,6 +20,9 @@ pub struct FakeClient {
     /// When set, `cards_info` fails, so a cloze type card must degrade to a
     /// plain reveal rather than ending the session.
     pub fail_cards_info: bool,
+    /// Counts `gui_deck_browser` calls, so returning to the picker can be
+    /// asserted to also leave Anki's reviewer.
+    pub deck_browser_calls: RefCell<u32>,
 }
 
 impl FakeClient {
@@ -31,6 +34,7 @@ impl FakeClient {
             reviews_started: RefCell::new(vec![]),
             fail_undo: false,
             ord: 0,
+            deck_browser_calls: RefCell::new(0),
             fail_cards_info: false,
         }
     }
@@ -161,6 +165,10 @@ impl AnkiClient for FakeClient {
             .iter()
             .map(|_| CardInfo { ord: self.ord })
             .collect())
+    }
+    fn gui_deck_browser(&self) -> Result<bool> {
+        *self.deck_browser_calls.borrow_mut() += 1;
+        Ok(true)
     }
     fn suspend(&self, _card_ids: &[i64]) -> Result<bool> {
         Ok(true)

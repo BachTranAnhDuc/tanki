@@ -21,6 +21,9 @@ Pick a deck and press `space` to start reviewing, `1`–`4` to grade.
 Nested decks show as a tree: `l`/`→` opens the selected deck's subdecks,
 `h`/`←` closes it (or steps up to its parent when already closed). Selecting
 any deck reviews its whole subtree, since Anki recurses into subdecks itself.
+Press `esc` while reviewing to drop back to the picker — it refreshes the due
+counts but keeps the tree's expanded shape and your place in it. `q` exits
+tanki outright.
 See `config.example.toml` for keybindings and options; copy it to
 `~/.config/tanki/config.toml` to customize.
 

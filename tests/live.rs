@@ -149,3 +149,46 @@ fn cloze_type_in_resolves_and_diffs_on_a_real_card() {
     }
     println!("{}", screen(&mut app));
 }
+
+/// `esc` must get out of a card and back to the picker, with the tree still
+/// open where it was left.
+#[test]
+fn back_returns_to_the_picker_keeping_the_tree_open() {
+    let mut app = live_app();
+    let rows = match &app.screen {
+        Screen::Picker { tree, .. } => tree.visible_rows(),
+        other => panic!("expected picker, got {other:?}"),
+    };
+    let target = rows
+        .iter()
+        .position(|r| r.has_children)
+        .expect("a nested deck");
+    for _ in 0..=target {
+        app.handle(Action::ScrollDown).unwrap();
+    }
+    app.handle(Action::Expand).unwrap();
+    let expanded_before = match &app.screen {
+        Screen::Picker { tree, .. } => tree.expanded_paths(),
+        other => panic!("expected picker, got {other:?}"),
+    };
+
+    app.handle(Action::Reveal).unwrap();
+    assert!(
+        matches!(app.screen, Screen::Review { .. }),
+        "entered review"
+    );
+
+    app.handle(Action::Back).unwrap();
+    match &app.screen {
+        Screen::Picker { tree, selected } => {
+            assert_eq!(
+                tree.expanded_paths(),
+                expanded_before,
+                "the tree must come back open where it was left"
+            );
+            assert_eq!(*selected, target + 1, "selection must be restored");
+        }
+        other => panic!("expected picker, got {other:?}"),
+    }
+    println!("{}", screen(&mut app));
+}

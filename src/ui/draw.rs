@@ -91,7 +91,9 @@ pub fn draw<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>) {
         Screen::Picker { .. } => draw_picker(frame, app, area),
         Screen::Review { .. } => draw_review(frame, app, area),
         Screen::Done { reviewed } => {
-            let msg = format!("Done — {reviewed} cards reviewed.\n\nPress space or q to exit.");
+            let msg = format!(
+                "Done — {reviewed} cards reviewed.\n\nPress esc to pick another deck, or q to exit."
+            );
             frame.render_widget(Paragraph::new(msg).block(bordered("tanki")), area);
         }
         Screen::Error { message } => {
@@ -261,6 +263,7 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
             let interval = card.next_reviews.get(i).cloned().unwrap_or_default();
             spans.push(Span::raw(format!(" [{}] {label} {interval} ", i + 1)));
         }
+        spans.push(Span::styled(" \u{b7} esc: decks ", app.theme().dim));
         let footer = Paragraph::new(Line::from(spans)).block(bordered("grade"));
         frame.render_widget(footer, footer_area);
     } else {
@@ -269,7 +272,11 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
         } else {
             " space: show answer "
         };
-        frame.render_widget(Paragraph::new(label).block(bordered("")), footer_area);
+        let line = Line::from(vec![
+            Span::raw(label),
+            Span::styled("\u{b7} esc: decks ", app.theme().dim),
+        ]);
+        frame.render_widget(Paragraph::new(line).block(bordered("")), footer_area);
     }
 }
 

@@ -24,6 +24,9 @@ pub trait AnkiClient {
     /// cards, where the typed answer must be compared against the one cloze
     /// deletion this card tests; `guiCurrentCard` reports no ordinal.
     fn cards_info(&self, card_ids: &[i64]) -> Result<Vec<CardInfo>>;
+    /// Returns Anki's own window to the deck browser, so the desktop UI does
+    /// not sit on a card tanki has already navigated away from.
+    fn gui_deck_browser(&self) -> Result<bool>;
     fn suspend(&self, card_ids: &[i64]) -> Result<bool>;
     fn media_dir(&self) -> Result<PathBuf>;
 }
@@ -159,6 +162,10 @@ impl AnkiClient for HttpAnkiClient {
 
     fn cards_info(&self, card_ids: &[i64]) -> Result<Vec<CardInfo>> {
         self.invoke("cardsInfo", json!({ "cards": card_ids }))
+    }
+
+    fn gui_deck_browser(&self) -> Result<bool> {
+        self.invoke("guiDeckBrowser", json!({}))
     }
 
     fn suspend(&self, card_ids: &[i64]) -> Result<bool> {

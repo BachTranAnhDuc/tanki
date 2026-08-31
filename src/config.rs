@@ -18,6 +18,8 @@ pub enum Action {
     Expand,
     /// Deck picker only: close the selected node, or step up to its parent.
     Collapse,
+    /// Leave the current card and return to the deck picker, refreshing counts.
+    Back,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -95,6 +97,10 @@ fn parse_binding(s: &str) -> Option<(KeyCode, KeyModifiers)> {
         "enter" => KeyCode::Enter,
         "up" => KeyCode::Up,
         "down" => KeyCode::Down,
+        "left" => KeyCode::Left,
+        "right" => KeyCode::Right,
+        "esc" | "escape" => KeyCode::Esc,
+        "tab" => KeyCode::Tab,
         other if other.chars().count() == 1 => KeyCode::Char(other.chars().next().unwrap()),
         _ => return None,
     };
@@ -117,6 +123,7 @@ pub struct Keymap {
     pub scroll_down: Vec<KeyBinding>,
     pub expand: Vec<KeyBinding>,
     pub collapse: Vec<KeyBinding>,
+    pub back: Vec<KeyBinding>,
 }
 
 fn b(s: &str) -> KeyBinding {
@@ -139,6 +146,7 @@ impl Default for Keymap {
             scroll_down: vec![b("j"), b("down")],
             expand: vec![b("l"), b("right")],
             collapse: vec![b("h"), b("left")],
+            back: vec![b("esc")],
         }
     }
 }
@@ -184,6 +192,9 @@ impl Keymap {
         }
         if any(&self.collapse) {
             return Some(Action::Collapse);
+        }
+        if any(&self.back) {
+            return Some(Action::Back);
         }
         None
     }
@@ -244,5 +255,28 @@ ignore_case = true
         let c: Config = toml::from_str(toml).unwrap();
         assert!(c.type_cfg.ignore_case);
         assert!(!c.type_cfg.ignore_whitespace); // untouched keeps default
+    }
+
+    #[test]
+    fn tree_navigation_binds_letters_and_arrows() {
+        // Regression: `parse_binding` had no "left"/"right", so the arrow
+        // bindings for expand/collapse silently never matched.
+        let c = Config::default();
+        for (code, want) in [
+            (KeyCode::Char('l'), Action::Expand),
+            (KeyCode::Right, Action::Expand),
+            (KeyCode::Char('h'), Action::Collapse),
+            (KeyCode::Left, Action::Collapse),
+        ] {
+            let key = KeyEvent::new(code, KeyModifiers::NONE);
+            assert_eq!(c.keys.action_for(key), Some(want), "for {code:?}");
+        }
+    }
+
+    #[test]
+    fn esc_maps_to_back() {
+        let c = Config::default();
+        let esc = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
+        assert_eq!(c.keys.action_for(esc), Some(Action::Back));
     }
 }

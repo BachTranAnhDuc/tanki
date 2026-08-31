@@ -19,6 +19,9 @@ scroll_down = ["j", "down"]
 # `collapse` on an already-closed deck (or a leaf) steps up to its parent.
 expand = ["l", "right"]
 collapse = ["h", "left"]
+# Leave the current card and return to the deck picker (also works while
+# typing an answer, and on the "done" screen). `quit` exits tanki entirely.
+back = ["esc"]
 
 # Type-in-the-answer cards ({{type:Field}}).
 # On these cards, letters/space/digits are typed into the box; press

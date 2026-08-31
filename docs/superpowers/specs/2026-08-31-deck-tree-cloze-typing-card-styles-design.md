@@ -200,6 +200,32 @@ right, losing the hint. Fix: truncate the *deck path* from the left with a
 leading `…` so the deepest, most informative segment survives, and size the
 truncation against the actual `chunks[0].width` so the hint is never lost.
 
+## 5. Returning to the picker
+
+Added after the first live session: with a browsable 100-deck tree there was no
+way back to it — `q` is `Action::Quit`, which `handle` intercepts globally and
+exits tanki.
+
+`Action::Back`, bound to `esc`, is accepted from `Review`, `Done` and `Error`.
+`return_to_picker` stops audio, clears the image, scroll and deck queue, calls
+`guiDeckBrowser` best-effort so Anki's own window stops sitting on an abandoned
+card, then **refetches deck stats** — grading has changed the counts — and
+rebuilds the tree.
+
+A plain rebuild would collapse the whole hierarchy, throwing away the reviewer's
+place in it, so `App` stashes `(expanded_paths, selected)` when a deck is chosen
+and `DeckTree::expanded_paths` replays the shape onto the fresh tree; `selected`
+is clamped to the new row count. Because every printable key is literal text on
+a type-answer front, `type_key` handles `KeyCode::Esc` directly — otherwise the
+input buffer would swallow the only way out.
+
+Both footers advertise `· esc: decks`, and the `Done` screen now reads
+"Press esc to pick another deck, or q to exit".
+
+**Binding bug fixed here too:** `parse_binding` had no `"left"`/`"right"` cases,
+so the arrow bindings added for expand/collapse silently never matched — only
+`l`/`h` worked. It now also accepts `esc`/`escape` and `tab`.
+
 ## Wireframe
 
 `2026-08-31-wireframe.html`, next to this document: six 80-column frames drawn
