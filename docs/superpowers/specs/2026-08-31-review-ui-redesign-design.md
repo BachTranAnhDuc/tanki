@@ -57,7 +57,7 @@ above a rule, because today reveal throws it away.
 | Progress denominator | Deck total at session entry | Already in hand from `DeckStat`; recounting per card would need a `getDeckStats` round-trip on every grade. Accepted cost: daily limits can end the session before the bar fills. |
 | Question recap on the back | One dim line, ellipsized, above a rule | Long cloze answers are unreadable without the prompt. One line keeps it cheap; the full front text stays scrollable. |
 | Chrome budget | Only the card is boxed | Reclaims 4 rows; makes the card the single object on screen. |
-| Theme changes | Additive | Existing styles keep their values, so the class map and its tests are untouched. New: `state_front`, `state_back`, `grade[4]`, `queue_new`, `queue_learn`, `queue_review`. |
+| Theme changes | Additive, compiled defaults | Existing styles keep their values, so the class map and its tests are untouched. New: `state_front`, `state_back`, `grades[4]`, `queue_new`, `queue_learn`, `queue_review`. `[styles."<class>"]` feeds `ClassMap` (card HTML classes) only, so these are **not** user-overridable — same as today's `type_good`/`dim`. A `[ui]` table is out of scope. |
 | Accent for queue/grades | Anki's own blue / red / green and red / orange / green / blue | Transfers directly from desktop muscle memory; inventing a palette would cost recognition for nothing. |
 
 ## Layout

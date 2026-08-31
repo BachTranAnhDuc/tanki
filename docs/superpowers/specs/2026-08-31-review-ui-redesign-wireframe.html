@@ -346,9 +346,12 @@ Tallied locally as you press 1–4 — no extra calls. Replaces today's single l
 <p class="note">Nothing here adds an AnkiConnect call, and nothing here needs a new event
 loop: <code>run.rs:81</code> already polls with a 200&nbsp;ms timeout and redraws on every
 iteration, so a live clock and a live progress bar are free. <code>theme.rs</code> keeps every
-existing style and only gains <code>state_front</code>/<code>state_back</code> plus four grade
-styles, all overridable under <code>[styles]</code> like the rest. The whole redesign is layout
-and <code>Style</code> over data already in hand.</p>
+existing style and gains <code>state_front</code>/<code>state_back</code>, four grade styles and
+three queue styles. Note these are <em>not</em> reachable from
+<code>[styles."&lt;class&gt;"]</code> — that table feeds <code>ClassMap</code>, i.e. card HTML
+classes only, exactly like today's <code>type_good</code>/<code>dim</code>. UI colours stay
+compiled defaults; a <code>[ui]</code> table is a separate, later question. The whole redesign is
+layout and <code>Style</code> over data already in hand.</p>
 
 <h2>Decisions still open</h2>
 <ul>
