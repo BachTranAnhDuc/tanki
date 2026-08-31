@@ -54,32 +54,65 @@ fn review_constraints(height: u16, strip_rows: u16) -> Vec<Constraint> {
     c
 }
 
-/// Rounded, grey-bordered card frame: state word on the left, card-type chip
-/// on the right. Colour lives on the title word, never on the border.
-fn card_block(side: &Side, chip: &str, theme: &Theme) -> Block<'static> {
+/// Rounded, grey-bordered frame with a title on each of its top corners. The
+/// title words carry the colour; the border is always `theme.rule`.
+///
+/// ratatui places the left and the right title independently from the same
+/// titles area (`width` less the frame's own side cells), left first, and then
+/// lets the right one overwrite whatever it lands on -- so two titles that do
+/// not both fit garble each other rather than one of them yielding. When they
+/// cannot both fit the right one is dropped: the left title carries the state
+/// word the design rests on. Measured off the built lines plus the border's
+/// own cells, so renaming a title or repadding a span cannot leave the guard
+/// lying.
+fn framed(
+    left: Span<'static>,
+    right: Option<Span<'static>>,
+    width: u16,
+    theme: &Theme,
+) -> Block<'static> {
+    const BORDERS: Borders = Borders::ALL;
+    // ratatui starts a title one cell after the corner, so the leading `─` is
+    // what makes the frame read `╭─ question ─…` as drawn.
+    let left = Line::from(vec![
+        Span::styled("\u{2500} ", theme.rule),
+        left,
+        Span::raw(" "),
+    ]);
+    let border_cells = usize::from(BORDERS.contains(Borders::LEFT))
+        + usize::from(BORDERS.contains(Borders::RIGHT));
+    let mut block = Block::default()
+        .borders(BORDERS)
+        .border_type(ratatui::widgets::BorderType::Rounded)
+        .border_style(theme.rule);
+    let right = right.map(|right| {
+        Line::from(vec![
+            Span::raw(" "),
+            right,
+            Span::styled(" \u{2500}", theme.rule),
+        ])
+        .right_aligned()
+    });
+    if let Some(right) = right.filter(|r| left.width() + r.width() + border_cells <= width as usize)
+    {
+        block = block.title_top(right);
+    }
+    block.title(left)
+}
+
+/// The card's frame: state word on the left, card-type chip on the right.
+/// Colour lives on the title word, never on the border.
+fn card_block(side: &Side, chip: &str, width: u16, theme: &Theme) -> Block<'static> {
     let state = match side {
         Side::Front => Span::styled(state_label(side), theme.state_front),
         Side::Back => Span::styled(state_label(side), theme.state_back),
     };
-    Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .border_style(theme.rule)
-        // ratatui starts a title one cell after the corner, so the leading
-        // `─` is what makes the frame read `╭─ question ─…` as drawn.
-        .title(Line::from(vec![
-            Span::styled("\u{2500} ", theme.rule),
-            state,
-            Span::raw(" "),
-        ]))
-        .title_top(
-            Line::from(vec![
-                Span::raw(" "),
-                Span::styled(chip.to_string(), theme.dim),
-                Span::styled(" \u{2500}", theme.rule),
-            ])
-            .right_aligned(),
-        )
+    framed(
+        state,
+        Some(Span::styled(chip.to_string(), theme.dim)),
+        width,
+        theme,
+    )
 }
 
 /// Insets a card's body from its area: the state rail plus a text margin and a
@@ -442,21 +475,6 @@ pub fn draw<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>) {
     }
 }
 
-/// Grey rounded frame carrying one title word. The word takes the screen's
-/// colour -- dim for a finished session, red for a failure -- and the border
-/// stays grey, as everywhere else.
-fn screen_block(title: Span<'static>, theme: &Theme) -> Block<'static> {
-    Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .border_style(theme.rule)
-        .title(Line::from(vec![
-            Span::styled("\u{2500} ", theme.rule),
-            title,
-            Span::raw(" "),
-        ]))
-}
-
 /// Seconds per card, rounded, read back out of the summary's own `m:ss`
 /// string. That string is the snapshot taken when the session ended, so the
 /// average agrees with the elapsed time next to it instead of drifting off a
@@ -545,7 +563,12 @@ fn draw_done(
     area: Rect,
 ) {
     const LABELS: [&str; 4] = ["again", "hard", "good", "easy"];
-    let block = screen_block(Span::styled("session complete", theme.dim), theme);
+    let block = framed(
+        Span::styled("session complete", theme.dim),
+        None,
+        area.width,
+        theme,
+    );
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -590,7 +613,12 @@ fn draw_done(
 /// action failure, and naming a cause the message may contradict would be
 /// worse than naming none.
 fn draw_error(frame: &mut Frame, message: &str, theme: &Theme, area: Rect) {
-    let block = screen_block(Span::styled("error", theme.type_bad), theme);
+    let block = framed(
+        Span::styled("error", theme.type_bad),
+        None,
+        area.width,
+        theme,
+    );
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -827,25 +855,14 @@ fn draw_picker<C: AnkiClient>(frame: &mut Frame, app: &App<C>, area: Rect) {
         1 => "1 deck".to_string(),
         n => format!("{n} decks"),
     };
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(ratatui::widgets::BorderType::Rounded)
-        .border_style(theme.rule)
-        .title(Line::from(vec![
-            Span::styled("\u{2500} ", theme.rule),
-            Span::styled("decks", theme.dim),
-            Span::raw(" "),
-        ]))
+    let block = framed(
+        Span::styled("decks", theme.dim),
         // The keymap used to live here; with it moved to the hint row the
         // title can name the tree's own size instead.
-        .title_top(
-            Line::from(vec![
-                Span::raw(" "),
-                Span::styled(count, theme.dim),
-                Span::styled(" \u{2500}", theme.rule),
-            ])
-            .right_aligned(),
-        );
+        Some(Span::styled(count, theme.dim)),
+        chunks[2].width,
+        theme,
+    );
     let inner = block.inner(chunks[2]);
     frame.render_widget(block, chunks[2]);
 
@@ -1012,7 +1029,7 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
     let body = if compact {
         card_body(text_area, false)
     } else {
-        let block = card_block(&side, &chip, &theme);
+        let block = card_block(&side, &chip, text_area.width, &theme);
         let inner = block.inner(text_area);
         frame.render_widget(block, text_area);
         // The rail is the state cue repeated down the card's left edge. A
@@ -1048,33 +1065,17 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
     // even in the compact layout where the card has none. Grey border, grey
     // label; the picture supplies all the colour this region needs.
     if let (Some(img_area), Some(proto)) = (image_area, app.image.as_mut()) {
-        let left = Line::from(vec![
-            Span::styled("\u{2500} ", theme.rule),
-            Span::styled("image", theme.dim),
-            Span::raw(" "),
-        ]);
-        let right = app.image_label.as_deref().map(|label| {
-            Line::from(vec![
-                Span::raw(" "),
-                Span::styled(label.to_string(), theme.dim),
-                Span::styled(" \u{2500}", theme.rule),
-            ])
-            .right_aligned()
-        });
         // Two titles on one edge: the protocol/size label is dropped rather
-        // than left to collide with `image` on a narrow pane. Measured off the
-        // built lines, plus the two corners, so renaming the pane or repadding
-        // a span cannot leave the guard lying.
-        let mut block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(ratatui::widgets::BorderType::Rounded)
-            .border_style(theme.rule);
-        if let Some(right) =
-            right.filter(|r| left.width() + r.width() + 2 <= img_area.width as usize)
-        {
-            block = block.title_top(right);
-        }
-        block = block.title(left);
+        // than left to collide with `image` on a narrow pane -- `framed`
+        // measures both before attaching either.
+        let block = framed(
+            Span::styled("image", theme.dim),
+            app.image_label
+                .as_deref()
+                .map(|label| Span::styled(label.to_string(), theme.dim)),
+            img_area.width,
+            &theme,
+        );
         let inner = block.inner(img_area);
         frame.render_widget(block, img_area);
         frame.render_stateful_widget(ratatui_image::StatefulImage::new(), inner, proto);
@@ -1250,6 +1251,103 @@ mod tests {
         assert!(
             !text.contains("halfblocks"),
             "label should be dropped when it cannot fit:\n{text}"
+        );
+    }
+
+    #[test]
+    fn a_narrow_card_keeps_the_state_word_whole_and_drops_the_chip() {
+        // ratatui places both top titles from the same titles area and lets
+        // the right-aligned one overwrite the left, so at width 19 the card
+        // used to read `╭─ questio basic ─╮`: the state word the whole design
+        // rests on, cut in half by a chip.
+        let mut a = app(vec![some_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        let mut term = Terminal::new(TestBackend::new(19, 30)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("question"), "state word garbled:\n{text}");
+        assert!(
+            !text.contains("basic"),
+            "chip kept beside a state word it cannot fit next to:\n{text}"
+        );
+
+        // `answer` is two cells shorter than `question`, and at this width
+        // that is exactly the difference between fitting and not: the guard is
+        // a measurement of the two titles, not a blanket refusal below some
+        // width.
+        a.handle(Action::Reveal).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("\u{2500} answer  basic \u{2500}"),
+            "both titles fit on the back and must both be drawn:\n{text}"
+        );
+
+        // One cell narrower and they do not: the state word still wins.
+        let mut term = Terminal::new(TestBackend::new(18, 30)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("answer"), "state word garbled:\n{text}");
+        assert!(
+            !text.contains("basic"),
+            "chip survived on the back:\n{text}"
+        );
+    }
+
+    #[test]
+    fn an_image_card_drops_a_long_chip_rather_than_cutting_the_state_word() {
+        // 80x24 is the stock terminal, and an image pane leaves the card 44
+        // cells, i.e. 42 inside its border. A stock Anki model name plus the
+        // type-in marker wants 39 of them beside an 11-cell `─ question `,
+        // which does not fit, so the frame used to overwrite `question`.
+        let mut card = some_type_card(1).unwrap();
+        card.model_name = "Basic (type in the answer)".into();
+        let mut a = app(vec![Some(card)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        let picker = ratatui_image::picker::Picker::halfblocks();
+        a.image = Some(picker.new_resize_protocol(image::DynamicImage::new_rgb8(8, 8)));
+        a.image_label = Some("halfblocks \u{b7} 8\u{d7}8".into());
+        a.picker = Some(picker);
+        let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("question"), "state word garbled:\n{text}");
+        assert!(
+            !text.contains("type in the answer"),
+            "chip kept beside a state word it cannot fit next to:\n{text}"
+        );
+        // The image pane is the other frame on this row and keeps both of its
+        // titles, so the card's loss is the card's own geometry, not a global
+        // stand-down.
+        assert!(text.contains("halfblocks"), "image label lost too:\n{text}");
+    }
+
+    #[test]
+    fn a_narrow_deck_box_keeps_its_title_and_drops_the_count() {
+        // Same collision on the picker's box: at width 17 the right title
+        // starts on the `s` of `decks`, so the box used to read
+        // `╭─ deck 1 deck ─╮`. The word naming the box outranks its size.
+        let mut a = app(vec![]);
+        let mut term = Terminal::new(TestBackend::new(17, 12)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("decks"), "box title garbled:\n{text}");
+        assert!(
+            !text.contains("1 deck"),
+            "count kept beside a title it cannot fit next to:\n{text}"
+        );
+
+        // Two cells wider both titles fit, and then both are drawn: the guard
+        // must be a measurement, not a blanket refusal.
+        let mut term = Terminal::new(TestBackend::new(19, 12)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("decks"), "box title lost:\n{text}");
+        assert!(
+            text.contains("1 deck"),
+            "count dropped when it fits:\n{text}"
         );
     }
 
