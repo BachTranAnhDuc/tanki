@@ -9,8 +9,14 @@ again = ["1"]
 hard = ["2"]
 good = ["3"]
 easy = ["4"]
+# `replay` replays the card's audio while reviewing. On the error and "done"
+# screens it re-asks Anki instead: it drops the current card and refetches the
+# deck list, landing back on the picker.
 replay = ["r"]
 undo = ["u"]
+# `suspend` suspends the card in Anki and moves on to the next one *without*
+# recording a grade, so the session summary's percentages can add up to less
+# than 100 % after one.
 suspend = ["s"]
 quit = ["q"]
 scroll_up = ["k", "up"]
@@ -20,12 +26,13 @@ scroll_down = ["j", "down"]
 expand = ["l", "right"]
 collapse = ["h", "left"]
 # Leave the current card and return to the deck picker (also works while
-# typing an answer, and on the "done" screen). `quit` exits tanki entirely.
+# typing an answer, and on both the "done" and the error screens).
+# `quit` exits tanki entirely.
 back = ["esc"]
 
 # Type-in-the-answer cards ({{type:Field}}).
-# On these cards, letters/space/digits are typed into the box; press
-# `enter` to check (space types a space, it does not reveal).
+# On these cards, letters/space/digits are typed into the input row under the
+# card; press `enter` to check (space types a space, it does not reveal).
 [type]
 ignore_case = false        # true = case-insensitive comparison
 ignore_whitespace = false  # true = trim and collapse whitespace before comparing
@@ -46,3 +53,7 @@ ignore_whitespace = false  # true = trim and collapse whitespace before comparin
 # [styles."chip"]
 # prefix = "("
 # suffix = ") "
+
+# The interface's own colours — the `question` / `answer` state, the queue
+# counts, the four grades — are compiled defaults and are not configurable.
+# `[styles."<class>"]` reaches card HTML classes only.

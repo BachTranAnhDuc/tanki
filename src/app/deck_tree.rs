@@ -9,11 +9,16 @@ use crate::anki::DeckStat;
 
 /// One deck in the tree. `due` is `DeckStat::total()`, i.e. already the
 /// aggregate over subdecks, so a parent row is meaningful on its own.
+/// `new`/`learn`/`review` are the same aggregate, split into Anki's three
+/// queues; a synthesized ancestor with no stat row of its own keeps zeros.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeckNode {
     pub leaf: String,
     pub path: String,
     pub due: u32,
+    pub new: u32,
+    pub learn: u32,
+    pub review: u32,
     pub children: Vec<DeckNode>,
     pub expanded: bool,
 }
@@ -31,6 +36,9 @@ pub struct DeckRow {
     pub leaf: String,
     pub depth: usize,
     pub due: u32,
+    pub new: u32,
+    pub learn: u32,
+    pub review: u32,
     pub has_children: bool,
     pub expanded: bool,
 }
@@ -41,7 +49,7 @@ impl DeckTree {
     pub fn build(stats: &[DeckStat]) -> DeckTree {
         let mut roots: Vec<DeckNode> = Vec::new();
         for stat in stats {
-            insert(&mut roots, &stat.name, stat.total());
+            insert(&mut roots, &stat.name, stat);
         }
         prune(&mut roots);
         sort_level(&mut roots);
@@ -107,7 +115,7 @@ pub fn parent_path(path: &str) -> Option<&str> {
     path.rfind("::").map(|i| &path[..i])
 }
 
-fn insert(roots: &mut Vec<DeckNode>, name: &str, due: u32) {
+fn insert(roots: &mut Vec<DeckNode>, name: &str, stat: &DeckStat) {
     let mut level = roots;
     let mut cursor = 0usize;
     let mut segments = name.split("::").peekable();
@@ -122,6 +130,9 @@ fn insert(roots: &mut Vec<DeckNode>, name: &str, due: u32) {
                     leaf: segment.to_string(),
                     path: path.to_string(),
                     due: 0,
+                    new: 0,
+                    learn: 0,
+                    review: 0,
                     children: Vec::new(),
                     expanded: false,
                 });
@@ -129,7 +140,10 @@ fn insert(roots: &mut Vec<DeckNode>, name: &str, due: u32) {
             }
         };
         if segments.peek().is_none() {
-            level[idx].due = due;
+            level[idx].due = stat.total();
+            level[idx].new = stat.new_count;
+            level[idx].learn = stat.learn_count;
+            level[idx].review = stat.review_count;
         }
         level = &mut level[idx].children;
     }
@@ -159,6 +173,9 @@ fn push_rows(node: &DeckNode, depth: usize, rows: &mut Vec<DeckRow>) {
         leaf: node.leaf.clone(),
         depth,
         due: node.due,
+        new: node.new,
+        learn: node.learn,
+        review: node.review,
         has_children: !node.children.is_empty(),
         expanded: node.expanded,
     });
@@ -375,5 +392,52 @@ mod tests {
         );
         assert_eq!(parent_path("Word Skills::02 - SENSES"), Some("Word Skills"));
         assert_eq!(parent_path("Word Skills"), None);
+    }
+
+    #[test]
+    fn rows_carry_the_queue_split() {
+        let stats = vec![
+            DeckStat {
+                deck_id: 1,
+                name: "Spanish".into(),
+                new_count: 4,
+                learn_count: 3,
+                review_count: 33,
+            },
+            DeckStat {
+                deck_id: 2,
+                name: "Spanish::Verbs".into(),
+                new_count: 1,
+                learn_count: 0,
+                review_count: 9,
+            },
+        ];
+        let mut tree = DeckTree::build(&stats);
+        tree.set_expanded("Spanish", true);
+        let rows = tree.visible_rows();
+
+        let parent = &rows[0];
+        assert_eq!((parent.new, parent.learn, parent.review), (4, 3, 33));
+        assert_eq!(parent.due, 40, "due stays the aggregate total");
+
+        let child = &rows[1];
+        assert_eq!((child.new, child.learn, child.review), (1, 0, 9));
+        assert_eq!(child.due, 10);
+    }
+
+    #[test]
+    fn synthesized_ancestor_has_a_zero_split() {
+        // "Word Skills" has no stat row of its own; it exists only as a parent.
+        let stats = vec![DeckStat {
+            deck_id: 1,
+            name: "Word Skills::Taste".into(),
+            new_count: 2,
+            learn_count: 1,
+            review_count: 5,
+        }];
+        let rows = DeckTree::build(&stats).visible_rows();
+        let root = &rows[0];
+        assert_eq!(root.leaf, "Word Skills");
+        assert_eq!((root.new, root.learn, root.review, root.due), (0, 0, 0, 0));
     }
 }
