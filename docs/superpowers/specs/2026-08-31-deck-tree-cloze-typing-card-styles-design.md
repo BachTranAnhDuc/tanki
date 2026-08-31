@@ -118,14 +118,20 @@ input strip, the footer hint, and the two-line `you`/`correct` diff light up as-
 
 ## 3. Class-aware rendering
 
-Four changes in `walk` (`src/render/html.rs:77`):
+Changes in `walk` (`src/render/html.rs`):
 
-1. `"script" | "style" | "noscript" => {}` — no descend. This alone stops the JS
-   source on every anki-awesome back template from reaching the pane.
+1. `"script" | "style" | "noscript" | "head" | "title" => {}` — no descend. This
+   alone stops the JS source on every anki-awesome back template from reaching
+   the pane.
 2. `"hr" => rule line`.
-3. Class lookup before the fallthrough at `:125`, replacing the ad-hoc `.cloze`
-   arm at `:122`.
+3. Class lookup before the fallthrough, replacing the ad-hoc `.cloze` arm.
 4. Skip any element whose inline `style` attribute contains `display:none`.
+5. Strip `[anki:play:q:0]` / `[anki:play:a:0]` from text nodes. Found during the
+   live run: modern Anki substitutes these for `[sound:…]` when it renders a
+   card, and they were rendering verbatim into the body.
+6. Collapse whitespace *across* element boundaries, not just within one text
+   node. `collapse_ws` alone left `"] "` plus the newline between two `<span>`s
+   as two spaces, and could open a line with a space.
 
 New `src/render/class_style.rs`:
 
@@ -155,6 +161,10 @@ Built-in table, derived from the templates' CSS:
 | `hidden-audio` | hidden — otherwise leaks `[sound:…mp3]` |
 | `prompt-row` | hidden — otherwise leaves a stray `›`, since `parse_type_field` strips only the token |
 | `audio-link` | hidden — a TUI has nothing to click |
+| `prompt-mark`, `input-wrap` | hidden — tanki draws its own input strip |
+| `breadcrumb-mark` | dim, `suffix " "` — unlike the prompt's `›`, a breadcrumb's is meaningful |
+| `breadcrumb-text` | **inline** — the template uses a `<div>`, whose implied block break would otherwise split the marker from its title |
+| `law-breadcrumb` | block |
 | `audio-row` | block, dim, `prefix "♪ r: replay"` — its only child is the hidden link, so the prefix stands alone and still signals that the card carries audio |
 | `chip--ref`, `chip--topic`, `chip--source`, `chip--pos`, `chip--register`, `chip` | dim, `prefix "["`, `suffix "] "` |
 | `cloze` | accent + bold |
@@ -166,8 +176,9 @@ Built-in table, derived from the templates' CSS:
 | `typeGood`, `typeBad`, `typeMissed` | existing diff colours |
 
 Overrides live under `[styles."section-label"]` with `fg`, `bold`, `italic`,
-`dim`, `uppercase`, `prefix`, `suffix`, `hidden`, `block`, merged over the
-built-in table at load. A small `parse_color` accepts colour names and `#rrggbb`.
+`dim`, `underline`, `uppercase`, `prefix`, `suffix`, `hidden`, `block`, `inline`,
+merged over the built-in table at load. A small `parse_color` accepts colour
+names and `#rrggbb`.
 An unparseable colour is a startup `Error::Config` naming the class — loud at
 load, never a silent per-card fallback. Unknown class *names* are accepted, so
 future template classes can be styled without a tanki release.
