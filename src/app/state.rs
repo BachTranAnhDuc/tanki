@@ -102,6 +102,12 @@ pub struct App<C: AnkiClient> {
     pub started: std::time::Instant,
     /// Grade tallies indexed `ease - 1`, for the session summary.
     pub grades: [u32; 4],
+    /// Ease of the grade this session recorded last, so `u` can take it back
+    /// out of the tally. `None` once there is nothing of ours left to undo:
+    /// `guiUndo` reaches Anki's whole history, so a stray `u` may undo
+    /// something we never counted, and decrementing then would report a
+    /// session shorter than it was.
+    last_ease: Option<u8>,
     pub scroll: u16,
     /// Tree shape and selection to restore when returning to the picker: the
     /// expanded paths plus the selected row index.
@@ -144,6 +150,7 @@ impl<C: AnkiClient> App<C> {
             queue_review: 0,
             started: std::time::Instant::now(),
             grades: [0; 4],
+            last_ease: None,
             scroll: 0,
             saved_picker: None,
             image: None,
@@ -202,6 +209,20 @@ impl<C: AnkiClient> App<C> {
                     // again.
                     Action::Replay => {
                         self.leave_card();
+                        // The session ends here, so its counters and its
+                        // clock end with it. `start()` can land straight back
+                        // on `Screen::Done` when nothing is due, and
+                        // `done_screen()` reads a clock that has been running
+                        // behind the finished screen the whole time: without
+                        // this, finishing at 6:12 and pressing `r` ten
+                        // minutes later reports the same cards at 16:12.
+                        self.reviewed = 0;
+                        self.grades = [0; 4];
+                        self.last_ease = None;
+                        self.started = std::time::Instant::now();
+                        // The saved tree shape belongs to that session too,
+                        // so a later `esc` must not restore it.
+                        self.saved_picker = None;
                         self.start()?
                     }
                     Action::Reveal => self.quit = true,
@@ -299,6 +320,7 @@ impl<C: AnkiClient> App<C> {
             self.started = std::time::Instant::now();
             self.reviewed = 0;
             self.grades = [0; 4];
+            self.last_ease = None;
             self.advance_deck_or_finish()?;
         }
         Ok(())
@@ -458,6 +480,18 @@ impl<C: AnkiClient> App<C> {
                 // best-effort: ignore failure and stay on the current
                 // card; only refetch/enter_front on success.
                 if self.client.gui_undo().is_ok() {
+                    // The answer comes back off the tally with the card:
+                    // leaving it on reports two answers for one card once the
+                    // reviewer grades again. `take()` is what makes a second
+                    // `u` -- or a `u` with nothing of ours behind it -- a
+                    // no-op on both counters rather than a silent
+                    // undercount.
+                    if let Some(ease) = self.last_ease.take() {
+                        if let Some(slot) = self.grades.get_mut((ease as usize).saturating_sub(1)) {
+                            *slot = slot.saturating_sub(1);
+                        }
+                        self.reviewed = self.reviewed.saturating_sub(1);
+                    }
                     if let Some(card) = self.client.gui_current_card()? {
                         self.enter_front(card);
                     }
@@ -557,6 +591,9 @@ impl<C: AnkiClient> App<C> {
         self.client.gui_answer_card(ease)?;
         if let Some(slot) = self.grades.get_mut((ease as usize).saturating_sub(1)) {
             *slot += 1;
+            // Remembered inside the same guard that booked the count, so `u`
+            // can only ever take back a grade that was actually tallied.
+            self.last_ease = Some(ease);
         }
         self.grade_advance()?;
         Ok(())
@@ -988,6 +1025,66 @@ mod tests {
             Screen::Review { card, .. } => assert_eq!(card.card_id, 1),
             other => panic!("expected still in review, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn undo_rolls_back_the_grade_it_took_back() {
+        // `u` puts the card back in front of the reviewer, so the answer must
+        // come back off the tally with it. Grade good, undo, grade hard: one
+        // card was answered once, and the summary must say so rather than
+        // report two answers and a `good` nobody stands behind.
+        let mut a = app_with_decks(
+            vec![deck("Spanish", 2)],
+            vec![some_card(1), some_card(1), some_card(1)],
+        );
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap(); // front of card 1
+        a.handle(Action::Reveal).unwrap(); // back
+        a.handle(Action::Grade(3)).unwrap(); // good
+        assert_eq!(a.grades, [0, 0, 1, 0]);
+        assert_eq!(a.reviewed, 1);
+
+        a.handle(Action::Undo).unwrap(); // card 1 comes back
+        assert_eq!(a.grades, [0; 4], "undo left the good on the tally");
+        assert_eq!(a.reviewed, 0, "undo left the card counted");
+
+        a.handle(Action::Reveal).unwrap(); // back again
+        a.handle(Action::Grade(2)).unwrap(); // hard
+        assert_eq!(a.grades, [0, 1, 0, 0], "one card, two grades on the tally");
+        assert_eq!(a.reviewed, 1, "one card counted twice");
+    }
+
+    #[test]
+    fn undo_without_a_grade_of_ours_changes_no_counter() {
+        // `guiUndo` reaches Anki's whole history, not just this session's
+        // grades, so a `u` with nothing of ours behind it -- pressed on the
+        // first card, or a second time after one rollback -- must leave both
+        // counters exactly where they are.
+        let mut a = app_with_decks(
+            vec![deck("Spanish", 5)],
+            (1..=5).map(some_card).collect::<Vec<_>>(),
+        );
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap(); // front of card 1
+        a.handle(Action::Undo).unwrap();
+        assert_eq!(a.grades, [0; 4], "undo before any grade booked one");
+        assert_eq!(a.reviewed, 0, "undo before any grade moved the count");
+
+        a.handle(Action::Reveal).unwrap();
+        a.handle(Action::Grade(1)).unwrap(); // again
+        a.handle(Action::Reveal).unwrap();
+        a.handle(Action::Grade(3)).unwrap(); // good
+        assert_eq!(a.grades, [1, 0, 1, 0]);
+        assert_eq!(a.reviewed, 2);
+
+        a.handle(Action::Undo).unwrap(); // takes the good back
+        a.handle(Action::Undo).unwrap(); // nothing of ours left
+        assert_eq!(
+            a.grades,
+            [1, 0, 0, 0],
+            "the second undo took a second grade"
+        );
+        assert_eq!(a.reviewed, 1, "the second undo dropped a card nobody undid");
     }
 
     use crate::app::fake::some_type_card;
@@ -1448,5 +1545,78 @@ mod tests {
             browsed + 1,
             "retry left Anki parked in its reviewer"
         );
+    }
+
+    #[test]
+    fn retry_resets_the_session_clock_and_counters() {
+        // `start()` rebuilds `Screen::Done` when nothing is due, and
+        // `done_screen()` reads a clock `leave_card()`/`start()` never touch.
+        // Finish at 6:12, wait ten minutes in front of the summary, press
+        // `r`, and the same one card used to report 16:12 -- and `avg`, read
+        // back out of that string, drifted with it.
+        let mut a = app_with_decks(vec![deck("Spanish", 1)], vec![some_card(1), None]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap(); // front
+        a.handle(Action::Reveal).unwrap(); // back
+        a.handle(Action::Grade(3)).unwrap(); // good; the queue runs dry -> Done
+        assert!(matches!(a.screen, Screen::Done { reviewed: 1, .. }));
+
+        // Backdating the clock stands in for the wait in front of the screen.
+        a.started = std::time::Instant::now() - std::time::Duration::from_secs(372);
+        a.client.decks.clear(); // nothing due, so `start()` rebuilds Done
+        a.handle(Action::Replay).unwrap();
+        match &a.screen {
+            Screen::Done {
+                reviewed,
+                elapsed,
+                grades,
+            } => {
+                assert_eq!(*reviewed, 0, "retry carried the old session's count");
+                assert_eq!(*grades, [0; 4], "retry carried the old session's tally");
+                assert_eq!(elapsed, "0:00", "retry carried the old session's clock");
+            }
+            other => panic!("expected Done, got {other:?}"),
+        }
+        assert_eq!(a.reviewed, 0);
+        assert_eq!(a.grades, [0; 4]);
+    }
+
+    #[test]
+    fn retry_drops_the_abandoned_session_tree_shape() {
+        // `esc` restores the shape it left, but `r` abandons the session that
+        // shape belongs to. A retry that finds nothing due stays on Done, and
+        // if the saved shape outlived it the next `esc` would reopen and
+        // re-select around a session that ended two screens ago.
+        let mut a = app_with_decks(
+            vec![deck("Spanish", 3), deck("Spanish::Verbs", 2)],
+            vec![some_card(1)],
+        );
+        a.handle(Action::ScrollDown).unwrap(); // "Spanish"
+        a.handle(Action::Expand).unwrap();
+        a.handle(Action::ScrollDown).unwrap(); // "Spanish::Verbs"
+        a.handle(Action::Reveal).unwrap(); // enter -> saves (expanded, 2)
+        a.screen = Screen::Error {
+            message: "boom".into(),
+        };
+        a.client.decks.clear();
+        a.handle(Action::Replay).unwrap();
+        assert!(matches!(a.screen, Screen::Done { .. }));
+
+        a.client.decks = vec![deck("Spanish", 3), deck("Spanish::Verbs", 2)];
+        a.handle(Action::Back).unwrap();
+        match &a.screen {
+            Screen::Picker { tree, selected } => {
+                assert_eq!(
+                    tree.visible_rows().len(),
+                    1,
+                    "the abandoned session's expansion was restored"
+                );
+                assert_eq!(
+                    *selected, 0,
+                    "the abandoned session's selection was restored"
+                );
+            }
+            other => panic!("expected picker, got {other:?}"),
+        }
     }
 }
