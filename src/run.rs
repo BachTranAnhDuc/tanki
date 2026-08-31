@@ -54,7 +54,7 @@ pub fn run() -> Result<()> {
         default_hook(info);
     }));
 
-    let mut app = App::new(client, config, media_dir);
+    let mut app = App::new(client, config, media_dir)?;
     app.picker = picker;
     let loop_result = event_loop(&mut terminal, &mut app);
 

@@ -1,4 +1,4 @@
-use crate::anki::types::{CurrentCard, DeckStat};
+use crate::anki::types::{CardInfo, CurrentCard, DeckStat};
 use crate::error::{Error, Result};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -20,6 +20,10 @@ pub trait AnkiClient {
     fn gui_show_answer(&self) -> Result<bool>;
     fn gui_answer_card(&self, ease: u8) -> Result<bool>;
     fn gui_undo(&self) -> Result<bool>;
+    /// Card ordinals for `card_ids`. Needed only for `{{type:cloze:Field}}`
+    /// cards, where the typed answer must be compared against the one cloze
+    /// deletion this card tests; `guiCurrentCard` reports no ordinal.
+    fn cards_info(&self, card_ids: &[i64]) -> Result<Vec<CardInfo>>;
     fn suspend(&self, card_ids: &[i64]) -> Result<bool>;
     fn media_dir(&self) -> Result<PathBuf>;
 }
@@ -151,6 +155,10 @@ impl AnkiClient for HttpAnkiClient {
 
     fn gui_undo(&self) -> Result<bool> {
         self.invoke("guiUndo", json!({}))
+    }
+
+    fn cards_info(&self, card_ids: &[i64]) -> Result<Vec<CardInfo>> {
+        self.invoke("cardsInfo", json!({ "cards": card_ids }))
     }
 
     fn suspend(&self, card_ids: &[i64]) -> Result<bool> {

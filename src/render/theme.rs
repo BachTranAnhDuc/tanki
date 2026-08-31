@@ -10,6 +10,13 @@ pub struct Theme {
     pub type_good: Style,
     pub type_bad: Style,
     pub type_missed: Style,
+    /// Peach; section and inline labels (`section-label`, `term-label`, …).
+    pub label: Style,
+    /// Pink; `tip-label`, so tips read differently from ordinary sections.
+    pub tip: Style,
+    pub dim: Style,
+    pub chip: Style,
+    pub rule: Style,
 }
 
 impl Default for Theme {
@@ -29,6 +36,15 @@ impl Default for Theme {
             type_missed: Style::default()
                 .fg(Color::Yellow)
                 .add_modifier(Modifier::UNDERLINED),
+            label: Style::default()
+                .fg(Color::Rgb(250, 179, 135))
+                .add_modifier(Modifier::BOLD),
+            tip: Style::default()
+                .fg(Color::Rgb(245, 194, 231))
+                .add_modifier(Modifier::BOLD),
+            dim: Style::default().fg(Color::DarkGray),
+            chip: Style::default().fg(Color::DarkGray),
+            rule: Style::default().fg(Color::DarkGray),
         }
     }
 }

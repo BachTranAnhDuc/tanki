@@ -17,7 +17,10 @@ AnkiConnect add-on, so every grade syncs exactly as it would on desktop.
 ## Usage
     tanki
 
-Pick a deck (or "All due"), press `space` to reveal, `1`–`4` to grade.
+Pick a deck and press `space` to start reviewing, `1`–`4` to grade.
+Nested decks show as a tree: `l`/`→` opens the selected deck's subdecks,
+`h`/`←` closes it (or steps up to its parent when already closed). Selecting
+any deck reviews its whole subtree, since Anki recurses into subdecks itself.
 See `config.example.toml` for keybindings and options; copy it to
 `~/.config/tanki/config.toml` to customize.
 
@@ -27,3 +30,14 @@ box appears on the front: type your answer and press `enter` to check it
 character diff against the expected text. Comparison is case- and
 whitespace-sensitive by default; relax it with `ignore_case` /
 `ignore_whitespace` under `[type]` in your config.
+
+Cloze cards work too: on `{{type:cloze:Field}}`, the expected answer is the
+cloze deletion that particular card tests, matching desktop Anki.
+
+## Card styling
+
+Card HTML renders through a table mapping the CSS classes Anki templates emit
+to terminal styles — labels uppercased, chips bracketed and dim, `<hr>` and
+`.divider` as full-width rules, `<script>`/`<style>` and `display:none`
+subtrees dropped rather than dumped as text. Retune or extend it per class
+under `[styles."<class>"]` in your config.

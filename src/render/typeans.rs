@@ -4,7 +4,7 @@ use similar::{ChangeTag, TextDiff};
 
 use regex::Regex;
 use scraper::Html;
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeField {
@@ -12,21 +12,23 @@ pub struct TypeField {
     pub cloze: bool,
 }
 
-fn type_token_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\[\[type:(?:(cloze):)?([^\]]+)\]\]").unwrap())
-}
+static TYPE_TOKEN_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[\[type:(?:(cloze):)?([^\]]+)\]\]").unwrap());
 
-fn sound_ref_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\[sound:[^\]]*\]").unwrap())
-}
+static SOUND_REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[sound:[^\]]*\]").unwrap());
+
+/// Every cloze deletion in a note field, with its number and body. One regex
+/// for all ordinals — compiled once — because a per-ord pattern would rebuild
+/// the DFA on every card. `(?s)` lets a body span newlines; `(.+?)` is lazy so
+/// adjacent clozes stay separate matches.
+static CLOZE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)\{\{c(\d+)::(.+?)\}\}").unwrap());
 
 /// Detects the first `[[type:Field]]` / `[[type:cloze:Field]]` token Anki
 /// embeds in rendered card HTML. Returns the field plus the HTML with that
 /// token removed, or `None` when the card is not a type-answer card.
 pub fn parse_type_field(html: &str) -> Option<(TypeField, String)> {
-    let caps = type_token_re().captures(html)?;
+    let caps = TYPE_TOKEN_RE.captures(html)?;
     let cloze = caps.get(1).is_some();
     let name = caps.get(2)?.as_str().trim().to_string();
     let m = caps.get(0)?;
@@ -39,10 +41,46 @@ pub fn parse_type_field(html: &str) -> Option<(TypeField, String)> {
 /// Reduces a note field's raw value to the plain text Anki compares against:
 /// media refs removed, HTML tags stripped, entities decoded, trimmed.
 pub fn expected_answer(field_value: &str) -> String {
-    let no_sound = sound_ref_re().replace_all(field_value, "");
+    let no_sound = SOUND_REF_RE.replace_all(field_value, "");
     let frag = Html::parse_fragment(&no_sound);
     let text: String = frag.root_element().text().collect::<Vec<_>>().join("");
     text.trim().to_string()
+}
+
+/// The text Anki compares a typed answer against on a `{{type:cloze:Field}}`
+/// card: every cloze deletion in `field_value` whose ordinal matches this
+/// card, joined with ", ".
+///
+/// `ord` is the zero-based card ordinal from `cardsInfo`, so it selects the
+/// cloze numbered `ord + 1`. `None` means there is nothing to compare against
+/// — no cloze carries that ordinal, or the deletions are blank — and the
+/// caller falls back to a plain reveal.
+pub fn cloze_expected(field_value: &str, ord: u32) -> Option<String> {
+    let want = ord.checked_add(1)?;
+    let mut joined = String::new();
+    for caps in CLOZE_RE.captures_iter(field_value) {
+        // A number too large for u32 cannot be this card's ordinal; skip it
+        // rather than abandoning deletions already collected.
+        let Some(num) = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok()) else {
+            continue;
+        };
+        if num != want {
+            continue;
+        }
+        // Anki shows only the text before the first `::`; the rest is the hint.
+        let body = caps.get(2).map_or("", |m| m.as_str());
+        let deletion = body.split_once("::").map_or(body, |(text, _)| text);
+        if !joined.is_empty() {
+            joined.push_str(", ");
+        }
+        joined.push_str(deletion);
+    }
+    let expected = expected_answer(&joined);
+    if expected.is_empty() {
+        None
+    } else {
+        Some(expected)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -337,5 +375,61 @@ mod tests {
     #[test]
     fn expected_answer_decodes_entities() {
         assert_eq!(expected_answer("A &amp; B"), "A & B");
+    }
+
+    #[test]
+    fn cloze_expected_single_deletion() {
+        let field = "And the coffee afterwards was a bit {{c1::weak}}.";
+        assert_eq!(cloze_expected(field, 0).as_deref(), Some("weak"));
+    }
+
+    #[test]
+    fn cloze_expected_joins_same_ordinal_and_skips_others() {
+        let field = "{{c1::alpha}} and {{c2::beta}} and {{c1::gamma}}";
+        assert_eq!(cloze_expected(field, 0).as_deref(), Some("alpha, gamma"));
+        assert_eq!(cloze_expected(field, 1).as_deref(), Some("beta"));
+    }
+
+    #[test]
+    fn cloze_expected_drops_hint() {
+        assert_eq!(
+            cloze_expected("a bit {{c1::weak::adjective}}.", 0).as_deref(),
+            Some("weak")
+        );
+    }
+
+    #[test]
+    fn cloze_expected_strips_sound_ref_in_body() {
+        assert_eq!(
+            cloze_expected("{{c1::weak[sound:x.mp3]}}", 0).as_deref(),
+            Some("weak")
+        );
+    }
+
+    #[test]
+    fn cloze_expected_strips_html_in_body() {
+        assert_eq!(
+            cloze_expected("{{c1::<b>weak</b>}}", 0).as_deref(),
+            Some("weak")
+        );
+    }
+
+    #[test]
+    fn cloze_expected_missing_ordinal_is_none() {
+        assert_eq!(cloze_expected("a bit {{c1::weak}}.", 2), None);
+    }
+
+    #[test]
+    fn cloze_expected_blank_body_is_none() {
+        assert_eq!(cloze_expected("{{c1:: }}", 0), None);
+        assert_eq!(cloze_expected("{{c1::}}", 0), None);
+    }
+
+    #[test]
+    fn cloze_expected_matches_multiline_body() {
+        assert_eq!(
+            cloze_expected("{{c1::first\nsecond}}", 0).as_deref(),
+            Some("first\nsecond")
+        );
     }
 }

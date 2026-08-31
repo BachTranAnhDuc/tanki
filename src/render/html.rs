@@ -1,3 +1,4 @@
+use crate::render::class_style::{ClassMap, ClassRule, RULE_SENTINEL};
 use crate::render::media_refs::{extract_audio, extract_images};
 use crate::render::theme::Theme;
 use ratatui::style::Style;
@@ -13,15 +14,49 @@ pub struct RenderedSide {
 struct Ctx<'a> {
     theme: &'a Theme,
     hl: &'a crate::render::code::Highlighter,
+    classes: &'a ClassMap,
     lines: Vec<Line<'static>>,
     current: Vec<Span<'static>>,
+    /// Depth of enclosing `uppercase` classes; label classes must uppercase
+    /// every descendant's text, not just their own immediate children.
+    upper: usize,
 }
 
 impl<'a> Ctx<'a> {
     fn push_span(&mut self, text: &str, style: Style) {
-        if !text.is_empty() {
-            self.current.push(Span::styled(text.to_string(), style));
+        if text.is_empty() {
+            return;
         }
+        // `collapse_ws` only squeezes runs *within* one text node, but HTML
+        // collapses across inline element boundaries too: a chip's `"] "`
+        // suffix followed by the newline between two `<span>`s must render as
+        // one space, not two, and a line never opens with one.
+        if text.chars().all(char::is_whitespace) {
+            let ends_with_space = self
+                .current
+                .last()
+                .and_then(|s| s.content.chars().last())
+                .is_none_or(char::is_whitespace);
+            if ends_with_space {
+                return;
+            }
+        }
+        let text = if self.upper > 0 {
+            text.to_uppercase()
+        } else {
+            text.to_string()
+        };
+        self.current.push(Span::styled(text, style));
+    }
+
+    /// A whole-line rule placeholder. The renderer cannot know the body width,
+    /// so `draw_review` expands the sentinel once it does.
+    fn push_rule(&mut self) {
+        self.ensure_block_break();
+        self.lines.push(Line::from(Span::styled(
+            RULE_SENTINEL.to_string(),
+            self.theme.rule,
+        )));
     }
     fn break_line(&mut self) {
         let spans = std::mem::take(&mut self.current);
@@ -47,6 +82,7 @@ pub fn render_side(
     html: &str,
     theme: &Theme,
     hl: &crate::render::code::Highlighter,
+    classes: &ClassMap,
 ) -> RenderedSide {
     let images = extract_images(html);
     let audio = extract_audio(html);
@@ -55,8 +91,10 @@ pub fn render_side(
     let mut ctx = Ctx {
         theme,
         hl,
+        classes,
         lines: Vec::new(),
         current: Vec::new(),
+        upper: 0,
     };
     let root = fragment.tree.root();
     for child in root.children() {
@@ -74,6 +112,63 @@ pub fn render_side(
     }
 }
 
+/// True for an inline `style` attribute that hides the element. Templates park
+/// media holders behind `display:none`; rendering their contents would leak raw
+/// `[sound:…]` filenames into the pane.
+fn is_display_none(style_attr: &str) -> bool {
+    style_attr
+        .split(';')
+        .filter_map(|decl| decl.split_once(':'))
+        .any(|(prop, value)| {
+            prop.trim().eq_ignore_ascii_case("display") && value.trim().eq_ignore_ascii_case("none")
+        })
+}
+
+/// Renders an element's children under `rule`: block break, affixes, style and
+/// uppercasing all come from the class table.
+fn walk_ruled(
+    node: ego_tree::NodeRef<Node>,
+    style: Style,
+    ctx: &mut Ctx,
+    rule: Option<&ClassRule>,
+    block: bool,
+    bullet: bool,
+) {
+    if block {
+        ctx.ensure_block_break();
+    }
+    let style = match rule {
+        Some(r) => style.patch(r.style),
+        None => style,
+    };
+    if bullet {
+        ctx.push_span("\u{2022} ", style);
+    }
+    if let Some(r) = rule {
+        // Affixes are literal decoration, never uppercased with the content.
+        let upper = std::mem::replace(&mut ctx.upper, 0);
+        ctx.push_span(&r.prefix, style);
+        ctx.upper = upper;
+        if r.uppercase {
+            ctx.upper += 1;
+        }
+    }
+    for c in node.children() {
+        walk(c, style, ctx);
+    }
+    if let Some(r) = rule {
+        if r.uppercase {
+            ctx.upper -= 1;
+        }
+        let upper = std::mem::replace(&mut ctx.upper, 0);
+        ctx.push_span(&r.suffix, style);
+        ctx.upper = upper;
+    }
+    if block {
+        ctx.ensure_block_break();
+    }
+}
+
 fn walk(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
     match node.value() {
         Node::Text(t) => {
@@ -82,24 +177,30 @@ fn walk(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
         }
         Node::Element(el) => {
             let name = el.name();
-            let class = el.attr("class").unwrap_or("");
+            // Template `<script>`/`<style>` bodies are text nodes; descending
+            // into them dumps JS source straight into the pane.
+            if matches!(name, "script" | "style" | "noscript" | "head" | "title") {
+                return;
+            }
+            if el.attr("style").is_some_and(is_display_none) {
+                return;
+            }
+            let rule = el
+                .attr("class")
+                .filter(|c| !c.is_empty())
+                .and_then(|c| ctx.classes.rule_for(c));
+            if let Some(r) = rule {
+                if r.hidden {
+                    return;
+                }
+                if r.rule {
+                    ctx.push_rule();
+                    return;
+                }
+            }
             match name {
                 "br" => ctx.break_line(),
-                "p" | "div" | "h1" | "h2" | "h3" => {
-                    ctx.ensure_block_break();
-                    for c in node.children() {
-                        walk(c, style, ctx);
-                    }
-                    ctx.ensure_block_break();
-                }
-                "li" => {
-                    ctx.ensure_block_break();
-                    ctx.push_span("• ", style);
-                    for c in node.children() {
-                        walk(c, style, ctx);
-                    }
-                    ctx.ensure_block_break();
-                }
+                "hr" => ctx.push_rule(),
                 "img" => { /* stripped; recorded via extract_images */ }
                 "b" | "strong" => descend(node, style.patch(ctx.theme.bold), ctx),
                 "i" | "em" => descend(node, style.patch(ctx.theme.italic), ctx),
@@ -119,10 +220,13 @@ fn walk(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
                         ctx.lines.push(line);
                     }
                 }
-                _ if class.split_whitespace().any(|c| c == "cloze") => {
-                    descend(node, style.patch(ctx.theme.cloze), ctx)
+                _ => {
+                    // A class rule may force a block, but a block-level tag
+                    // stays a block whether or not its class is in the table.
+                    let block = rule.is_some_and(|r| r.block)
+                        || matches!(name, "p" | "div" | "h1" | "h2" | "h3" | "li");
+                    walk_ruled(node, style, ctx, rule, block, name == "li");
                 }
-                _ => descend(node, style, ctx),
             }
         }
         _ => {}
@@ -202,6 +306,14 @@ mod tests {
         crate::render::code::Highlighter::new("JavaScript")
     }
 
+    fn classes() -> ClassMap {
+        ClassMap::new(&Theme::default(), &std::collections::BTreeMap::new()).unwrap()
+    }
+
+    fn render(html: &str) -> RenderedSide {
+        render_side(html, &Theme::default(), &hl(), &classes())
+    }
+
     fn plain(side: &RenderedSide) -> String {
         side.text
             .lines
@@ -218,7 +330,7 @@ mod tests {
 
     #[test]
     fn bold_becomes_bold_span() {
-        let r = render_side("<b>hi</b>", &Theme::default(), &hl());
+        let r = render("<b>hi</b>");
         let span = &r.text.lines[0].spans[0];
         assert_eq!(span.content.as_ref(), "hi");
         assert!(span
@@ -229,47 +341,110 @@ mod tests {
 
     #[test]
     fn paragraphs_break_lines() {
-        let r = render_side("<p>one</p><p>two</p>", &Theme::default(), &hl());
+        let r = render("<p>one</p><p>two</p>");
         assert_eq!(plain(&r), "one\ntwo");
     }
 
     #[test]
     fn cloze_span_is_styled_and_kept() {
-        let r = render_side(
-            r#"<span class="cloze">[...]</span>"#,
-            &Theme::default(),
-            &hl(),
-        );
+        let r = render(r#"<span class="cloze">[...]</span>"#);
         assert_eq!(plain(&r), "[...]");
         assert_eq!(r.text.lines[0].spans[0].style.fg, Theme::default().cloze.fg);
     }
 
     #[test]
     fn list_items_get_bullets() {
-        let r = render_side("<ul><li>a</li><li>b</li></ul>", &Theme::default(), &hl());
+        let r = render("<ul><li>a</li><li>b</li></ul>");
         assert_eq!(plain(&r), "• a\n• b");
     }
 
     #[test]
     fn img_is_stripped_and_recorded() {
-        let r = render_side(r#"<p>see <img src="c.svg"></p>"#, &Theme::default(), &hl());
+        let r = render(r#"<p>see <img src="c.svg"></p>"#);
         assert_eq!(r.images, vec!["c.svg"]);
         assert!(!plain(&r).contains("img"));
     }
 
     #[test]
-    fn whitespace_between_blocks_makes_no_stray_line() {
-        let r = render_side(
-            "<p>one</p>\n<hr id=answer>\n<p>two</p>",
-            &Theme::default(),
-            &hl(),
-        );
-        assert_eq!(plain(&r), "one\ntwo");
+    fn hr_becomes_a_rule_line() {
+        // Anki itself separates question from answer with `<hr id=answer>`,
+        // which used to vanish entirely.
+        let r = render("<p>one</p>\n<hr id=answer>\n<p>two</p>");
+        assert_eq!(plain(&r), format!("one\n{RULE_SENTINEL}\ntwo"));
     }
 
     #[test]
     fn indented_block_has_no_leading_or_trailing_blank() {
-        let r = render_side("<div>\n  <p>hi</p>\n</div>", &Theme::default(), &hl());
+        let r = render("<div>\n  <p>hi</p>\n</div>");
         assert_eq!(plain(&r), "hi");
+    }
+
+    #[test]
+    fn script_and_style_bodies_are_dropped() {
+        let r = render(
+            r#"<div>keep</div><script>var x = document.getElementById("t");</script>
+               <style>.card { color: red }</style>"#,
+        );
+        assert_eq!(plain(&r), "keep");
+    }
+
+    #[test]
+    fn hidden_audio_holder_does_not_leak_its_filename() {
+        let r = render(
+            r#"<div class="hidden-audio"><span id="a">[sound:x.mp3]</span></div><p>body</p>"#,
+        );
+        assert_eq!(plain(&r), "body");
+    }
+
+    #[test]
+    fn inline_display_none_is_dropped() {
+        let r = render(r#"<div style="display: NONE">gone</div><p>body</p>"#);
+        assert_eq!(plain(&r), "body");
+    }
+
+    #[test]
+    fn chips_are_bracketed_and_dim() {
+        let r = render(
+            r#"<div class="meta-row"><span class="chip chip--ref">2.2</span>
+               <span class="chip chip--topic">Taste</span></div>"#,
+        );
+        assert_eq!(plain(&r), "[2.2] [Taste] ");
+        assert_eq!(
+            r.text.lines[0].spans[1].style.fg,
+            Theme::default().chip.fg,
+            "chip content takes the chip colour"
+        );
+    }
+
+    #[test]
+    fn section_label_is_uppercased_on_its_own_line() {
+        let r = render(
+            r#"<div class="book-section"><div class="section-label">Word Focus</div><div class="section-body">body</div></div>"#,
+        );
+        assert_eq!(plain(&r), "WORD FOCUS\nbody");
+        assert_eq!(r.text.lines[0].spans[0].style.fg, Theme::default().label.fg);
+    }
+
+    #[test]
+    fn tip_label_wins_over_section_label() {
+        let r = render(r#"<div class="section-label tip-label">Note</div>"#);
+        assert_eq!(plain(&r), "NOTE");
+        assert_eq!(r.text.lines[0].spans[0].style.fg, Theme::default().tip.fg);
+    }
+
+    #[test]
+    fn audio_row_becomes_a_replay_hint() {
+        let r = render(
+            r#"<div class="audio-row"><span class="audio-link" data-audio="s">&#9656; play sentence</span></div>"#,
+        );
+        assert_eq!(plain(&r), "\u{266a} r: replay");
+    }
+
+    #[test]
+    fn prompt_row_is_dropped_so_no_stray_marker() {
+        let r = render(
+            r#"<div class="cloze-text">sentence</div><div class="prompt-row"><span class="prompt-mark">&rsaquo;</span><div class="input-wrap"></div></div>"#,
+        );
+        assert_eq!(plain(&r), "sentence");
     }
 }

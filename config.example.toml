@@ -15,6 +15,10 @@ suspend = ["s"]
 quit = ["q"]
 scroll_up = ["k", "up"]
 scroll_down = ["j", "down"]
+# Deck picker only: open / close the selected deck's subdecks.
+# `collapse` on an already-closed deck (or a leaf) steps up to its parent.
+expand = ["l", "right"]
+collapse = ["h", "left"]
 
 # Type-in-the-answer cards ({{type:Field}}).
 # On these cards, letters/space/digits are typed into the box; press
@@ -22,3 +26,20 @@ scroll_down = ["j", "down"]
 [type]
 ignore_case = false        # true = case-insensitive comparison
 ignore_whitespace = false  # true = trim and collapse whitespace before comparing
+
+# Card styling. Card HTML is rendered through a built-in table mapping the
+# CSS classes Anki templates emit to terminal styles; these tables retune it.
+# Any class name works, including ones your own templates introduce.
+#   fg          colour name (red, cyan, darkgray, lightblue, …) or "#rrggbb"
+#   bold/italic/dim/underline
+#   uppercase   uppercase the element's text
+#   prefix/suffix   literal text around the content
+#   hidden      drop the element and its contents entirely
+#   block       force a line break before and after
+# [styles."section-label"]
+# fg = "#fab387"
+# uppercase = true
+#
+# [styles."chip"]
+# prefix = "("
+# suffix = ") "

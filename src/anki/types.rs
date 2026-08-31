@@ -26,6 +26,15 @@ pub struct CurrentCard {
     pub model_name: String,
 }
 
+/// The subset of AnkiConnect's `cardsInfo` result tanki needs. `ord` is the
+/// card's zero-based ordinal within its note; on a cloze card it identifies
+/// which `{{cN::…}}` deletion this card tests (`N == ord + 1`), which
+/// `guiCurrentCard` does not report.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CardInfo {
+    pub ord: u32,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct DeckStat {
     pub deck_id: i64,

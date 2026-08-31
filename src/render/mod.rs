@@ -1,10 +1,12 @@
 //! Card HTML rendering.
+pub mod class_style;
 pub mod code;
 pub mod html;
 pub mod media_refs;
 pub mod theme;
 pub mod typeans;
 
+pub use class_style::{ClassMap, ClassRule, StyleOverride, RULE_SENTINEL};
 pub use code::Highlighter;
 pub use html::{render_side, RenderedSide};
 pub use media_refs::{extract_audio, extract_images};

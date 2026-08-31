@@ -1,6 +1,8 @@
 use crate::error::{Error, Result};
+use crate::render::class_style::StyleOverride;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
@@ -12,6 +14,10 @@ pub enum Action {
     Quit,
     ScrollUp,
     ScrollDown,
+    /// Deck picker only: open the selected node's children.
+    Expand,
+    /// Deck picker only: close the selected node, or step up to its parent.
+    Collapse,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -30,6 +36,9 @@ pub struct Config {
     pub keys: Keymap,
     #[serde(rename = "type")]
     pub type_cfg: TypeConfig,
+    /// `[styles."<class>"]` tables, retuning or extending the built-in
+    /// class → terminal-style map used to render card HTML.
+    pub styles: BTreeMap<String, StyleOverride>,
 }
 
 impl Default for Config {
@@ -40,6 +49,7 @@ impl Default for Config {
             default_code_language: "JavaScript".to_string(),
             keys: Keymap::default(),
             type_cfg: TypeConfig::default(),
+            styles: BTreeMap::new(),
         }
     }
 }
@@ -105,6 +115,8 @@ pub struct Keymap {
     pub quit: Vec<KeyBinding>,
     pub scroll_up: Vec<KeyBinding>,
     pub scroll_down: Vec<KeyBinding>,
+    pub expand: Vec<KeyBinding>,
+    pub collapse: Vec<KeyBinding>,
 }
 
 fn b(s: &str) -> KeyBinding {
@@ -125,6 +137,8 @@ impl Default for Keymap {
             quit: vec![b("q")],
             scroll_up: vec![b("k"), b("up")],
             scroll_down: vec![b("j"), b("down")],
+            expand: vec![b("l"), b("right")],
+            collapse: vec![b("h"), b("left")],
         }
     }
 }
@@ -164,6 +178,12 @@ impl Keymap {
         }
         if any(&self.scroll_down) {
             return Some(Action::ScrollDown);
+        }
+        if any(&self.expand) {
+            return Some(Action::Expand);
+        }
+        if any(&self.collapse) {
+            return Some(Action::Collapse);
         }
         None
     }

@@ -1,6 +1,6 @@
 use crate::anki::AnkiClient;
 use crate::app::{App, Screen, Side, TypeAnswerState};
-use crate::render::{DiffKind, DiffSpan, Theme};
+use crate::render::{DiffKind, DiffSpan, Theme, RULE_SENTINEL};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
@@ -16,6 +16,42 @@ pub fn image_area_and_body(area: Rect) -> (Rect, Rect) {
         .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
         .split(area);
     (split[0], split[1])
+}
+
+/// Fits `" {deck}  —  reviewed {n}   [{hint}]"` into `width`, truncating the
+/// deck path from the LEFT with a leading `…`. Deep paths like
+/// `Word Skills::02 - SENSES::2.2 - Taste` otherwise push the hint off the
+/// right edge, and the deepest segment is the informative one.
+fn header_line(deck: &str, reviewed: u32, hint: &str, width: u16) -> String {
+    let tail = format!("  \u{2014}  reviewed {reviewed}   [{hint}]");
+    let budget = (width as usize).saturating_sub(tail.chars().count() + 1);
+    let deck_len = deck.chars().count();
+    if deck_len <= budget {
+        return format!(" {deck}{tail}");
+    }
+    // One cell of the budget pays for the leading ellipsis.
+    let keep = budget.saturating_sub(1);
+    let cut: String = deck.chars().skip(deck_len - keep).collect();
+    format!(" \u{2026}{cut}{tail}")
+}
+
+/// Replaces each [`RULE_SENTINEL`] line with a rule of the real inner width.
+/// `render_side` emits the sentinel because it cannot know how wide the body
+/// will be drawn, and the width changes on every terminal resize.
+fn expand_rules(text: Text<'static>, width: u16) -> Text<'static> {
+    let lines = text
+        .lines
+        .into_iter()
+        .map(|line| {
+            let is_rule = line.spans.len() == 1 && line.spans[0].content == RULE_SENTINEL;
+            if !is_rule {
+                return line;
+            }
+            let style = line.spans[0].style;
+            Line::from(Span::styled("\u{2500}".repeat(width as usize), style))
+        })
+        .collect::<Vec<_>>();
+    Text::from(lines)
 }
 
 /// Builds the input line (front) or the two-line diff (back) for a type card.
@@ -74,17 +110,31 @@ fn bordered(title: &str) -> Block<'_> {
 }
 
 fn draw_picker<C: AnkiClient>(frame: &mut Frame, app: &App<C>, area: Rect) {
-    if let Screen::Picker { entries, selected } = &app.screen {
-        let items: Vec<ListItem> = entries
-            .iter()
-            .map(|e| ListItem::new(e.label.clone()))
-            .collect();
+    if let Screen::Picker { tree, selected } = &app.screen {
+        let mut items: Vec<ListItem> = vec![ListItem::new("All due")];
+        for row in tree.visible_rows() {
+            let marker = if !row.has_children {
+                " "
+            } else if row.expanded {
+                "\u{25be}"
+            } else {
+                "\u{25b8}"
+            };
+            items.push(ListItem::new(format!(
+                "{}{marker} {}  ({} due)",
+                "  ".repeat(row.depth),
+                row.leaf,
+                row.due
+            )));
+        }
         // A visible "▶ " marker is the reliable selection cue: reverse-video
         // alone renders invisibly on some terminals (e.g. alongside kitty
         // graphics), which hides which deck is highlighted.
         let list = List::new(items)
-            .block(bordered("Pick a deck  (j/k move · space select · q quit)"))
-            .highlight_symbol("▶ ")
+            .block(bordered(
+                "Pick a deck  (j/k move \u{b7} l/h expand \u{b7} space select \u{b7} q quit)",
+            ))
+            .highlight_symbol("\u{25b6} ")
             .highlight_style(Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED));
         let mut state = ListState::default();
         state.select(Some(*selected));
@@ -132,9 +182,11 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
             Side::Front => "space: reveal",
             Side::Back => "1 Again · 2 Hard · 3 Good · 4 Easy",
         };
-        let header = Line::from(format!(
-            " {}  —  reviewed {}   [{hint}]",
-            card.deck_name, app.reviewed
+        let header = Line::from(header_line(
+            &card.deck_name,
+            app.reviewed,
+            hint,
+            chunks[0].width,
         ));
         frame.render_widget(
             Paragraph::new(header).style(Style::default().reversed()),
@@ -165,7 +217,7 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
         Screen::Review { front, .. } => front.text.clone(),
         _ => Text::default(),
     };
-    let para = Paragraph::new(text)
+    let para = Paragraph::new(expand_rules(text, text_area.width.saturating_sub(2)))
         .wrap(Wrap { trim: false })
         .scroll((app.scroll, 0))
         .block(bordered(""));
@@ -200,14 +252,16 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
     } = &app.screen
     {
         let labels = ["Again", "Hard", "Good", "Easy"];
-        // Fix D: only render as many grade buttons as this card actually
-        // has (usually 4 on the v3 scheduler, but not guaranteed).
-        let mut spans: Vec<Line> = Vec::new();
+        // Only render as many grade buttons as this card actually has (usually
+        // 4 on the v3 scheduler, but not guaranteed) — and render them on ONE
+        // line: the footer is `Constraint::Length(3)`, so its inner height is
+        // 1 and any button pushed onto a second `Line` is simply never drawn.
+        let mut spans: Vec<Span> = Vec::new();
         for (i, label) in labels.iter().take(card.buttons.len()).enumerate() {
             let interval = card.next_reviews.get(i).cloned().unwrap_or_default();
-            spans.push(Line::from(format!(" [{}] {label} {interval} ", i + 1)));
+            spans.push(Span::raw(format!(" [{}] {label} {interval} ", i + 1)));
         }
-        let footer = Paragraph::new(spans).block(bordered("grade"));
+        let footer = Paragraph::new(Line::from(spans)).block(bordered("grade"));
         frame.render_widget(footer, footer_area);
     } else {
         let label = if type_front {
@@ -249,7 +303,8 @@ mod tests {
             FakeClient::new(decks, queue),
             Config::default(),
             std::path::PathBuf::from("/tmp"),
-        );
+        )
+        .expect("default config has no style overrides to reject");
         a.start().unwrap();
         a
     }
@@ -276,16 +331,21 @@ mod tests {
             text.contains("▶ All due"),
             "arrow should mark All due:\n{text}"
         );
-        assert!(!text.contains("▶ Spanish"));
+        assert!(
+            !text.contains("\u{25b6}   Spanish"),
+            "the arrow must not mark Spanish yet"
+        );
 
         a.handle(Action::ScrollDown).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
+        // Deck rows reserve two columns for the expand marker, which a leaf
+        // leaves blank, so the arrow sits three cells from the leaf name.
         assert!(
-            text.contains("▶ Spanish"),
+            text.contains("\u{25b6}   Spanish"),
             "arrow should move to Spanish:\n{text}"
         );
-        assert!(!text.contains("▶ All due"));
+        assert!(!text.contains("\u{25b6} All due"));
     }
 
     #[test]
@@ -301,7 +361,61 @@ mod tests {
         assert!(text.contains("Good"));
     }
 
-    use crate::app::fake::{some_cloze_card, some_type_card};
+    #[test]
+    fn footer_shows_every_grade_button_on_one_line() {
+        // Regression: one `Line` per button into a `Length(3)` footer (inner
+        // height 1) drew only "[1] Again".
+        let mut a = app(vec![some_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        for label in ["Again", "Hard", "Good", "Easy"] {
+            assert!(text.contains(label), "missing {label}:\n{text}");
+        }
+    }
+
+    #[test]
+    fn deep_deck_path_keeps_the_header_hint() {
+        let deck = "Word Skills::02 - SENSES::2.2 - Taste";
+        let hint = "1 Again \u{b7} 2 Hard \u{b7} 3 Good \u{b7} 4 Easy";
+        let line = header_line(deck, 3, hint, 80);
+        assert!(line.chars().count() <= 80, "header overflows: {line:?}");
+        assert!(line.contains(&format!("[{hint}]")), "hint lost: {line:?}");
+        assert!(
+            line.contains("2.2 - Taste"),
+            "deepest segment lost: {line:?}"
+        );
+        assert!(
+            line.starts_with(" \u{2026}"),
+            "not left-truncated: {line:?}"
+        );
+    }
+
+    #[test]
+    fn short_deck_path_is_not_truncated() {
+        let line = header_line("Spanish", 0, "space: reveal", 80);
+        assert_eq!(line, " Spanish  \u{2014}  reviewed 0   [space: reveal]");
+    }
+
+    #[test]
+    fn rule_sentinel_expands_to_the_body_width() {
+        let text = Text::from(vec![
+            Line::from("above"),
+            Line::from(Span::raw(RULE_SENTINEL)),
+            Line::from("below"),
+        ]);
+        let out = expand_rules(text, 10);
+        assert_eq!(
+            out.lines[1].spans[0].content.as_ref(),
+            "\u{2500}".repeat(10)
+        );
+        assert_eq!(out.lines[0].spans[0].content.as_ref(), "above");
+    }
+
+    use crate::app::fake::{some_missing_field_card, some_type_card};
 
     #[test]
     fn supported_type_front_header_and_footer_show_enter_check() {
@@ -317,7 +431,7 @@ mod tests {
 
     #[test]
     fn unsupported_type_front_does_not_show_enter_check() {
-        let mut a = app(vec![some_cloze_card(1)]);
+        let mut a = app(vec![some_missing_field_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap(); // select deck -> unsupported front
         let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();

@@ -1,7 +1,7 @@
 // This module is only ever compiled under test: `src/app/mod.rs` declares it
 // as `#[cfg(test)] mod fake;`. (An inner `#![cfg(test)]` here too would just
 // duplicate that gate and trip clippy::duplicated_attributes.)
-use crate::anki::{AnkiClient, CurrentCard, DeckStat};
+use crate::anki::{AnkiClient, CardInfo, CurrentCard, DeckStat};
 use crate::error::Result;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -15,6 +15,11 @@ pub struct FakeClient {
     /// When set, `gui_undo` returns an error (simulates AnkiConnect's
     /// "nothing to undo") so tests can exercise the tolerant-Undo path.
     pub fail_undo: bool,
+    /// Ordinal `cards_info` reports; `0` selects `{{c1::…}}` on a cloze card.
+    pub ord: u32,
+    /// When set, `cards_info` fails, so a cloze type card must degrade to a
+    /// plain reveal rather than ending the session.
+    pub fail_cards_info: bool,
 }
 
 impl FakeClient {
@@ -25,6 +30,8 @@ impl FakeClient {
             answered: RefCell::new(vec![]),
             reviews_started: RefCell::new(vec![]),
             fail_undo: false,
+            ord: 0,
+            fail_cards_info: false,
         }
     }
 }
@@ -67,26 +74,41 @@ pub fn some_type_card(id: i64) -> Option<CurrentCard> {
     })
 }
 
-/// An "unsupported" type card: the question carries a `[[type:cloze:...]]`
-/// token, which `build_type_answer` flags as unsupported (falls back to a
-/// normal reveal instead of an input box).
+/// A supported `{{type:cloze:Text}}` card, mirroring a real Word Skills note:
+/// the expected answer is the `c1` deletion, so `FakeClient::ord == 0` resolves
+/// it to "weak".
 pub fn some_cloze_card(id: i64) -> Option<CurrentCard> {
     let mut fields = std::collections::BTreeMap::new();
     fields.insert(
-        "Answer".to_string(),
+        "Text".to_string(),
         crate::anki::FieldValue {
-            value: "algorithm".into(),
-            order: 1,
+            value: "And the coffee afterwards was a bit {{c1::weak}}.".into(),
+            order: 0,
         },
     );
     Some(CurrentCard {
         card_id: id,
-        question: "<p>[[type:cloze:Text]]</p>".into(),
-        answer: "<p>algorithm [[type:Answer]]</p>".into(),
-        deck_name: "Deck".into(),
+        question: "<p>And the coffee afterwards was a bit [...] [[type:cloze:Text]]</p>".into(),
+        answer: "<p>And the coffee afterwards was a bit weak. [[type:cloze:Text]]</p>".into(),
+        deck_name: "Word Skills::02 - SENSES::2.2 - Taste".into(),
         buttons: vec![1, 2, 3, 4],
         next_reviews: vec!["<1m".into(), "<10m".into(), "1d".into(), "4d".into()],
         fields,
+        model_name: "Cloze Vocab".into(),
+    })
+}
+
+/// An unsupported type card: the token names a field the note does not carry,
+/// which `build_type_answer` flags so the card falls back to a normal reveal.
+pub fn some_missing_field_card(id: i64) -> Option<CurrentCard> {
+    Some(CurrentCard {
+        card_id: id,
+        question: "<p>Spell it: [[type:Nope]]</p>".into(),
+        answer: "<p>algorithm</p>".into(),
+        deck_name: "Deck".into(),
+        buttons: vec![1, 2, 3, 4],
+        next_reviews: vec!["<1m".into(), "<10m".into(), "1d".into(), "4d".into()],
+        fields: std::collections::BTreeMap::new(),
         model_name: "Typing".into(),
     })
 }
@@ -128,6 +150,17 @@ impl AnkiClient for FakeClient {
         } else {
             Ok(true)
         }
+    }
+    fn cards_info(&self, card_ids: &[i64]) -> Result<Vec<CardInfo>> {
+        if self.fail_cards_info {
+            return Err(crate::error::Error::AnkiConnect(
+                "card was not found".into(),
+            ));
+        }
+        Ok(card_ids
+            .iter()
+            .map(|_| CardInfo { ord: self.ord })
+            .collect())
     }
     fn suspend(&self, _card_ids: &[i64]) -> Result<bool> {
         Ok(true)

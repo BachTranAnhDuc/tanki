@@ -1,9 +1,10 @@
-use crate::anki::{AnkiClient, CurrentCard, DeckStat};
+use crate::anki::{AnkiClient, CurrentCard};
+use crate::app::deck_tree::{parent_path, DeckRow, DeckTree};
 use crate::config::{Action, Config};
 use crate::error::Result;
 use crate::media::AudioPlayer;
 use crate::render::typeans::{self, CompareOpts, TypeComparison};
-use crate::render::{render_side, Highlighter, RenderedSide, Theme};
+use crate::render::{render_side, ClassMap, Highlighter, RenderedSide, Theme};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -12,10 +13,10 @@ pub enum Side {
     Back,
 }
 
-#[derive(Debug, Clone)]
-pub struct PickerEntry {
-    pub label: String,
-    pub decks: Vec<String>,
+/// Picker rows are the tree's visible rows offset by one: index 0 is the
+/// synthetic "All due" entry, which belongs to no deck.
+fn row_at(rows: &[DeckRow], selected: usize) -> Option<&DeckRow> {
+    selected.checked_sub(1).and_then(|i| rows.get(i))
 }
 
 /// Per-card type-in-the-answer state. Present only for cards whose HTML
@@ -36,7 +37,7 @@ pub struct TypeAnswerState {
 #[allow(clippy::large_enum_variant)]
 pub enum Screen {
     Picker {
-        entries: Vec<PickerEntry>,
+        tree: DeckTree,
         selected: usize,
     },
     Review {
@@ -57,8 +58,12 @@ pub enum Screen {
 impl std::fmt::Debug for Screen {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Screen::Picker { entries, selected } => {
-                write!(f, "Picker({} entries, sel={selected})", entries.len())
+            Screen::Picker { tree, selected } => {
+                write!(
+                    f,
+                    "Picker({} rows, sel={selected})",
+                    tree.visible_rows().len()
+                )
             }
             Screen::Review { card, side, .. } => {
                 write!(f, "Review(card={}, {side:?})", card.card_id)
@@ -75,6 +80,7 @@ pub struct App<C: AnkiClient> {
     media_dir: PathBuf,
     theme: Theme,
     highlighter: Highlighter,
+    classes: ClassMap,
     audio: AudioPlayer,
     deck_queue: Vec<String>,
     quit: bool,
@@ -86,14 +92,20 @@ pub struct App<C: AnkiClient> {
 }
 
 impl<C: AnkiClient> App<C> {
-    pub fn new(client: C, config: Config, media_dir: PathBuf) -> App<C> {
+    /// Fails when `[styles.*]` in the config names a colour that cannot be
+    /// parsed: a mis-typed theme colour must be loud at startup rather than
+    /// silently ignored on every card.
+    pub fn new(client: C, config: Config, media_dir: PathBuf) -> Result<App<C>> {
         let highlighter = Highlighter::new(&config.default_code_language);
-        App {
+        let theme = Theme::default();
+        let classes = ClassMap::new(&theme, &config.styles)?;
+        Ok(App {
             client,
             config,
             media_dir,
-            theme: Theme::default(),
+            theme,
             highlighter,
+            classes,
             audio: AudioPlayer::new(),
             deck_queue: Vec::new(),
             quit: false,
@@ -102,7 +114,7 @@ impl<C: AnkiClient> App<C> {
             scroll: 0,
             image: None,
             picker: None,
-        }
+        })
     }
 
     pub fn should_quit(&self) -> bool {
@@ -119,37 +131,14 @@ impl<C: AnkiClient> App<C> {
 
     pub fn start(&mut self) -> Result<()> {
         let stats = self.client.deck_stats()?;
-        let mut top: Vec<&DeckStat> = stats
-            .iter()
-            .filter(|d| !d.name.contains("::") && d.total() > 0)
-            .collect();
-        top.sort_by(|a, b| a.name.cmp(&b.name));
-
-        let mut entries = Vec::new();
-        let all_due: Vec<String> = top.iter().map(|d| d.name.clone()).collect();
-        if !all_due.is_empty() {
-            entries.push(PickerEntry {
-                label: "All due".to_string(),
-                decks: all_due,
-            });
-        }
-        for d in top {
-            entries.push(PickerEntry {
-                label: format!("{}  ({} due)", d.name, d.total()),
-                decks: vec![d.name.clone()],
-            });
-        }
-        if entries.is_empty() {
-            // Nothing due anywhere: an empty Picker has no valid selection
-            // to act on (`Reveal` would panic on `entries[selected]`), so
+        let tree = DeckTree::build(&stats);
+        if tree.is_empty() {
+            // Nothing due anywhere: an empty picker has no row to act on, so
             // land directly on a coherent terminal state instead.
             self.screen = Screen::Done { reviewed: 0 };
             return Ok(());
         }
-        self.screen = Screen::Picker {
-            entries,
-            selected: 0,
-        };
+        self.screen = Screen::Picker { tree, selected: 0 };
         Ok(())
     }
 
@@ -170,19 +159,65 @@ impl<C: AnkiClient> App<C> {
     }
 
     fn handle_picker(&mut self, action: Action) -> Result<()> {
-        if let Screen::Picker { entries, selected } = &mut self.screen {
+        // The tree borrow must end before `advance_deck_or_finish` takes all of
+        // `self`, so selection/expansion is resolved first and the deck queue
+        // handed out as a value.
+        let queue = {
+            let Screen::Picker { tree, selected } = &mut self.screen else {
+                return Ok(());
+            };
+            let rows = tree.visible_rows();
             match action {
                 Action::ScrollDown => {
-                    *selected = (*selected + 1).min(entries.len().saturating_sub(1))
+                    // `rows.len()` is the last index of the combined list: one
+                    // synthetic "All due" row plus every visible deck row.
+                    *selected = (*selected + 1).min(rows.len());
+                    None
                 }
-                Action::ScrollUp => *selected = selected.saturating_sub(1),
-                Action::Reveal => {
-                    self.deck_queue = entries[*selected].decks.clone();
-                    self.deck_queue.reverse(); // pop from the back
-                    self.advance_deck_or_finish()?;
+                Action::ScrollUp => {
+                    *selected = selected.saturating_sub(1);
+                    None
                 }
-                _ => {}
+                Action::Expand => {
+                    if let Some(row) = row_at(&rows, *selected) {
+                        // Expanding only appends rows below the selection, so
+                        // the selected index still names the same deck.
+                        if row.has_children && !row.expanded {
+                            tree.set_expanded(&row.path, true);
+                        }
+                    }
+                    None
+                }
+                Action::Collapse => {
+                    if let Some(row) = row_at(&rows, *selected) {
+                        if row.expanded {
+                            tree.set_expanded(&row.path, false);
+                        } else if let Some(parent) = parent_path(&row.path) {
+                            // Already closed (or a leaf): step up, re-anchoring
+                            // by path because the row indices have shifted.
+                            let parent = parent.to_string();
+                            if let Some(i) =
+                                tree.visible_rows().iter().position(|r| r.path == parent)
+                            {
+                                *selected = i + 1;
+                            }
+                        }
+                    }
+                    None
+                }
+                Action::Reveal => Some(match row_at(&rows, *selected) {
+                    // Anki's `guiDeckReview` recurses into subdecks itself, so
+                    // one qualified path covers the whole selected subtree.
+                    Some(row) => vec![row.path.clone()],
+                    None => tree.root_paths(),
+                }),
+                _ => None,
             }
+        };
+        if let Some(mut queue) = queue {
+            queue.reverse(); // popped from the back
+            self.deck_queue = queue;
+            self.advance_deck_or_finish()?;
         }
         Ok(())
     }
@@ -211,8 +246,13 @@ impl<C: AnkiClient> App<C> {
         // playing over a silent card.
         self.audio.stop();
         self.scroll = 0;
-        let (front_html, type_answer) = build_type_answer(&card);
-        let front = render_side(&front_html, &self.theme, &self.highlighter);
+        let (front_html, type_answer) = build_type_answer(&card, || {
+            self.client
+                .cards_info(&[card.card_id])
+                .ok()
+                .and_then(|v| v.first().map(|c| c.ord))
+        });
+        let front = render_side(&front_html, &self.theme, &self.highlighter, &self.classes);
         if self.config.autoplay {
             self.audio.play_all(&self.media_dir, &front.audio);
         }
@@ -235,6 +275,9 @@ impl<C: AnkiClient> App<C> {
         match action {
             Action::ScrollDown => self.scroll = self.scroll.saturating_add(1),
             Action::ScrollUp => self.scroll = self.scroll.saturating_sub(1),
+            // Tree navigation belongs to the picker; a stray `l`/`h` mid-review
+            // must do nothing rather than scroll or grade.
+            Action::Expand | Action::Collapse => {}
             Action::Replay => {
                 if let Screen::Review {
                     side, front, back, ..
@@ -343,7 +386,7 @@ impl<C: AnkiClient> App<C> {
                 None => answer_html,
             };
 
-            let back = render_side(&answer_html, &self.theme, &self.highlighter);
+            let back = render_side(&answer_html, &self.theme, &self.highlighter, &self.classes);
             self.image = None;
             if let (Some(picker), Some(file)) = (self.picker.as_mut(), back.images.first()) {
                 if let Ok(img) = crate::media::load_image(&self.media_dir, file) {
@@ -449,35 +492,46 @@ impl<C: AnkiClient> App<C> {
 /// Inspects a card's question for a `[[type:Field]]` token and builds the
 /// type state. Returns the HTML to render the front from (token stripped
 /// for type cards, unchanged otherwise) and the optional state.
-fn build_type_answer(card: &CurrentCard) -> (String, Option<TypeAnswerState>) {
+///
+/// `ord` is evaluated lazily and only for `[[type:cloze:Field]]` cards: it
+/// costs an AnkiConnect `cardsInfo` round-trip, which non-cloze cards must
+/// not pay. `None` from it means the ordinal could not be resolved, which
+/// degrades this one card to a plain reveal rather than failing the session.
+fn build_type_answer(
+    card: &CurrentCard,
+    ord: impl FnOnce() -> Option<u32>,
+) -> (String, Option<TypeAnswerState>) {
     let Some((tf, stripped)) = typeans::parse_type_field(&card.question) else {
         return (card.question.clone(), None);
     };
+    let unsupported = |note: String| TypeAnswerState {
+        field: tf.name.clone(),
+        expected: String::new(),
+        input: String::new(),
+        comparison: None,
+        unsupported: Some(note),
+    };
+    let supported = |expected: String| TypeAnswerState {
+        field: tf.name.clone(),
+        expected,
+        input: String::new(),
+        comparison: None,
+        unsupported: None,
+    };
+    let Some(fv) = card.fields.get(&tf.name) else {
+        let note = format!("type field '{}' not found", tf.name);
+        return (stripped, Some(unsupported(note)));
+    };
     let state = if tf.cloze {
-        TypeAnswerState {
-            field: tf.name,
-            expected: String::new(),
-            input: String::new(),
-            comparison: None,
-            unsupported: Some("cloze type-in not yet supported".into()),
-        }
-    } else if let Some(fv) = card.fields.get(&tf.name) {
-        TypeAnswerState {
-            field: tf.name,
-            expected: typeans::expected_answer(&fv.value),
-            input: String::new(),
-            comparison: None,
-            unsupported: None,
+        match ord() {
+            None => unsupported("cloze ordinal unavailable".into()),
+            Some(ord) => match typeans::cloze_expected(&fv.value, ord) {
+                Some(expected) => supported(expected),
+                None => unsupported(format!("no c{} deletion in '{}'", ord + 1, tf.name)),
+            },
         }
     } else {
-        let note = format!("type field '{}' not found", tf.name);
-        TypeAnswerState {
-            field: tf.name,
-            expected: String::new(),
-            input: String::new(),
-            comparison: None,
-            unsupported: Some(note),
-        }
+        supported(typeans::expected_answer(&fv.value))
     };
     (stripped, Some(state))
 }
@@ -485,6 +539,7 @@ fn build_type_answer(card: &CurrentCard) -> (String, Option<TypeAnswerState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::anki::DeckStat;
     use crate::app::fake::{some_card, FakeClient};
     use crate::config::{Action, Config};
 
@@ -499,46 +554,84 @@ mod tests {
     }
 
     fn app_with(queue: Vec<Option<CurrentCard>>) -> App<FakeClient> {
-        let client = FakeClient::new(vec![deck("Spanish", 3)], queue);
-        let mut app = App::new(client, Config::default(), std::path::PathBuf::from("/tmp"));
+        app_with_decks(vec![deck("Spanish", 3)], queue)
+    }
+
+    fn app_with_decks(decks: Vec<DeckStat>, queue: Vec<Option<CurrentCard>>) -> App<FakeClient> {
+        let client = FakeClient::new(decks, queue);
+        let mut app = App::new(client, Config::default(), std::path::PathBuf::from("/tmp"))
+            .expect("default config has no style overrides to reject");
         app.start().unwrap();
         app
     }
 
-    #[test]
-    fn start_lands_on_picker_with_all_due_entry() {
-        let app = app_with(vec![]);
+    fn picker_rows(app: &App<FakeClient>) -> Vec<DeckRow> {
         match &app.screen {
-            Screen::Picker { entries, .. } => {
-                assert_eq!(entries[0].label, "All due");
-                assert!(entries.iter().any(|e| e.label.contains("Spanish")));
-            }
+            Screen::Picker { tree, .. } => tree.visible_rows(),
             other => panic!("expected picker, got {other:?}"),
         }
     }
 
     #[test]
-    fn start_excludes_nested_decks_from_individual_entries() {
-        // Regression: `deck_stats()` used to hand back only a subdeck's own
-        // short name (e.g. "Verbs" for "Spanish::Verbs"), so this filter --
-        // meant to keep individual entries to top-level decks -- was a
-        // no-op, and `Reveal` on such an entry called `gui_deck_review` with
-        // a name AnkiConnect can't resolve, silently failing to open the
-        // deck. Once `deck_stats` returns qualified names, a nested deck
-        // must be reachable only via its top-level ancestor / "All due".
-        let client = FakeClient::new(vec![deck("Spanish", 3), deck("Spanish::Verbs", 2)], vec![]);
-        let mut app = App::new(client, Config::default(), std::path::PathBuf::from("/tmp"));
-        app.start().unwrap();
-        match &app.screen {
-            Screen::Picker { entries, .. } => {
-                assert!(
-                    entries.iter().all(|e| e.label != "Spanish::Verbs  (2 due)"),
-                    "nested deck must not get its own picker entry: {entries:?}"
-                );
-                assert!(entries.iter().any(|e| e.label.starts_with("Spanish  (")));
-            }
-            other => panic!("expected picker, got {other:?}"),
-        }
+    fn start_lands_on_picker_with_all_due_and_top_level_rows() {
+        let app = app_with(vec![]);
+        let rows = picker_rows(&app);
+        // Row 0 of the drawn list is the synthetic "All due" entry, which is
+        // not part of the tree; the tree itself starts at the top-level decks.
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].leaf, "Spanish");
+        assert_eq!(rows[0].depth, 0);
+        assert!(!rows[0].has_children);
+    }
+
+    #[test]
+    fn nested_decks_are_hidden_until_expanded() {
+        let mut app = app_with_decks(vec![deck("Spanish", 3), deck("Spanish::Verbs", 2)], vec![]);
+        let rows = picker_rows(&app);
+        assert_eq!(rows.len(), 1, "collapsed tree shows only the parent");
+        assert!(rows[0].has_children);
+
+        app.handle(Action::ScrollDown).unwrap(); // select "Spanish"
+        app.handle(Action::Expand).unwrap();
+        let rows = picker_rows(&app);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].path, "Spanish::Verbs");
+        assert_eq!(rows[1].depth, 1);
+
+        app.handle(Action::Collapse).unwrap();
+        assert_eq!(picker_rows(&app).len(), 1, "collapse closes the subtree");
+    }
+
+    #[test]
+    fn collapse_on_a_leaf_steps_up_to_its_parent() {
+        let mut app = app_with_decks(vec![deck("Spanish", 3), deck("Spanish::Verbs", 2)], vec![]);
+        app.handle(Action::ScrollDown).unwrap(); // "Spanish" (row index 1)
+        app.handle(Action::Expand).unwrap();
+        app.handle(Action::ScrollDown).unwrap(); // "Spanish::Verbs" (index 2)
+        assert!(matches!(app.screen, Screen::Picker { selected: 2, .. }));
+        app.handle(Action::Collapse).unwrap();
+        assert!(
+            matches!(app.screen, Screen::Picker { selected: 1, .. }),
+            "a leaf has nothing to close, so selection walks up"
+        );
+    }
+
+    #[test]
+    fn selecting_a_nested_deck_reviews_exactly_that_path() {
+        let mut app = app_with_decks(
+            vec![deck("Spanish", 3), deck("Spanish::Verbs", 2)],
+            vec![some_card(1)],
+        );
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Expand).unwrap();
+        app.handle(Action::ScrollDown).unwrap(); // the nested row
+        app.handle(Action::Reveal).unwrap();
+        // Anki recurses into subdecks itself, so exactly one qualified name
+        // is handed to `guiDeckReview`.
+        assert_eq!(
+            *app.client.reviews_started.borrow(),
+            vec!["Spanish::Verbs".to_string()]
+        );
     }
 
     #[test]
@@ -632,9 +725,7 @@ mod tests {
     #[test]
     fn start_with_no_due_decks_goes_to_done() {
         // deck present but nothing due (all counts zero)
-        let client = FakeClient::new(vec![deck("Spanish", 0)], vec![]);
-        let mut app = App::new(client, Config::default(), std::path::PathBuf::from("/tmp"));
-        app.start().unwrap();
+        let app = app_with_decks(vec![deck("Spanish", 0)], vec![]);
         match app.screen {
             Screen::Done { reviewed } => assert_eq!(reviewed, 0),
             ref other => panic!("expected Done, got {other:?}"),
@@ -860,6 +951,91 @@ mod tests {
             assert!(!ta.comparison.as_ref().unwrap().exact);
         } else {
             panic!("expected comparison");
+        }
+    }
+
+    #[test]
+    fn cloze_type_card_resolves_expected_from_ordinal() {
+        let mut app = app_with(vec![crate::app::fake::some_cloze_card(1)]);
+        app.client.ord = 0; // ord 0 selects {{c1::weak}}
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap();
+        assert!(app.is_typing());
+        if let Screen::Review {
+            type_answer: Some(ta),
+            front,
+            ..
+        } = &app.screen
+        {
+            assert_eq!(ta.field, "Text");
+            assert_eq!(ta.expected, "weak");
+            assert!(ta.unsupported.is_none());
+            assert!(!format!("{:?}", front.text).contains("[[type:"));
+        } else {
+            panic!("expected typing front");
+        }
+    }
+
+    #[test]
+    fn cloze_type_card_with_wrong_ordinal_falls_back_to_reveal() {
+        let mut app = app_with(vec![crate::app::fake::some_cloze_card(1)]);
+        app.client.ord = 4; // no {{c5::…}} in the field
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap();
+        assert!(!app.is_typing());
+        if let Screen::Review {
+            type_answer: Some(ta),
+            ..
+        } = &app.screen
+        {
+            assert_eq!(ta.unsupported.as_deref(), Some("no c5 deletion in 'Text'"));
+        } else {
+            panic!("expected unsupported type state");
+        }
+    }
+
+    #[test]
+    fn cards_info_failure_degrades_one_card_not_the_session() {
+        let mut app = app_with(vec![crate::app::fake::some_cloze_card(1)]);
+        app.client.fail_cards_info = true;
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap();
+        assert!(!app.is_typing());
+        match &app.screen {
+            Screen::Review {
+                type_answer: Some(ta),
+                ..
+            } => assert_eq!(ta.unsupported.as_deref(), Some("cloze ordinal unavailable")),
+            other => panic!("expected review, got {other:?}"),
+        }
+        // A plain reveal must still work on the degraded card.
+        app.handle(Action::Reveal).unwrap();
+        assert!(matches!(
+            app.screen,
+            Screen::Review {
+                side: Side::Back,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn missing_type_field_is_unsupported() {
+        let mut app = app_with(vec![crate::app::fake::some_missing_field_card(1)]);
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap();
+        assert!(!app.is_typing());
+        if let Screen::Review {
+            type_answer: Some(ta),
+            ..
+        } = &app.screen
+        {
+            assert_eq!(
+                ta.unsupported.as_deref(),
+                Some("type field 'Nope' not found")
+            );
+        } else {
+            panic!("expected unsupported type state");
         }
     }
 }
