@@ -35,6 +35,50 @@ fn header_line(deck: &str, reviewed: u32, hint: &str, width: u16) -> String {
     format!(" \u{2026}{cut}{tail}")
 }
 
+/// Splits a `::`-qualified deck path into breadcrumb segments, flagging the
+/// last one as the current deck. When the joined form would exceed `width`,
+/// leading segments are dropped and replaced by a single `…` segment: the
+/// deepest name is the informative one, so truncation eats ancestors first.
+pub fn breadcrumb(deck: &str, width: usize) -> Vec<(bool, String)> {
+    let parts: Vec<&str> = deck.split("::").collect();
+    let sep = 3; // " › "
+    let joined = |from: usize| -> usize {
+        parts[from..]
+            .iter()
+            .map(|p| p.chars().count())
+            .sum::<usize>()
+            + sep * (parts.len() - from).saturating_sub(1)
+    };
+    let mut from = 0;
+    // Keep dropping ancestors while the rest still does not fit, but never
+    // drop the deepest segment: an over-long leaf is shown in full and the
+    // caller's fill absorbs it.
+    while from + 1 < parts.len() && joined(from) + if from > 0 { 1 + sep } else { 0 } > width {
+        from += 1;
+    }
+    let mut out: Vec<(bool, String)> = Vec::with_capacity(parts.len() - from + 1);
+    if from > 0 {
+        out.push((false, "\u{2026}".to_string()));
+    }
+    let last = parts.len() - 1;
+    for (i, part) in parts.iter().enumerate().skip(from) {
+        out.push((i == last, (*part).to_string()));
+    }
+    out
+}
+
+/// Splits a progress track into `(filled, remaining)` cells. `total == 0`
+/// means the session total is unknown, which shows as an empty track rather
+/// than a full or panicking one.
+pub fn progress_cells(done: u32, total: u32, width: u16) -> (u16, u16) {
+    if total == 0 {
+        return (0, width);
+    }
+    let done = done.min(total) as u64;
+    let filled = ((done * width as u64) / total as u64) as u16;
+    (filled, width - filled)
+}
+
 /// Replaces each [`RULE_SENTINEL`] line with a rule of the real inner width.
 /// `render_side` emits the sentinel because it cannot know how wide the body
 /// will be drawn, and the width changes on every terminal resize.
@@ -405,6 +449,58 @@ mod tests {
     fn short_deck_path_is_not_truncated() {
         let line = header_line("Spanish", 0, "space: reveal", 80);
         assert_eq!(line, " Spanish  \u{2014}  reviewed 0   [space: reveal]");
+    }
+
+    #[test]
+    fn breadcrumb_keeps_the_deepest_segment_when_truncated() {
+        let deck = "Word Skills::02 - SENSES::2.2 - Taste";
+        let segs = breadcrumb(deck, 24);
+        let rendered: String = segs
+            .iter()
+            .map(|(_, s)| s.as_str())
+            .collect::<Vec<_>>()
+            .join(" \u{203a} ");
+        assert!(rendered.chars().count() <= 24, "overflows: {rendered:?}");
+        assert!(
+            rendered.contains("2.2 - Taste"),
+            "deepest lost: {rendered:?}"
+        );
+        assert!(
+            rendered.starts_with('\u{2026}'),
+            "not left-truncated: {rendered:?}"
+        );
+        assert!(
+            segs.last().unwrap().0,
+            "last segment must be flagged current"
+        );
+    }
+
+    #[test]
+    fn breadcrumb_is_untouched_when_it_fits() {
+        let segs = breadcrumb("Spanish::Verbs", 40);
+        assert_eq!(
+            segs,
+            vec![(false, "Spanish".to_string()), (true, "Verbs".to_string())]
+        );
+    }
+
+    #[test]
+    fn breadcrumb_of_a_single_segment_is_current() {
+        assert_eq!(
+            breadcrumb("Spanish", 40),
+            vec![(true, "Spanish".to_string())]
+        );
+    }
+
+    #[test]
+    fn progress_cells_split_the_track() {
+        assert_eq!(progress_cells(0, 40, 20), (0, 20));
+        assert_eq!(progress_cells(40, 40, 20), (20, 0));
+        assert_eq!(progress_cells(12, 40, 20), (6, 14));
+        // Unknown total must not divide by zero, and must not claim progress.
+        assert_eq!(progress_cells(3, 0, 20), (0, 20));
+        // More reviewed than the entry total (daily limits shift under us).
+        assert_eq!(progress_cells(50, 40, 20), (20, 0));
     }
 
     #[test]

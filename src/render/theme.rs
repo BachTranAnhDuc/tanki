@@ -17,6 +17,17 @@ pub struct Theme {
     pub dim: Style,
     pub chip: Style,
     pub rule: Style,
+    /// Blue: the front of a card is a question being asked.
+    pub state_front: Style,
+    /// Green: the back of a card is the answer.
+    pub state_back: Style,
+    /// again / hard / good / easy, in Anki's own colours.
+    pub grades: [Style; 4],
+    pub queue_new: Style,
+    pub queue_learn: Style,
+    pub queue_review: Style,
+    /// Key letters in hint rows.
+    pub key: Style,
 }
 
 impl Default for Theme {
@@ -45,6 +56,24 @@ impl Default for Theme {
             dim: Style::default().fg(Color::DarkGray),
             chip: Style::default().fg(Color::DarkGray),
             rule: Style::default().fg(Color::DarkGray),
+            state_front: Style::default()
+                .fg(Color::Blue)
+                .add_modifier(Modifier::BOLD),
+            state_back: Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+            grades: [
+                Style::default().fg(Color::Red),
+                Style::default().fg(Color::Rgb(250, 179, 135)),
+                Style::default().fg(Color::Green),
+                Style::default().fg(Color::Blue),
+            ],
+            queue_new: Style::default().fg(Color::Blue),
+            queue_learn: Style::default().fg(Color::Red),
+            queue_review: Style::default().fg(Color::Green),
+            key: Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
         }
     }
 }
