@@ -79,6 +79,31 @@ pub fn progress_cells(done: u32, total: u32, width: u16) -> (u16, u16) {
     (filled, width - filled)
 }
 
+/// One row of grade choices: underlined key, coloured label, dim interval.
+/// Draws exactly `buttons` entries — Anki's v3 scheduler is usually 4, but a
+/// card may offer fewer, and answering a button that does not exist is an
+/// error.
+pub fn grade_row(buttons: usize, intervals: &[String], theme: &Theme) -> Line<'static> {
+    const LABELS: [&str; 4] = ["again", "hard", "good", "easy"];
+    let mut spans = vec![Span::raw("  ")];
+    for (i, label) in LABELS.iter().take(buttons.min(4)).enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("    "));
+        }
+        spans.push(Span::styled(
+            (i + 1).to_string(),
+            theme.grades[i].add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+        ));
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled((*label).to_string(), theme.grades[i]));
+        if let Some(interval) = intervals.get(i) {
+            spans.push(Span::raw(" "));
+            spans.push(Span::styled(interval.clone(), theme.dim));
+        }
+    }
+    Line::from(spans)
+}
+
 /// Replaces each [`RULE_SENTINEL`] line with a rule of the real inner width.
 /// `render_side` emits the sentinel because it cannot know how wide the body
 /// will be drawn, and the width changes on every terminal resize.
@@ -501,6 +526,46 @@ mod tests {
         assert_eq!(progress_cells(3, 0, 20), (0, 20));
         // More reviewed than the entry total (daily limits shift under us).
         assert_eq!(progress_cells(50, 40, 20), (20, 0));
+    }
+
+    #[test]
+    fn grade_row_renders_one_entry_per_button() {
+        let theme = Theme::default();
+        let intervals: Vec<String> = ["10m", "1d", "3d", "6d"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let line = grade_row(4, &intervals, &theme);
+        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+        for label in ["again", "hard", "good", "easy"] {
+            assert!(text.contains(label), "missing {label}: {text:?}");
+        }
+        assert!(text.contains("10m") && text.contains("6d"));
+        assert!(
+            text.chars().count() <= 80,
+            "grade row overflows 80: {text:?}"
+        );
+    }
+
+    #[test]
+    fn grade_row_honours_a_three_button_card() {
+        let theme = Theme::default();
+        let intervals: Vec<String> = ["1m", "10m", "1d"].iter().map(|s| s.to_string()).collect();
+        let line = grade_row(3, &intervals, &theme);
+        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert!(
+            !text.contains("easy"),
+            "4th button drawn on a 3-button card: {text:?}"
+        );
+        assert!(text.contains("good"));
+    }
+
+    #[test]
+    fn grade_row_tolerates_missing_intervals() {
+        let theme = Theme::default();
+        let line = grade_row(4, &[], &theme);
+        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert!(text.contains("again") && text.contains("easy"));
     }
 
     #[test]
