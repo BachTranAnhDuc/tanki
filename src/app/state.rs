@@ -93,6 +93,12 @@ pub struct App<C: AnkiClient> {
     /// synthetic "All due" row across a rebuilt tree), and the UI must then
     /// show `reviewed` alone rather than `n/0`.
     pub session_total: u32,
+    /// The chosen subtree's new / learning / review split at entry, from the
+    /// same `DeckStat` rows `session_total` is summed from. Shown in the
+    /// review status bar so the queue mix stays visible while grading.
+    pub queue_new: u32,
+    pub queue_learn: u32,
+    pub queue_review: u32,
     pub started: std::time::Instant,
     /// Grade tallies indexed `ease - 1`, for the session summary.
     pub grades: [u32; 4],
@@ -129,6 +135,9 @@ impl<C: AnkiClient> App<C> {
             }, // replaced by start()
             reviewed: 0,
             session_total: 0,
+            queue_new: 0,
+            queue_learn: 0,
+            queue_review: 0,
             started: std::time::Instant::now(),
             grades: [0; 4],
             scroll: 0,
@@ -234,9 +243,18 @@ impl<C: AnkiClient> App<C> {
                     self.saved_picker = Some((tree.expanded_paths(), *selected));
                     let row = row_at(&rows, *selected);
                     // "All due" has no row of its own; sum the visible roots.
+                    let roots = || rows.iter().filter(|r| r.depth == 0);
                     let total = match row {
                         Some(row) => row.due,
-                        None => rows.iter().filter(|r| r.depth == 0).map(|r| r.due).sum(),
+                        None => roots().map(|r| r.due).sum(),
+                    };
+                    let (qn, ql, qr) = match row {
+                        Some(row) => (row.new, row.learn, row.review),
+                        None => (
+                            roots().map(|r| r.new).sum(),
+                            roots().map(|r| r.learn).sum(),
+                            roots().map(|r| r.review).sum(),
+                        ),
                     };
                     let queue = Some(match row {
                         // Anki's `guiDeckReview` recurses into subdecks itself,
@@ -245,6 +263,9 @@ impl<C: AnkiClient> App<C> {
                         None => tree.root_paths(),
                     });
                     self.session_total = total;
+                    self.queue_new = qn;
+                    self.queue_learn = ql;
+                    self.queue_review = qr;
                     queue
                 }
                 _ => None,
@@ -1193,13 +1214,25 @@ mod tests {
 
     #[test]
     fn session_total_is_captured_from_the_selected_row() {
-        let decks = vec![DeckStat {
-            deck_id: 1,
-            name: "Spanish".into(),
-            new_count: 1,
-            learn_count: 1,
-            review_count: 1,
-        }];
+        // Two roots with different counts: if the selected-row arm and the
+        // "All due" sum arm were swapped, `session_total` would read 12 and
+        // the queue split (3, 4, 5) instead of Spanish's own numbers.
+        let decks = vec![
+            DeckStat {
+                deck_id: 1,
+                name: "Spanish".into(),
+                new_count: 1,
+                learn_count: 1,
+                review_count: 1,
+            },
+            DeckStat {
+                deck_id: 2,
+                name: "Zulu".into(),
+                new_count: 2,
+                learn_count: 3,
+                review_count: 4,
+            },
+        ];
         let mut a = App::new(
             FakeClient::new(decks, vec![some_card(1)]),
             Config::default(),
@@ -1210,6 +1243,37 @@ mod tests {
         a.handle(Action::ScrollDown).unwrap(); // move off "All due" onto Spanish
         a.handle(Action::Reveal).unwrap(); // enter the deck
         assert_eq!(a.session_total, 3, "3 due in Spanish at entry");
+        assert_eq!((a.queue_new, a.queue_learn, a.queue_review), (1, 1, 1));
+    }
+
+    #[test]
+    fn all_due_sums_the_session_total_and_queue_split() {
+        let decks = vec![
+            DeckStat {
+                deck_id: 1,
+                name: "Spanish".into(),
+                new_count: 1,
+                learn_count: 1,
+                review_count: 1,
+            },
+            DeckStat {
+                deck_id: 2,
+                name: "Zulu".into(),
+                new_count: 2,
+                learn_count: 3,
+                review_count: 4,
+            },
+        ];
+        let mut a = App::new(
+            FakeClient::new(decks, vec![some_card(1)]),
+            Config::default(),
+            std::path::PathBuf::from("/tmp"),
+        )
+        .unwrap();
+        a.start().unwrap();
+        a.handle(Action::Reveal).unwrap(); // "All due" is row 0
+        assert_eq!(a.session_total, 12, "3 + 9 due across both roots");
+        assert_eq!((a.queue_new, a.queue_learn, a.queue_review), (3, 4, 5));
     }
 
     #[test]

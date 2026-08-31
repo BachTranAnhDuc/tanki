@@ -18,28 +18,236 @@ pub fn image_area_and_body(area: Rect) -> (Rect, Rect) {
     (split[0], split[1])
 }
 
-/// Fits `" {deck}  —  reviewed {n}   [{hint}]"` into `width`, truncating the
-/// deck path from the LEFT with a leading `…`. Deep paths like
-/// `Word Skills::02 - SENSES::2.2 - Taste` otherwise push the hint off the
-/// right edge, and the deepest segment is the informative one.
-fn header_line(deck: &str, reviewed: u32, hint: &str, width: u16) -> String {
-    let tail = format!("  \u{2014}  reviewed {reviewed}   [{hint}]");
-    let budget = (width as usize).saturating_sub(tail.chars().count() + 1);
-    let deck_len = deck.chars().count();
-    if deck_len <= budget {
-        return format!(" {deck}{tail}");
+/// Terminals shorter than this lose the card's frame and both gap rows.
+const COMPACT_ROWS: u16 = 26;
+
+fn state_label(side: &Side) -> &'static str {
+    match side {
+        Side::Front => "question",
+        Side::Back => "answer",
     }
-    // One cell of the budget pays for the leading ellipsis.
-    let keep = budget.saturating_sub(1);
-    let cut: String = deck.chars().skip(deck_len - keep).collect();
-    format!(" \u{2026}{cut}{tail}")
+}
+
+/// Vertical split for the review screen: status, progress, gap, card, gap,
+/// [strip], rule, keys. `strip_rows` is 0 on a non-type card, which has
+/// nothing to put between the card and the hint row, and 2 when the back's
+/// diff needs a row each for `you` and `ans`.
+fn review_constraints(height: u16, strip_rows: u16) -> Vec<Constraint> {
+    let mut c = vec![
+        Constraint::Length(1), // status
+        Constraint::Length(1), // progress
+    ];
+    if height >= COMPACT_ROWS {
+        c.push(Constraint::Length(1)); // gap
+    }
+    c.push(Constraint::Min(3)); // card
+    if height >= COMPACT_ROWS {
+        c.push(Constraint::Length(1)); // gap
+    }
+    if strip_rows > 0 {
+        c.push(Constraint::Length(strip_rows));
+    }
+    c.push(Constraint::Length(1)); // rule
+    c.push(Constraint::Length(1)); // keys
+    c
+}
+
+/// Rounded, grey-bordered card frame: state word on the left, card-type chip
+/// on the right. Colour lives on the title word, never on the border.
+fn card_block(side: &Side, chip: &str, theme: &Theme) -> Block<'static> {
+    let state = match side {
+        Side::Front => Span::styled(state_label(side), theme.state_front),
+        Side::Back => Span::styled(state_label(side), theme.state_back),
+    };
+    Block::default()
+        .borders(Borders::ALL)
+        .border_type(ratatui::widgets::BorderType::Rounded)
+        .border_style(theme.rule)
+        .title(Line::from(vec![Span::raw(" "), state, Span::raw(" ")]))
+        .title_top(
+            Line::from(vec![
+                Span::raw(" "),
+                Span::styled(chip.to_string(), theme.dim),
+                Span::raw(" "),
+            ])
+            .right_aligned(),
+        )
+}
+
+/// Insets a card's body from its area: the state rail plus a text margin and a
+/// blank top row when the card is framed, a plain margin when it is not.
+/// Degrades to whatever fits on a terminal too narrow to pay for them.
+fn card_body(area: Rect, framed: bool) -> Rect {
+    let left = u16::min(if framed { 4 } else { 3 }, area.width);
+    let top = u16::from(framed && area.height >= 3);
+    Rect {
+        x: area.x + left,
+        y: area.y + top,
+        width: area.width.saturating_sub(left + 1),
+        height: area.height - top,
+    }
+}
+
+/// Truncates a span run to `width` cells. Row builders take a width budget but
+/// cannot always honour it — `breadcrumb` keeps an over-long leaf on purpose,
+/// and a `…` segment on top of it — so every row is clamped before it renders.
+fn clamp_spans(spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>> {
+    let mut out = Vec::with_capacity(spans.len());
+    let mut used = 0usize;
+    for span in spans {
+        if used >= width {
+            break;
+        }
+        let len = span.content.chars().count();
+        if used + len <= width {
+            used += len;
+            out.push(span);
+        } else {
+            let cut: String = span.content.chars().take(width - used).collect();
+            out.push(Span::styled(cut, span.style));
+            used = width;
+        }
+    }
+    out
+}
+
+/// Status row: the card's deck as a breadcrumb on the left, Anki's three queue
+/// counts on the right. The counts are a fixed-width fact, so the breadcrumb
+/// gets whatever is left over and is clamped to it.
+///
+/// `state` is the `question` / `answer` word, and is `Some` only on a compact
+/// terminal: the card there has no frame to carry the state title, and losing
+/// the cue entirely would leave nothing saying which side is showing.
+fn status_line(
+    state: Option<Span<'static>>,
+    deck: &str,
+    queue: (u32, u32, u32),
+    width: u16,
+    theme: &Theme,
+) -> Line<'static> {
+    let (new, learn, review) = queue;
+    let counts_len = format!("new {new} \u{b7} lrn {learn} \u{b7} due {review}")
+        .chars()
+        .count();
+    let width = width as usize;
+    let mut spans = vec![Span::raw(" ")];
+    let mut used = 1;
+    if let Some(state) = state {
+        used += state.content.chars().count() + 2;
+        spans.push(state);
+        spans.push(Span::raw("  "));
+    } else {
+        spans.push(Span::raw(" "));
+        used += 1;
+    }
+    let budget = width.saturating_sub(used + counts_len + 4);
+    let mut crumb: Vec<Span<'static>> = Vec::new();
+    for (i, (current, name)) in breadcrumb(deck, budget).into_iter().enumerate() {
+        if i > 0 {
+            crumb.push(Span::styled(" \u{203a} ", theme.dim));
+        }
+        crumb.push(Span::styled(
+            name,
+            if current { theme.bold } else { theme.dim },
+        ));
+    }
+    let crumb = clamp_spans(crumb, budget);
+    used += crumb
+        .iter()
+        .map(|s| s.content.chars().count())
+        .sum::<usize>();
+    spans.extend(crumb);
+    spans.push(Span::raw(
+        " ".repeat(width.saturating_sub(used + counts_len + 2)),
+    ));
+    spans.push(Span::styled("new ", theme.dim));
+    spans.push(Span::styled(new.to_string(), theme.queue_new));
+    spans.push(Span::styled(" \u{b7} lrn ", theme.dim));
+    spans.push(Span::styled(learn.to_string(), theme.queue_learn));
+    spans.push(Span::styled(" \u{b7} due ", theme.dim));
+    spans.push(Span::styled(review.to_string(), theme.queue_review));
+    spans.push(Span::raw("  "));
+    Line::from(clamp_spans(spans, width))
+}
+
+/// Progress row: a filled hairline over a grey track, then `n/total` and the
+/// session clock. An unknown total (`0`) drops the `/total` rather than
+/// claiming `n/0`.
+fn progress_line(
+    reviewed: u32,
+    total: u32,
+    elapsed: &str,
+    width: u16,
+    theme: &Theme,
+) -> Line<'static> {
+    let count = if total == 0 {
+        reviewed.to_string()
+    } else {
+        format!("{reviewed}/{total}")
+    };
+    let suffix = 3 + count.chars().count() + 3 + elapsed.chars().count();
+    let bar = (width as usize).saturating_sub(suffix + 2) as u16;
+    let (fill, track) = progress_cells(reviewed, total, bar);
+    let mut spans = vec![
+        Span::raw("  "),
+        Span::styled("\u{2501}".repeat(fill as usize), theme.type_good),
+        Span::styled("\u{254c}".repeat(track as usize), theme.rule),
+        Span::raw("   "),
+        Span::styled(reviewed.to_string(), theme.bold),
+    ];
+    if total > 0 {
+        spans.push(Span::styled(format!("/{total}"), theme.dim));
+    }
+    spans.push(Span::styled(format!("   {elapsed}"), theme.dim));
+    Line::from(clamp_spans(spans, width as usize))
+}
+
+/// One row of `key word` pairs: the key letter coloured, the word dim.
+fn hint_line(pairs: &[(&str, &str)], width: u16, theme: &Theme) -> Line<'static> {
+    let mut spans = vec![Span::raw("   ")];
+    for (i, (key, word)) in pairs.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("    "));
+        }
+        spans.push(Span::styled((*key).to_string(), theme.key));
+        spans.push(Span::styled(format!(" {word}"), theme.dim));
+    }
+    Line::from(clamp_spans(spans, width as usize))
+}
+
+/// The question, reduced to one dim line to head the answer. The first line
+/// carrying any text wins: rendered HTML routinely opens with a blank line,
+/// and a blank recap would read as the question having been thrown away.
+fn recap_line(front: &Text<'static>, width: u16, theme: &Theme) -> Line<'static> {
+    let text = front
+        .lines
+        .iter()
+        .map(|l| {
+            l.spans
+                .iter()
+                .map(|s| s.content.as_ref())
+                .collect::<String>()
+        })
+        .find(|s| !s.trim().is_empty())
+        .unwrap_or_default();
+    let text = text.trim();
+    let width = width as usize;
+    let out = if text.chars().count() <= width {
+        text.to_string()
+    } else if width >= 3 {
+        let keep: String = text.chars().take(width - 2).collect();
+        format!("{keep} \u{2026}")
+    } else {
+        text.chars().take(width).collect()
+    };
+    Line::from(Span::styled(out, theme.dim))
 }
 
 /// Splits a `::`-qualified deck path into breadcrumb segments, flagging the
 /// last one as the current deck. When the joined form would exceed `width`,
 /// leading segments are dropped and replaced by a single `…` segment: the
 /// deepest name is the informative one, so truncation eats ancestors first.
-pub fn breadcrumb(deck: &str, width: usize) -> Vec<(bool, String)> {
+fn breadcrumb(deck: &str, width: usize) -> Vec<(bool, String)> {
     let parts: Vec<&str> = deck.split("::").collect();
     let sep = 3; // " › "
     let joined = |from: usize| -> usize {
@@ -70,7 +278,7 @@ pub fn breadcrumb(deck: &str, width: usize) -> Vec<(bool, String)> {
 /// Splits a progress track into `(filled, remaining)` cells. `total == 0`
 /// means the session total is unknown, which shows as an empty track rather
 /// than a full or panicking one.
-pub fn progress_cells(done: u32, total: u32, width: u16) -> (u16, u16) {
+fn progress_cells(done: u32, total: u32, width: u16) -> (u16, u16) {
     if total == 0 {
         return (0, width);
     }
@@ -83,7 +291,7 @@ pub fn progress_cells(done: u32, total: u32, width: u16) -> (u16, u16) {
 /// Draws exactly `buttons` entries — Anki's v3 scheduler is usually 4, but a
 /// card may offer fewer, and answering a button that does not exist is an
 /// error.
-pub fn grade_row(buttons: usize, intervals: &[String], theme: &Theme) -> Line<'static> {
+fn grade_row(buttons: usize, intervals: &[String], theme: &Theme) -> Line<'static> {
     const LABELS: [&str; 4] = ["again", "hard", "good", "easy"];
     let mut spans = vec![Span::raw("  ")];
     for (i, label) in LABELS.iter().take(buttons.min(4)).enumerate() {
@@ -123,9 +331,18 @@ fn expand_rules(text: Text<'static>, width: u16) -> Text<'static> {
     Text::from(lines)
 }
 
-/// Builds the input line (front) or the single-row diff (back) for a type
-/// card. Everything is owned, so the lines carry a `'static` lifetime.
-fn type_strip_lines(ta: &TypeAnswerState, side: &Side, theme: &Theme) -> Vec<Line<'static>> {
+/// Builds the input line (front) or the provided/correct diff (back) for a
+/// type card. Everything is owned, so the lines carry a `'static` lifetime.
+///
+/// The back's diff shares one row when it fits `width` and stacks onto two
+/// rows when it does not: a sentence-length cloze answer is exactly the text
+/// the reviewer came for, so it must never be the thing that gets truncated.
+fn type_strip_lines(
+    ta: &TypeAnswerState,
+    side: &Side,
+    theme: &Theme,
+    width: u16,
+) -> Vec<Line<'static>> {
     if let Some(note) = &ta.unsupported {
         return vec![Line::from(Span::styled(note.clone(), theme.dim))];
     }
@@ -138,11 +355,26 @@ fn type_strip_lines(ta: &TypeAnswerState, side: &Side, theme: &Theme) -> Vec<Lin
         ])],
         Side::Back => match &ta.comparison {
             Some(cmp) => {
-                let mut spans = vec![Span::raw("   ")];
-                spans.extend(diff_spans("you", &cmp.provided, theme));
-                spans.push(Span::raw("     "));
-                spans.extend(diff_spans("ans", &cmp.correct, theme));
-                vec![Line::from(spans)]
+                let you = diff_spans("you", &cmp.provided, theme);
+                let ans = diff_spans("ans", &cmp.correct, theme);
+                let cells = |run: &[Span<'static>]| -> usize {
+                    run.iter().map(|s| s.content.chars().count()).sum()
+                };
+                // 3 cells of indent, 5 between the two runs.
+                let one_row: usize = 3 + cells(&you) + 5 + cells(&ans);
+                if one_row <= width as usize {
+                    let mut spans = vec![Span::raw("   ")];
+                    spans.extend(you);
+                    spans.push(Span::raw("     "));
+                    spans.extend(ans);
+                    return vec![Line::from(spans)];
+                }
+                let row = |run: Vec<Span<'static>>| {
+                    let mut spans = vec![Span::raw("   ")];
+                    spans.extend(run);
+                    Line::from(spans)
+                };
+                vec![row(you), row(ans)]
             }
             None => vec![Line::from(String::new())],
         },
@@ -222,85 +454,132 @@ fn draw_picker<C: AnkiClient>(frame: &mut Frame, app: &App<C>, area: Rect) {
 }
 
 fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
-    let is_type = matches!(
-        &app.screen,
-        Screen::Review {
-            type_answer: Some(_),
-            ..
-        }
-    );
     // Only a *supported* type-answer front is actually in typing mode
     // (matches `App::is_typing`); cloze / missing-field cards fall back to
-    // the normal reveal keymap, so their header/footer hints must not claim
-    // "enter: check".
+    // the normal reveal keymap, so their hint row must not claim
+    // "enter check".
     let type_front = app.is_typing();
-    let constraints = if is_type {
-        vec![
-            Constraint::Length(1),
-            Constraint::Min(3),
-            Constraint::Length(4),
-            Constraint::Length(3),
-        ]
-    } else {
-        vec![
-            Constraint::Length(1),
-            Constraint::Min(3),
-            Constraint::Length(3),
-        ]
+    let theme = app.theme().clone();
+    let elapsed = app.elapsed();
+    let queue = (app.queue_new, app.queue_learn, app.queue_review);
+
+    let Screen::Review {
+        card,
+        side,
+        front,
+        back,
+        type_answer,
+    } = &app.screen
+    else {
+        return;
     };
+    let deck_name = card.deck_name.clone();
+    let buttons = card.buttons.len();
+    let intervals = card.next_reviews.clone();
+    let mut chip = card.model_name.to_lowercase();
+    if type_front {
+        chip.push_str(" \u{b7} type-in");
+    }
+    let body_text = match (side, back) {
+        (Side::Back, Some(b)) => b.text.clone(),
+        _ => front.text.clone(),
+    };
+    let front_text = front.text.clone();
+    // Measured before the split: a diff that cannot share one row takes two,
+    // and that decides the strip's constraint.
+    let strip = match type_answer {
+        Some(ta) => type_strip_lines(ta, side, &theme, area.width),
+        None => Vec::new(),
+    };
+    let side = side.clone();
+
+    let compact = area.height < COMPACT_ROWS;
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints(constraints)
+        .constraints(review_constraints(area.height, strip.len() as u16))
         .split(area);
-    let footer_area = chunks[chunks.len() - 1];
+    let card_i = if compact { 2 } else { 3 };
+    let keys_i = chunks.len() - 1;
+    let rule_i = chunks.len() - 2;
+    let strip_i = if strip.is_empty() {
+        None
+    } else {
+        Some(chunks.len() - 3)
+    };
 
-    // Header
-    if let Screen::Review { card, side, .. } = &app.screen {
-        let hint = match side {
-            Side::Front if type_front => "type answer · enter: check",
-            Side::Front => "space: reveal",
-            Side::Back => "1 Again · 2 Hard · 3 Good · 4 Easy",
-        };
-        let header = Line::from(header_line(
-            &card.deck_name,
-            app.reviewed,
-            hint,
+    // Compact loses the card frame, so the state word moves into the status
+    // row rather than off the screen.
+    let state = compact.then(|| {
+        Span::styled(
+            state_label(&side),
+            match side {
+                Side::Front => theme.state_front,
+                Side::Back => theme.state_back,
+            },
+        )
+    });
+    frame.render_widget(
+        Paragraph::new(status_line(
+            state,
+            &deck_name,
+            queue,
             chunks[0].width,
-        ));
-        frame.render_widget(
-            Paragraph::new(header).style(Style::default().reversed()),
-            chunks[0],
-        );
-    }
+            &theme,
+        )),
+        chunks[0],
+    );
+    frame.render_widget(
+        Paragraph::new(progress_line(
+            app.reviewed,
+            app.session_total,
+            &elapsed,
+            chunks[1].width,
+            &theme,
+        )),
+        chunks[1],
+    );
 
-    // Body: text on the left, image (if any) on the right.
-    let body = chunks[1];
+    // Card: text on the left, image (if any) on the right.
     let (text_area, image_area) = if app.image.is_some() {
-        let (t, i) = image_area_and_body(body);
+        let (t, i) = image_area_and_body(chunks[card_i]);
         (t, Some(i))
     } else {
-        (body, None)
+        (chunks[card_i], None)
+    };
+    let body = if compact {
+        card_body(text_area, false)
+    } else {
+        let block = card_block(&side, &chip, &theme);
+        let inner = block.inner(text_area);
+        frame.render_widget(block, text_area);
+        // The rail is the state cue repeated down the card's left edge. A
+        // coloured column, unlike a filled background, stays legible beside
+        // kitty graphics.
+        if inner.width > 0 && inner.height > 0 {
+            let style = match side {
+                Side::Front => theme.state_front,
+                Side::Back => theme.state_back,
+            };
+            let rail = vec![Line::from(Span::styled("\u{258f}", style)); inner.height as usize];
+            frame.render_widget(Paragraph::new(rail), Rect { width: 1, ..inner });
+        }
+        card_body(inner, true)
     };
 
-    let text: Text = match &app.screen {
-        Screen::Review {
-            side: Side::Front,
-            front,
-            ..
-        } => front.text.clone(),
-        Screen::Review {
-            side: Side::Back,
-            back: Some(b),
-            ..
-        } => b.text.clone(),
-        Screen::Review { front, .. } => front.text.clone(),
-        _ => Text::default(),
-    };
-    let para = Paragraph::new(expand_rules(text, text_area.width.saturating_sub(2)))
-        .wrap(Wrap { trim: false })
-        .scroll((app.scroll, 0))
-        .block(bordered(""));
-    frame.render_widget(para, text_area);
+    let mut lines = Vec::with_capacity(body_text.lines.len() + 2);
+    if side == Side::Back {
+        // Revealing used to throw the question away; a dim recap and a rule
+        // keep it above the answer.
+        lines.push(recap_line(&front_text, body.width, &theme));
+        lines.push(Line::from(Span::styled(RULE_SENTINEL, theme.rule)));
+    }
+    lines.extend(body_text.lines);
+    frame.render_widget(
+        Paragraph::new(expand_rules(Text::from(lines), body.width))
+            .wrap(Wrap { trim: false })
+            .scroll((app.scroll, 0)),
+        body,
+    );
 
     if let (Some(img_area), Some(proto)) = (image_area, app.image.as_mut()) {
         let widget = ratatui_image::StatefulImage::new();
@@ -308,53 +587,61 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
     }
 
     // Type-answer strip: input line (front) or provided/correct diff (back).
-    if is_type {
-        if let Screen::Review {
-            side,
-            type_answer: Some(ta),
-            ..
-        } = &app.screen
-        {
-            let lines = type_strip_lines(ta, side, app.theme());
-            frame.render_widget(
-                Paragraph::new(lines).block(bordered("type-answer")),
-                chunks[2],
-            );
-        }
+    if let Some(i) = strip_i {
+        let width = chunks[i].width as usize;
+        let lines: Vec<Line<'static>> = strip
+            .into_iter()
+            .map(|l| Line::from(clamp_spans(l.spans, width)))
+            .collect();
+        frame.render_widget(Paragraph::new(lines), chunks[i]);
     }
 
-    // Footer: grade buttons + next intervals (Back only).
-    if let Screen::Review {
-        side: Side::Back,
-        card,
-        ..
-    } = &app.screen
-    {
-        let labels = ["Again", "Hard", "Good", "Easy"];
-        // Only render as many grade buttons as this card actually has (usually
-        // 4 on the v3 scheduler, but not guaranteed) — and render them on ONE
-        // line: the footer is `Constraint::Length(3)`, so its inner height is
-        // 1 and any button pushed onto a second `Line` is simply never drawn.
-        let mut spans: Vec<Span> = Vec::new();
-        for (i, label) in labels.iter().take(card.buttons.len()).enumerate() {
-            let interval = card.next_reviews.get(i).cloned().unwrap_or_default();
-            spans.push(Span::raw(format!(" [{}] {label} {interval} ", i + 1)));
+    // Hairline separating the card's business from the keymap.
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::raw(" "),
+            Span::styled(
+                "\u{2500}".repeat(chunks[rule_i].width.saturating_sub(2) as usize),
+                theme.rule,
+            ),
+        ])),
+        chunks[rule_i],
+    );
+
+    let keys_w = chunks[keys_i].width;
+    let keys = if side == Side::Back {
+        let mut spans = grade_row(buttons, &intervals, &theme).spans;
+        let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+        // The tail is a convenience, not a fact about the card: it goes on
+        // only when the grades leave room for it.
+        const TAIL: usize = 18; // "esc decks   u undo"
+        if used + TAIL + 8 <= keys_w as usize {
+            spans.push(Span::raw(" ".repeat(keys_w as usize - used - TAIL - 2)));
+            spans.push(Span::styled("esc", theme.key));
+            spans.push(Span::styled(" decks   ", theme.dim));
+            spans.push(Span::styled("u", theme.key));
+            spans.push(Span::styled(" undo", theme.dim));
         }
-        spans.push(Span::styled(" \u{b7} esc: decks ", app.theme().dim));
-        let footer = Paragraph::new(Line::from(spans)).block(bordered("grade"));
-        frame.render_widget(footer, footer_area);
+        Line::from(clamp_spans(spans, keys_w as usize))
     } else {
-        let label = if type_front {
-            " enter: check answer "
+        let lead = if type_front {
+            ("enter", "check")
         } else {
-            " space: show answer "
+            ("space", "reveal")
         };
-        let line = Line::from(vec![
-            Span::raw(label),
-            Span::styled("\u{b7} esc: decks ", app.theme().dim),
-        ]);
-        frame.render_widget(Paragraph::new(line).block(bordered("")), footer_area);
-    }
+        hint_line(
+            &[
+                lead,
+                ("r", "replay"),
+                ("s", "suspend"),
+                ("esc", "decks"),
+                ("q", "quit"),
+            ],
+            keys_w,
+            &theme,
+        )
+    };
+    frame.render_widget(Paragraph::new(keys), chunks[keys_i]);
 }
 
 #[cfg(test)]
@@ -441,14 +728,14 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(80, 16)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
-        assert!(text.contains("Again"));
-        assert!(text.contains("Good"));
+        assert!(text.contains("again"));
+        assert!(text.contains("good"));
     }
 
     #[test]
     fn footer_shows_every_grade_button_on_one_line() {
         // Regression: one `Line` per button into a `Length(3)` footer (inner
-        // height 1) drew only "[1] Again".
+        // height 1) drew only "1 again".
         let mut a = app(vec![some_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
@@ -456,32 +743,9 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
-        for label in ["Again", "Hard", "Good", "Easy"] {
+        for label in ["again", "hard", "good", "easy"] {
             assert!(text.contains(label), "missing {label}:\n{text}");
         }
-    }
-
-    #[test]
-    fn deep_deck_path_keeps_the_header_hint() {
-        let deck = "Word Skills::02 - SENSES::2.2 - Taste";
-        let hint = "1 Again \u{b7} 2 Hard \u{b7} 3 Good \u{b7} 4 Easy";
-        let line = header_line(deck, 3, hint, 80);
-        assert!(line.chars().count() <= 80, "header overflows: {line:?}");
-        assert!(line.contains(&format!("[{hint}]")), "hint lost: {line:?}");
-        assert!(
-            line.contains("2.2 - Taste"),
-            "deepest segment lost: {line:?}"
-        );
-        assert!(
-            line.starts_with(" \u{2026}"),
-            "not left-truncated: {line:?}"
-        );
-    }
-
-    #[test]
-    fn short_deck_path_is_not_truncated() {
-        let line = header_line("Spanish", 0, "space: reveal", 80);
-        assert_eq!(line, " Spanish  \u{2014}  reviewed 0   [space: reveal]");
     }
 
     #[test]
@@ -592,6 +856,7 @@ mod tests {
     }
 
     use crate::app::fake::{some_missing_field_card, some_type_card};
+    use crate::render::TypeComparison;
 
     #[test]
     fn supported_type_front_header_and_footer_show_enter_check() {
@@ -601,7 +866,7 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
-        assert!(text.contains("enter: check"));
+        assert!(text.contains("enter check"));
         assert!(!text.contains("[[type:"));
     }
 
@@ -613,7 +878,7 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
-        assert!(!text.contains("enter: check"));
+        assert!(!text.contains("enter check"));
     }
 
     #[test]
@@ -686,5 +951,129 @@ mod tests {
             "labels and diffs must share one row:\n{text}"
         );
         assert!(!text.contains("correct"), "old label survives:\n{text}");
+    }
+
+    #[test]
+    fn review_front_titles_the_card_question() {
+        let mut a = app(vec![some_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("question"), "no state title:\n{text}");
+        assert!(
+            !text.contains("answer"),
+            "front must not say answer:\n{text}"
+        );
+    }
+
+    #[test]
+    fn review_back_titles_the_card_answer_and_keeps_the_question() {
+        let mut a = app(vec![some_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("answer"), "no state title:\n{text}");
+        // `fake::card` renders question "<p>Q1</p>" and answer "<p>A1</p>", so the
+        // recap is what proves the question survived the reveal.
+        assert!(text.contains("Q1"), "question recap lost:\n{text}");
+        assert!(text.contains("A1"), "answer body missing:\n{text}");
+    }
+
+    #[test]
+    fn review_header_shows_progress_against_the_session_total() {
+        let mut a = app(vec![some_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("0/3"), "no n/total:\n{text}");
+    }
+
+    #[test]
+    fn review_no_longer_boxes_the_type_strip() {
+        let mut a = app(vec![some_type_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(!text.contains("type-answer"), "strip still boxed:\n{text}");
+    }
+
+    #[test]
+    fn review_constraints_are_seven_rows_of_chrome_with_a_strip() {
+        let c = review_constraints(30, 1);
+        assert_eq!(c.len(), 8, "status, bar, gap, card, gap, strip, rule, keys");
+        assert_eq!(c[3], Constraint::Min(3), "the card takes the slack");
+    }
+
+    #[test]
+    fn review_constraints_drop_the_strip_when_absent() {
+        let c = review_constraints(30, 0);
+        assert_eq!(c.len(), 7);
+    }
+
+    #[test]
+    fn status_line_never_overflows_a_narrow_area() {
+        // `breadcrumb` pushes its `…` segment unconditionally, so at width 14
+        // it still returns the 15-cell "… › 2.2 - Taste". The status row must
+        // clamp what it renders rather than trust that budget was honoured.
+        let theme = Theme::default();
+        let deck = "Word Skills::02 - SENSES::2.2 - Taste";
+        for width in 1u16..=80 {
+            for state in [None, Some(Span::styled("question", theme.state_front))] {
+                let line = status_line(state, deck, (4, 3, 33), width, &theme);
+                let cells: usize = line.spans.iter().map(|s| s.content.chars().count()).sum();
+                assert!(
+                    cells <= width as usize,
+                    "status row is {cells} cells at width {width}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn type_back_stacks_the_diff_when_one_row_cannot_hold_it() {
+        // A sentence-length answer cannot share a row with what was typed, and
+        // truncating it would drop exactly the text the reviewer needs.
+        let theme = Theme::default();
+        let long = "the receptors for taste are found in the taste buds".to_string();
+        let ta = TypeAnswerState {
+            field: "Text".into(),
+            expected: long.clone(),
+            input: long.clone(),
+            comparison: Some(TypeComparison {
+                provided: vec![DiffSpan {
+                    kind: DiffKind::Good,
+                    text: long.clone(),
+                }],
+                correct: vec![DiffSpan {
+                    kind: DiffKind::Good,
+                    text: long.clone(),
+                }],
+                exact: true,
+            }),
+            unsupported: None,
+        };
+        let lines = type_strip_lines(&ta, &Side::Back, &theme, 80);
+        assert_eq!(lines.len(), 2, "diff must stack when it cannot share a row");
+        let rendered: Vec<String> = lines
+            .iter()
+            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+            .collect();
+        assert!(rendered[0].contains("you"), "typed row lost: {rendered:?}");
+        assert!(
+            rendered[1].contains(&long),
+            "expected answer truncated: {rendered:?}"
+        );
+        for row in &rendered {
+            assert!(row.chars().count() <= 80, "row overflows 80: {row:?}");
+        }
     }
 }
