@@ -20,19 +20,24 @@ AnkiConnect add-on, so every grade syncs exactly as it would on desktop.
 The picker lists your decks as a tree with three right-aligned count columns
 — `new`, `lrn`, `due`, in Anki's queue colours and dim at zero — and a `✓`
 on any deck with nothing left due; the top row carries the collection's own
-totals. `j`/`k` moves, `space` starts reviewing, `l`/`→` opens the selected
-deck's subdecks, `h`/`←` closes it (or steps up to its parent when already
-closed). Selecting any deck reviews its whole subtree, since Anki recurses
-into subdecks itself. `q` exits tanki outright.
+totals. Selection starts on the `All due` row, where `space` reviews every
+root deck; below it, `j`/`k` moves, `space` starts reviewing, `l`/`→` opens
+the selected deck's subdecks, `h`/`←` closes it (or steps up to its parent
+when already closed). Selecting any deck reviews its whole subtree, since
+Anki recurses into subdecks itself. `q` exits tanki outright.
 
-While reviewing, the status row shows the card's deck as a `›`-separated
-breadcrumb with that deck's queue counts on the right, and under it a
-hairline of progress through the deck, `n/total` answered and the session's
-elapsed `m:ss`. The card sits in one box titled `question` on the front and
-`answer` on the back, with the card type named on the right; revealing keeps
-the question as a dim one-line recap above a rule. `1`–`4` grades, from a
-single row of `again` / `hard` / `good` / `easy` carrying the interval each
-would schedule. An image renders in its own pane beside the text, labelled
+While reviewing, the status row shows the card's own deck as a `›`-separated
+breadcrumb, and on the right the queue split of the deck you picked as it
+stood when the session began — a snapshot, not a live count: it does not tick
+down as you grade, and on a parent deck or `All due` it belongs to the whole
+subtree rather than to the card's deck in the breadcrumb. Under it, a hairline
+of progress through the session, `n/total` answered — the total being the same
+entry snapshot — and the elapsed `m:ss`. The card sits in one box titled
+`question` on the front and `answer` on the back, with the card type named on
+the right; revealing keeps the question as a dim one-line recap above a rule.
+`1`–`4` grades, from a single row of `again` / `hard` / `good` / `easy`
+carrying the interval each would schedule, one entry per button the card
+actually offers. An image renders in its own pane beside the text, labelled
 with the graphics protocol and the source pixel size. Terminals shorter than
 20 rows drop the card's frame and move the `question` / `answer` word up into
 the status row.
@@ -41,8 +46,9 @@ Press `esc` while reviewing to drop back to the picker — it refreshes the due
 counts but keeps the tree's expanded shape and your place in it. Finishing a
 deck ends on a summary: cards answered, elapsed, average per card, and one
 bar per grade with its count and share of the session. A failed call to Anki
-shows as an `error` screen carrying Anki's own message, where `r` retries the
-connection and `q` quits.
+shows as an `error` screen carrying Anki's own message, where `q` quits and
+`r` retries — retry abandons the current card and returns to the picker, so
+an error raised mid-review is not resumable.
 
 See `config.example.toml` for keybindings and options; copy it to
 `~/.config/tanki/config.toml` to customize.
