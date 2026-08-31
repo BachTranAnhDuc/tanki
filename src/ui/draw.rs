@@ -90,7 +90,7 @@ pub fn draw<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>) {
     match &app.screen {
         Screen::Picker { .. } => draw_picker(frame, app, area),
         Screen::Review { .. } => draw_review(frame, app, area),
-        Screen::Done { reviewed } => {
+        Screen::Done { reviewed, .. } => {
             let msg = format!(
                 "Done — {reviewed} cards reviewed.\n\nPress esc to pick another deck, or q to exit."
             );

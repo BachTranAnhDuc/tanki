@@ -49,6 +49,8 @@ pub enum Screen {
     },
     Done {
         reviewed: u32,
+        elapsed: String,
+        grades: [u32; 4],
     },
     Error {
         message: String,
@@ -68,7 +70,7 @@ impl std::fmt::Debug for Screen {
             Screen::Review { card, side, .. } => {
                 write!(f, "Review(card={}, {side:?})", card.card_id)
             }
-            Screen::Done { reviewed } => write!(f, "Done({reviewed})"),
+            Screen::Done { reviewed, .. } => write!(f, "Done({reviewed})"),
             Screen::Error { message } => write!(f, "Error({message})"),
         }
     }
@@ -86,6 +88,14 @@ pub struct App<C: AnkiClient> {
     quit: bool,
     pub screen: Screen,
     pub reviewed: u32,
+    /// Cards due in the chosen subtree when the session started, from the
+    /// `DeckStat` rows the picker already fetched. `0` means unknown (the
+    /// synthetic "All due" row across a rebuilt tree), and the UI must then
+    /// show `reviewed` alone rather than `n/0`.
+    pub session_total: u32,
+    pub started: std::time::Instant,
+    /// Grade tallies indexed `ease - 1`, for the session summary.
+    pub grades: [u32; 4],
     pub scroll: u16,
     /// Tree shape and selection to restore when returning to the picker: the
     /// expanded paths plus the selected row index.
@@ -112,8 +122,15 @@ impl<C: AnkiClient> App<C> {
             audio: AudioPlayer::new(),
             deck_queue: Vec::new(),
             quit: false,
-            screen: Screen::Done { reviewed: 0 }, // replaced by start()
+            screen: Screen::Done {
+                reviewed: 0,
+                elapsed: String::new(),
+                grades: [0; 4],
+            }, // replaced by start()
             reviewed: 0,
+            session_total: 0,
+            started: std::time::Instant::now(),
+            grades: [0; 4],
             scroll: 0,
             saved_picker: None,
             image: None,
@@ -139,7 +156,7 @@ impl<C: AnkiClient> App<C> {
         if tree.is_empty() {
             // Nothing due anywhere: an empty picker has no row to act on, so
             // land directly on a coherent terminal state instead.
-            self.screen = Screen::Done { reviewed: 0 };
+            self.screen = self.done_screen();
             return Ok(());
         }
         self.screen = Screen::Picker { tree, selected: 0 };
@@ -215,12 +232,20 @@ impl<C: AnkiClient> App<C> {
                     // Remember the shape so `Back` can restore it after the
                     // rebuild that refreshes due counts.
                     self.saved_picker = Some((tree.expanded_paths(), *selected));
-                    Some(match row_at(&rows, *selected) {
+                    let row = row_at(&rows, *selected);
+                    // "All due" has no row of its own; sum the visible roots.
+                    let total = match row {
+                        Some(row) => row.due,
+                        None => rows.iter().filter(|r| r.depth == 0).map(|r| r.due).sum(),
+                    };
+                    let queue = Some(match row {
                         // Anki's `guiDeckReview` recurses into subdecks itself,
                         // so one qualified path covers the selected subtree.
                         Some(row) => vec![row.path.clone()],
                         None => tree.root_paths(),
-                    })
+                    });
+                    self.session_total = total;
+                    queue
                 }
                 _ => None,
             }
@@ -228,6 +253,9 @@ impl<C: AnkiClient> App<C> {
         if let Some(mut queue) = queue {
             queue.reverse(); // popped from the back
             self.deck_queue = queue;
+            self.started = std::time::Instant::now();
+            self.reviewed = 0;
+            self.grades = [0; 4];
             self.advance_deck_or_finish()?;
         }
         Ok(())
@@ -249,9 +277,7 @@ impl<C: AnkiClient> App<C> {
         let stats = self.client.deck_stats()?;
         let mut tree = DeckTree::build(&stats);
         if tree.is_empty() {
-            self.screen = Screen::Done {
-                reviewed: self.reviewed,
-            };
+            self.screen = self.done_screen();
             return Ok(());
         }
         let (expanded, selected) = self.saved_picker.take().unwrap_or_default();
@@ -274,9 +300,7 @@ impl<C: AnkiClient> App<C> {
             }
         }
         self.audio.stop();
-        self.screen = Screen::Done {
-            reviewed: self.reviewed,
-        };
+        self.screen = self.done_screen();
         Ok(())
     }
 
@@ -472,6 +496,9 @@ impl<C: AnkiClient> App<C> {
             return Ok(());
         }
         self.client.gui_answer_card(ease)?;
+        if let Some(slot) = self.grades.get_mut((ease as usize).saturating_sub(1)) {
+            *slot += 1;
+        }
         self.grade_advance()?;
         Ok(())
     }
@@ -486,6 +513,20 @@ impl<C: AnkiClient> App<C> {
             self.advance_deck_or_finish()?;
         }
         Ok(())
+    }
+
+    pub fn elapsed(&self) -> String {
+        format_elapsed(self.started.elapsed().as_secs())
+    }
+
+    /// One construction site for the terminal screen, so every path into Done
+    /// carries the same session summary.
+    fn done_screen(&self) -> Screen {
+        Screen::Done {
+            reviewed: self.reviewed,
+            elapsed: self.elapsed(),
+            grades: self.grades,
+        }
     }
 
     /// True while the reviewer should be typing an answer: the front of a
@@ -578,6 +619,11 @@ fn build_type_answer(
         supported(typeans::expected_answer(&fv.value))
     };
     (stripped, Some(state))
+}
+
+/// `m:ss`. Sessions run minutes, not hours, so no hour field.
+pub fn format_elapsed(secs: u64) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
 }
 
 #[cfg(test)]
@@ -761,7 +807,7 @@ mod tests {
         app.handle(Action::Reveal).unwrap(); // reveal
         app.handle(Action::Grade(4)).unwrap(); // grade -> no more cards
         match app.screen {
-            Screen::Done { reviewed } => assert_eq!(reviewed, 1),
+            Screen::Done { reviewed, .. } => assert_eq!(reviewed, 1),
             other => panic!("expected done, got {other:?}"),
         }
     }
@@ -771,7 +817,7 @@ mod tests {
         // deck present but nothing due (all counts zero)
         let app = app_with_decks(vec![deck("Spanish", 0)], vec![]);
         match app.screen {
-            Screen::Done { reviewed } => assert_eq!(reviewed, 0),
+            Screen::Done { reviewed, .. } => assert_eq!(reviewed, 0),
             ref other => panic!("expected Done, got {other:?}"),
         }
     }
@@ -1143,5 +1189,92 @@ mod tests {
         app.client.decks.clear();
         app.handle(Action::Back).unwrap();
         assert!(matches!(app.screen, Screen::Done { .. }));
+    }
+
+    #[test]
+    fn session_total_is_captured_from_the_selected_row() {
+        let decks = vec![DeckStat {
+            deck_id: 1,
+            name: "Spanish".into(),
+            new_count: 1,
+            learn_count: 1,
+            review_count: 1,
+        }];
+        let mut a = App::new(
+            FakeClient::new(decks, vec![some_card(1)]),
+            Config::default(),
+            std::path::PathBuf::from("/tmp"),
+        )
+        .unwrap();
+        a.start().unwrap();
+        a.handle(Action::ScrollDown).unwrap(); // move off "All due" onto Spanish
+        a.handle(Action::Reveal).unwrap(); // enter the deck
+        assert_eq!(a.session_total, 3, "3 due in Spanish at entry");
+    }
+
+    #[test]
+    fn grading_tallies_by_ease_and_counts_reviewed() {
+        let decks = vec![DeckStat {
+            deck_id: 1,
+            name: "Spanish".into(),
+            new_count: 0,
+            learn_count: 0,
+            review_count: 2,
+        }];
+        let mut a = App::new(
+            FakeClient::new(decks, vec![some_card(1), some_card(2)]),
+            Config::default(),
+            std::path::PathBuf::from("/tmp"),
+        )
+        .unwrap();
+        a.start().unwrap();
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap(); // front
+        a.handle(Action::Reveal).unwrap(); // back
+        a.handle(Action::Grade(1)).unwrap(); // again
+        a.handle(Action::Reveal).unwrap(); // back of card 2
+        a.handle(Action::Grade(3)).unwrap(); // good
+        assert_eq!(a.grades, [1, 0, 1, 0]);
+        assert_eq!(a.reviewed, 2);
+    }
+
+    #[test]
+    fn elapsed_formats_as_minutes_and_padded_seconds() {
+        assert_eq!(format_elapsed(0), "0:00");
+        assert_eq!(format_elapsed(9), "0:09");
+        assert_eq!(format_elapsed(59), "0:59");
+        assert_eq!(format_elapsed(60), "1:00");
+        assert_eq!(format_elapsed(671), "11:11");
+    }
+
+    #[test]
+    fn done_screen_carries_the_session_summary() {
+        let decks = vec![DeckStat {
+            deck_id: 1,
+            name: "Spanish".into(),
+            new_count: 0,
+            learn_count: 0,
+            review_count: 1,
+        }];
+        let mut a = App::new(
+            FakeClient::new(decks, vec![some_card(1), None]),
+            Config::default(),
+            std::path::PathBuf::from("/tmp"),
+        )
+        .unwrap();
+        a.start().unwrap();
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        a.handle(Action::Grade(4)).unwrap(); // easy; queue then runs dry -> Done
+        match &a.screen {
+            Screen::Done {
+                reviewed, grades, ..
+            } => {
+                assert_eq!(*reviewed, 1);
+                assert_eq!(*grades, [0, 0, 0, 1]);
+            }
+            other => panic!("expected Done, got {other:?}"),
+        }
     }
 }
