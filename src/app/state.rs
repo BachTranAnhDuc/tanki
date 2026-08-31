@@ -1400,6 +1400,35 @@ mod tests {
     }
 
     #[test]
+    fn session_total_survives_a_trip_back_to_the_picker() {
+        // design.md:129 asks for both halves: captured on entry *and* it
+        // survives `esc`. `return_to_picker` refetches the deck stats and
+        // rebuilds the tree, so a rebuild that also cleared the entry
+        // snapshot would leave the very next card's progress row reading
+        // `0` with no denominator and its queue split all zeroes.
+        let mut a = app_with_decks(
+            vec![deck("Spanish", 3), deck("Zulu", 9)],
+            vec![some_card(1), some_card(2)],
+        );
+        a.handle(Action::ScrollDown).unwrap(); // off "All due" onto Spanish
+        a.handle(Action::Reveal).unwrap();
+        assert_eq!(a.session_total, 3, "3 due in Spanish at entry");
+        assert_eq!((a.queue_new, a.queue_learn, a.queue_review), (0, 0, 3));
+
+        a.handle(Action::Back).unwrap();
+        assert!(
+            matches!(a.screen, Screen::Picker { .. }),
+            "esc must reach the picker"
+        );
+        assert_eq!(a.session_total, 3, "entry snapshot lost on the way back");
+        assert_eq!(
+            (a.queue_new, a.queue_learn, a.queue_review),
+            (0, 0, 3),
+            "entry queue split lost on the way back"
+        );
+    }
+
+    #[test]
     fn all_due_sums_the_session_total_and_queue_split() {
         let decks = vec![
             DeckStat {

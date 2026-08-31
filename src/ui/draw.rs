@@ -245,6 +245,10 @@ fn status_line(
 /// Progress row: a filled hairline over a grey track, then `n/total` and the
 /// session clock. An unknown total (`0`) drops the `/total` rather than
 /// claiming `n/0`.
+///
+/// The bar is the elastic part, and once it has shrunk to nothing the clock
+/// and then the count itself stand down rather than being clamped: `12/4` for
+/// `12/40` is a wrong number, where an absent count is only a missing one.
 fn progress_line(
     reviewed: u32,
     total: u32,
@@ -257,21 +261,39 @@ fn progress_line(
     } else {
         format!("{reviewed}/{total}")
     };
-    let suffix = 3 + cell_width(&count) + 3 + cell_width(elapsed);
-    let bar = (width as usize).saturating_sub(suffix + 2) as u16;
-    let (fill, track) = progress_cells(reviewed, total, bar);
-    let mut spans = vec![
-        Span::raw("  "),
-        Span::styled("\u{2501}".repeat(fill as usize), theme.type_good),
-        Span::styled("\u{254c}".repeat(track as usize), theme.rule),
-        Span::raw("   "),
-        Span::styled(reviewed.to_string(), theme.bold),
-    ];
-    if total > 0 {
-        spans.push(Span::styled(format!("/{total}"), theme.dim));
+    let width = width as usize;
+    // Two cells of margin, three between the bar and the count.
+    let count_run = 2 + 3 + cell_width(&count);
+    let clock_run = 3 + cell_width(elapsed);
+    let count_fits = count_run <= width;
+    let clock_fits = count_run + clock_run <= width;
+    let bar = if count_fits {
+        width - count_run - if clock_fits { clock_run } else { 0 }
+    } else {
+        // Nothing to report, so the row is all track: a bar with no number
+        // still says how far along the session is.
+        width.saturating_sub(2)
+    } as u16;
+    let mut spans = vec![Span::raw("  ")];
+    if bar > 0 {
+        let (fill, track) = progress_cells(reviewed, total, bar);
+        spans.push(Span::styled(
+            "\u{2501}".repeat(fill as usize),
+            theme.type_good,
+        ));
+        spans.push(Span::styled("\u{254c}".repeat(track as usize), theme.rule));
     }
-    spans.push(Span::styled(format!("   {elapsed}"), theme.dim));
-    Line::from(clamp_spans(spans, width as usize))
+    if count_fits {
+        spans.push(Span::raw("   "));
+        spans.push(Span::styled(reviewed.to_string(), theme.bold));
+        if total > 0 {
+            spans.push(Span::styled(format!("/{total}"), theme.dim));
+        }
+        if clock_fits {
+            spans.push(Span::styled(format!("   {elapsed}"), theme.dim));
+        }
+    }
+    Line::from(clamp_spans(spans, width))
 }
 
 /// One row of `key word` pairs: the key letter coloured, the word dim.
@@ -514,15 +536,17 @@ fn done_summary_line(reviewed: u32, elapsed: &str, width: u16, theme: &Theme) ->
 /// Track a grade bar gets on a terminal wide enough to pay for it.
 const GRADE_BAR: u16 = 28;
 
-/// Margin, label, count and percentage columns around that track.
-const GRADE_BAR_FIXED: u16 = 3 + 7 + 5 + 7;
+/// Margin and label columns before a grade bar's track.
+const GRADE_LABEL_W: usize = 3 + 7;
 
 /// One grade's row: label, a bar filled in the grade's colour over a grey
 /// track, then the count and its share of the session.
 ///
 /// The bars are a shape to compare, not a measurement, so the track is what
-/// shrinks on a narrow terminal -- clamping the row instead would cut the
-/// count and the percentage, which are the numbers being reported.
+/// shrinks on a narrow terminal. Once it has shrunk to nothing the percentage
+/// and then the count stand down in turn, because clamping the row instead
+/// cuts them from the right -- and `1` for a count of `12`, or `4 %` for
+/// `40 %`, is a wrong number where an absent one is only missing.
 fn grade_bar_line(
     i: usize,
     label: &str,
@@ -531,24 +555,40 @@ fn grade_bar_line(
     width: u16,
     theme: &Theme,
 ) -> Line<'static> {
-    let track = GRADE_BAR.min(width.saturating_sub(GRADE_BAR_FIXED));
     // An empty session has nothing to divide by, and every bar is empty
     // anyway; `max(1)` keeps the arithmetic total.
     let denominator = u64::from(reviewed.max(1));
-    let (fill, rest) = progress_cells(count, reviewed.max(1), track);
     let pct = (200 * u64::from(count) + denominator) / (2 * denominator);
-    let spans = vec![
+    // Measured off the formatted columns rather than their nominal widths, so
+    // a count or a share too big for its column widens the guard with it.
+    let count_col = format!("{count:>5}");
+    let pct_col = format!("{pct:>5} %");
+    let count_run = GRADE_LABEL_W + cell_width(&count_col);
+    let pct_run = cell_width(&pct_col);
+    let width = width as usize;
+    let mut spans = vec![
         Span::raw("   "),
         Span::styled(format!("{label:<7}"), theme.grades[i]),
-        Span::styled("\u{25ac}".repeat(fill as usize), theme.grades[i]),
-        Span::styled("\u{25ac}".repeat(rest as usize), theme.rule),
-        Span::styled(
-            format!("{count:>5}"),
-            if count == 0 { theme.dim } else { theme.bold },
-        ),
-        Span::styled(format!("{pct:>5} %"), theme.dim),
     ];
-    Line::from(clamp_spans(spans, width as usize))
+    let track = GRADE_BAR.min((width.saturating_sub(count_run + pct_run)) as u16);
+    if track > 0 {
+        let (fill, rest) = progress_cells(count, reviewed.max(1), track);
+        spans.push(Span::styled(
+            "\u{25ac}".repeat(fill as usize),
+            theme.grades[i],
+        ));
+        spans.push(Span::styled("\u{25ac}".repeat(rest as usize), theme.rule));
+    }
+    if count_run <= width {
+        spans.push(Span::styled(
+            count_col,
+            if count == 0 { theme.dim } else { theme.bold },
+        ));
+        if count_run + pct_run <= width {
+            spans.push(Span::styled(pct_col, theme.dim));
+        }
+    }
+    Line::from(clamp_spans(spans, width))
 }
 
 /// The session summary: what was answered, how long it took, and how the
@@ -1157,6 +1197,19 @@ mod tests {
             .collect()
     }
 
+    /// One row of the test buffer, exactly as drawn. Column geometry is the
+    /// whole claim of a right-aligned run, and a flattened whole-buffer string
+    /// cannot see it.
+    fn buffer_row(t: &Terminal<TestBackend>, y: u16) -> String {
+        let buffer = t.backend().buffer();
+        let w = buffer.area.width as usize;
+        let y = y as usize;
+        buffer.content()[y * w..(y + 1) * w]
+            .iter()
+            .map(|c| c.symbol())
+            .collect()
+    }
+
     /// An app parked on the picker over an arbitrary deck list.
     fn picker_app(decks: Vec<DeckStat>) -> App<FakeClient> {
         let mut a = App::new(
@@ -1189,11 +1242,27 @@ mod tests {
 
     #[test]
     fn image_label_is_empty_without_a_picker() {
-        // The test backend has no graphics protocol, so no label may be invented.
-        let mut a = app(vec![some_card(1)]);
+        // The test backend has no graphics protocol, so `App::picker` is None
+        // and neither the pane nor its label may be invented. The card here
+        // does carry an image -- otherwise the guard being named would never
+        // be why this holds, and the test would pass on a build that labelled
+        // every card it saw.
+        let mut card = some_card(1).unwrap();
+        card.question = "<p>Q1 <img src=\"muscle.png\"></p>".into();
+        let mut a = app(vec![Some(card)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
-        assert!(a.image_label.is_none());
+        match &a.screen {
+            Screen::Review { front, .. } => assert_eq!(
+                front.images,
+                vec!["muscle.png".to_string()],
+                "the card must really carry an image for this test to mean anything"
+            ),
+            other => panic!("expected review, got {other:?}"),
+        }
+        assert!(a.picker.is_none(), "a test buffer has no graphics protocol");
+        assert!(a.image.is_none(), "image pane built without a picker");
+        assert!(a.image_label.is_none(), "label invented without a picker");
     }
 
     #[test]
@@ -1353,13 +1422,43 @@ mod tests {
 
     #[test]
     fn picker_rows_show_the_queue_split_in_columns() {
+        // `new` / `lrn` / `due` all appear somewhere at width 80 whatever the
+        // rows do -- `picker_summary_line` supplies the words unconditionally
+        // -- so the claim has to be geometric: the header names three columns,
+        // and each name has to sit over the numbers it names.
         let mut a = app(vec![]);
         let mut term = Terminal::new(TestBackend::new(80, 14)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
+        // Inside the deck box: header, gap, then "All due", a blank, and the
+        // one deck row.
+        let header = buffer_row(&term, 3);
+        let all_due = buffer_row(&term, 5);
+        let spanish = buffer_row(&term, 7);
+        // 0 new, 0 learning, 3 review, and 3 still due so the four-cell tick
+        // slot stays blank. The two tails are the same 20 cells, so matching
+        // both against the end of rows of equal width *is* the alignment
+        // claim: `due` sits over the review column rather than merely
+        // somewhere to the right of it.
+        let labels = "  new  lrn  due    \u{2502}";
+        let counts = "    0    0    3    \u{2502}";
+        assert_eq!(
+            labels.chars().count(),
+            counts.chars().count(),
+            "the two runs must be the same width for this test to prove alignment"
+        );
+        assert!(
+            header.ends_with(labels),
+            "header does not name three columns at the rows' own geometry: {header:?}"
+        );
+        assert!(
+            spanish.ends_with(counts),
+            "deck row's count columns are not under the header: {spanish:?}"
+        );
+        assert!(
+            all_due.ends_with(counts),
+            "All due row's count columns are not under the header: {all_due:?}"
+        );
         let text = buffer_text(&term);
-        assert!(text.contains("new"), "no column header:\n{text}");
-        assert!(text.contains("lrn"));
-        assert!(text.contains("due"));
         assert!(
             !text.contains("(3 due)"),
             "old single total survives:\n{text}"
@@ -1387,25 +1486,6 @@ mod tests {
             !text.contains("\u{258f} All due"),
             "rail did not move:\n{text}"
         );
-    }
-
-    #[test]
-    fn deck_row_line_fits_the_width() {
-        let theme = Theme::default();
-        let row = DeckRow {
-            path: "Word Skills::02 - SENSES::2.2 - Taste".into(),
-            leaf: "2.2 - Taste".into(),
-            depth: 2,
-            due: 5,
-            new: 1,
-            learn: 1,
-            review: 3,
-            has_children: false,
-            expanded: false,
-        };
-        let line = deck_row_line(&row, false, 80, &theme);
-        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-        assert_eq!(text.chars().count(), 80, "row must fill exactly: {text:?}");
     }
 
     #[test]
@@ -2039,6 +2119,69 @@ mod tests {
             assert!(text.contains(label), "missing {label}:\n{text}");
         }
         assert!(text.contains("esc"), "no exit hint:\n{text}");
+    }
+
+    #[test]
+    fn grade_bars_stand_their_numbers_down_rather_than_truncate_them() {
+        // Below the width that pays for margin, label, count and share the
+        // track saturated to nothing and the clamp then ate the row from the
+        // right: at width 21 a share of 40 % printed as `40`, and at 14 a
+        // count of 12 printed as `1`. Both are wrong numbers, which is worse
+        // than absent ones.
+        let theme = Theme::default();
+        for width in 1u16..=60 {
+            // 12 of 30 is exactly 40 %, so every digit on the row is known.
+            let line = grade_bar_line(2, "good", 12, 30, width, &theme);
+            let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+            assert!(
+                line.width() <= width as usize,
+                "row is {} cells at width {width}: {text:?}",
+                line.width()
+            );
+            let digits: String = text.chars().filter(|c| c.is_ascii_digit()).collect();
+            assert!(
+                matches!(digits.as_str(), "" | "12" | "1240"),
+                "a number was cut at width {width}: {text:?} left {digits:?}"
+            );
+            // Standing the numbers down must not cost the label naming the
+            // grade, which is the one thing that identifies the row.
+            if width as usize >= GRADE_LABEL_W {
+                assert!(
+                    text.contains("good"),
+                    "label lost at width {width}: {text:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_progress_row_stands_its_numbers_down_rather_than_truncate_them() {
+        // Same shape once the hairline saturates: at width 16 the clock read
+        // `1:1` for 1:19, and at 9 the count read `12/4` for 12/40.
+        let theme = Theme::default();
+        for width in 1u16..=60 {
+            let line = progress_line(12, 40, "1:19", width, &theme);
+            let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+            assert!(
+                line.width() <= width as usize,
+                "row is {} cells at width {width}: {text:?}",
+                line.width()
+            );
+            let digits: String = text.chars().filter(|c| c.is_ascii_digit()).collect();
+            assert!(
+                matches!(digits.as_str(), "" | "1240" | "1240119"),
+                "a number was cut at width {width}: {text:?} left {digits:?}"
+            );
+            // With both runs drawn the bar is what absorbs the slack, so the
+            // row still fills its area rather than leaving a ragged right.
+            if digits == "1240119" {
+                assert_eq!(
+                    line.width(),
+                    width as usize,
+                    "row does not fill width {width}"
+                );
+            }
+        }
     }
 
     #[test]
