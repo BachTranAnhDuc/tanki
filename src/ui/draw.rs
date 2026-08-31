@@ -1931,6 +1931,12 @@ mod tests {
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
         assert!(text.contains("1 card"), "no card count:\n{text}");
+        // `"1 card"` is a prefix of `"1 cards"`, so the count assertion alone
+        // cannot see the plural: pin it from the other side.
+        assert!(
+            !text.contains("1 cards"),
+            "plural noun on a single card:\n{text}"
+        );
         for label in ["again", "hard", "good", "easy"] {
             assert!(text.contains(label), "missing {label}:\n{text}");
         }

@@ -190,11 +190,20 @@ impl<C: AnkiClient> App<C> {
                     // `r` re-asks Anki: the fix for a failed action is
                     // usually on the Anki side, and a finished session's
                     // counts are stale the moment another client grades.
+                    // The card being abandoned is torn down first, exactly as
+                    // `esc` does -- an error can be raised mid-review, with a
+                    // clip playing and Anki parked in its own reviewer, and a
+                    // retry must not carry either of them onto the next
+                    // screen. Unlike `esc` it rebuilds the tree from scratch:
+                    // the saved shape belongs to the session being abandoned.
                     // A retry that fails again propagates, and the event
                     // loop turns that into a fresh `Error` with the new
                     // message -- the reviewer stays here and can press `r`
                     // again.
-                    Action::Replay => self.start()?,
+                    Action::Replay => {
+                        self.leave_card();
+                        self.start()?
+                    }
                     Action::Reveal => self.quit = true,
                     _ => {}
                 },
@@ -295,11 +304,12 @@ impl<C: AnkiClient> App<C> {
         Ok(())
     }
 
-    /// Abandons the current card and rebuilds the picker. Counts are refetched,
-    /// because grading has changed them, but the tree's expanded shape and
-    /// selection are restored so the reviewer keeps their place in a 100-deck
-    /// hierarchy.
-    fn return_to_picker(&mut self) -> Result<()> {
+    /// Drops everything the card on screen owns: its audio, its image, the
+    /// rest of the deck queue, and Anki's own reviewer. Both ways out of a
+    /// session go through here -- `esc` back to the picker and `r` to retry --
+    /// so neither can leave a clip playing behind the next screen or the
+    /// desktop UI parked on a card nobody is looking at.
+    fn leave_card(&mut self) {
         self.audio.stop();
         self.image = None;
         self.image_label = None;
@@ -308,6 +318,14 @@ impl<C: AnkiClient> App<C> {
         // Best-effort: leaving Anki's own reviewer keeps the desktop UI in step,
         // but failing to is no reason to trap the reviewer on this card.
         let _ = self.client.gui_deck_browser();
+    }
+
+    /// Abandons the current card and rebuilds the picker. Counts are refetched,
+    /// because grading has changed them, but the tree's expanded shape and
+    /// selection are restored so the reviewer keeps their place in a 100-deck
+    /// hierarchy.
+    fn return_to_picker(&mut self) -> Result<()> {
+        self.leave_card();
 
         let stats = self.client.deck_stats()?;
         let mut tree = DeckTree::build(&stats);
@@ -1402,6 +1420,33 @@ mod tests {
         assert!(
             matches!(a.screen, Screen::Picker { .. }),
             "retry must reach the picker"
+        );
+    }
+
+    /// An error can be raised mid-review, so the retry that follows it is
+    /// abandoning a card: the clip must stop, the image pane must go, and
+    /// Anki's own reviewer must be left behind -- the same teardown `esc`
+    /// does.
+    #[test]
+    fn replay_tears_down_the_abandoned_card() {
+        let mut a = app_with(vec![some_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap(); // enter review
+        a.image_label = Some("halfblocks \u{b7} 8\u{d7}8".into());
+        a.screen = Screen::Error {
+            message: "boom".into(),
+        };
+        let browsed = *a.client.deck_browser_calls.borrow();
+        a.handle(Action::Replay).unwrap();
+        assert!(
+            matches!(a.screen, Screen::Picker { .. }),
+            "retry must reach the picker"
+        );
+        assert!(a.image_label.is_none(), "image pane survived the retry");
+        assert_eq!(
+            *a.client.deck_browser_calls.borrow(),
+            browsed + 1,
+            "retry left Anki parked in its reviewer"
         );
     }
 }
