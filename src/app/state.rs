@@ -107,6 +107,10 @@ pub struct App<C: AnkiClient> {
     /// expanded paths plus the selected row index.
     saved_picker: Option<(Vec<String>, usize)>,
     pub image: Option<ratatui_image::protocol::StatefulProtocol>,
+    /// Protocol and pixel size of the image currently held in `image`, for the
+    /// image pane's frame. Kept in lockstep with `image`: a label without an
+    /// image would render a claim about a picture that is not there.
+    pub image_label: Option<String>,
     pub picker: Option<ratatui_image::picker::Picker>,
 }
 
@@ -143,6 +147,7 @@ impl<C: AnkiClient> App<C> {
             scroll: 0,
             saved_picker: None,
             image: None,
+            image_label: None,
             picker: None,
         })
     }
@@ -289,6 +294,7 @@ impl<C: AnkiClient> App<C> {
     fn return_to_picker(&mut self) -> Result<()> {
         self.audio.stop();
         self.image = None;
+        self.image_label = None;
         self.scroll = 0;
         self.deck_queue.clear();
         // Best-effort: leaving Anki's own reviewer keeps the desktop UI in step,
@@ -343,9 +349,12 @@ impl<C: AnkiClient> App<C> {
             self.audio.play_all(&self.media_dir, &front.audio);
         }
         self.image = None;
+        self.image_label = None;
         if let (Some(picker), Some(file)) = (self.picker.as_mut(), front.images.first()) {
             if let Ok(img) = crate::media::load_image(&self.media_dir, file) {
+                let label = image_pane_label(picker, &img);
                 self.image = Some(picker.new_resize_protocol(img));
+                self.image_label = Some(label);
             }
         }
         self.screen = Screen::Review {
@@ -475,9 +484,12 @@ impl<C: AnkiClient> App<C> {
 
             let back = render_side(&answer_html, &self.theme, &self.highlighter, &self.classes);
             self.image = None;
+            self.image_label = None;
             if let (Some(picker), Some(file)) = (self.picker.as_mut(), back.images.first()) {
                 if let Ok(img) = crate::media::load_image(&self.media_dir, file) {
+                    let label = image_pane_label(picker, &img);
                     self.image = Some(picker.new_resize_protocol(img));
+                    self.image_label = Some(label);
                 }
             }
             let back_only: Vec<String> = back
@@ -647,6 +659,14 @@ pub fn format_elapsed(secs: u64) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
+/// `"kitty · 480×320"`: the graphics protocol in play plus the image's true
+/// pixel size, measured before the protocol resizes it for the cell grid.
+/// `ProtocolType` has no `Display`, so its `Debug` name is lowercased.
+fn image_pane_label(picker: &ratatui_image::picker::Picker, img: &image::DynamicImage) -> String {
+    let protocol = format!("{:?}", picker.protocol_type()).to_lowercase();
+    format!("{protocol} \u{b7} {}\u{d7}{}", img.width(), img.height())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -662,6 +682,16 @@ mod tests {
             learn_count: 0,
             review_count: review,
         }
+    }
+
+    #[test]
+    fn image_pane_label_names_the_protocol_and_the_pixel_size() {
+        let picker = ratatui_image::picker::Picker::halfblocks();
+        let img = image::DynamicImage::new_rgb8(480, 320);
+        assert_eq!(
+            image_pane_label(&picker, &img),
+            "halfblocks \u{b7} 480\u{d7}320"
+        );
     }
 
     fn app_with(queue: Vec<Option<CurrentCard>>) -> App<FakeClient> {

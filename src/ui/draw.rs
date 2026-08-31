@@ -593,9 +593,37 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
         body,
     );
 
+    // The image is a pane of its own, not card chrome, so it keeps its frame
+    // even in the compact layout where the card has none. Grey border, grey
+    // label; the picture supplies all the colour this region needs.
     if let (Some(img_area), Some(proto)) = (image_area, app.image.as_mut()) {
-        let widget = ratatui_image::StatefulImage::new();
-        frame.render_stateful_widget(widget, img_area, proto);
+        let mut block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(ratatui::widgets::BorderType::Rounded)
+            .border_style(theme.rule)
+            .title(Line::from(vec![
+                Span::styled("\u{2500} ", theme.rule),
+                Span::styled("image", theme.dim),
+                Span::raw(" "),
+            ]));
+        // Two titles on one edge: the protocol/size label is dropped rather
+        // than left to collide with `image` on a narrow pane.
+        if let Some(label) = app.image_label.as_deref() {
+            let needed = 8 + label.chars().count() + 3 + 2;
+            if img_area.width as usize >= needed {
+                block = block.title_top(
+                    Line::from(vec![
+                        Span::raw(" "),
+                        Span::styled(label.to_string(), theme.dim),
+                        Span::styled(" \u{2500}", theme.rule),
+                    ])
+                    .right_aligned(),
+                );
+            }
+        }
+        let inner = block.inner(img_area);
+        frame.render_widget(block, img_area);
+        frame.render_stateful_widget(ratatui_image::StatefulImage::new(), inner, proto);
     }
 
     // Type-answer strip: input line (front) or provided/correct diff (back).
@@ -693,6 +721,15 @@ mod tests {
     }
 
     #[test]
+    fn image_label_is_empty_without_a_picker() {
+        // The test backend has no graphics protocol, so no label may be invented.
+        let mut a = app(vec![some_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        assert!(a.image_label.is_none());
+    }
+
+    #[test]
     fn picker_lists_deck_names() {
         let mut a = app(vec![]);
         let mut term = Terminal::new(TestBackend::new(60, 12)).unwrap();
@@ -700,6 +737,47 @@ mod tests {
         let text = buffer_text(&term);
         assert!(text.contains("All due"));
         assert!(text.contains("Spanish"));
+    }
+
+    /// Puts the app on a review card with an image pane, using halfblocks so
+    /// the pane renders into a plain test buffer.
+    fn app_with_image() -> App<FakeClient> {
+        let mut a = app(vec![some_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        let picker = ratatui_image::picker::Picker::halfblocks();
+        a.image = Some(picker.new_resize_protocol(image::DynamicImage::new_rgb8(8, 8)));
+        a.image_label = Some("halfblocks \u{b7} 8\u{d7}8".into());
+        a.picker = Some(picker);
+        a
+    }
+
+    #[test]
+    fn image_pane_is_framed_and_labelled() {
+        let mut a = app_with_image();
+        let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("image"), "pane title missing:\n{text}");
+        assert!(
+            text.contains("halfblocks \u{b7} 8\u{d7}8"),
+            "protocol/size label missing:\n{text}"
+        );
+    }
+
+    #[test]
+    fn narrow_image_pane_drops_the_label_but_keeps_the_title() {
+        // Two titles on one short edge would collide; the label is the one
+        // that goes, never the `image` word that names the pane.
+        let mut a = app_with_image();
+        let mut term = Terminal::new(TestBackend::new(34, 24)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("image"), "pane title missing:\n{text}");
+        assert!(
+            !text.contains("halfblocks"),
+            "label should be dropped when it cannot fit:\n{text}"
+        );
     }
 
     #[test]
