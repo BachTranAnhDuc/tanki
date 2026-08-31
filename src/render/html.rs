@@ -169,10 +169,19 @@ fn walk_ruled(
     }
 }
 
+/// Removes Anki's `[anki:play:q:0]` / `[anki:play:a:0]` audio placeholders.
+/// Modern Anki substitutes these for `[sound:…]` when it renders a card, and
+/// they are directives for its own player, not text to show the reviewer.
+fn strip_av_tags(text: &str) -> std::borrow::Cow<'_, str> {
+    static AV_TAG_RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"\[anki:play:[^\]]*\]").unwrap());
+    AV_TAG_RE.replace_all(text, "")
+}
+
 fn walk(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
     match node.value() {
         Node::Text(t) => {
-            let collapsed = collapse_ws(t);
+            let collapsed = collapse_ws(&strip_av_tags(t));
             ctx.push_span(&collapsed, style);
         }
         Node::Element(el) => {
@@ -221,10 +230,11 @@ fn walk(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
                     }
                 }
                 _ => {
-                    // A class rule may force a block, but a block-level tag
-                    // stays a block whether or not its class is in the table.
+                    // A class rule may force a block, and `inline` may cancel
+                    // the one a block-level tag would otherwise imply.
+                    let tag_is_block = matches!(name, "p" | "div" | "h1" | "h2" | "h3" | "li");
                     let block = rule.is_some_and(|r| r.block)
-                        || matches!(name, "p" | "div" | "h1" | "h2" | "h3" | "li");
+                        || (tag_is_block && !rule.is_some_and(|r| r.inline));
                     walk_ruled(node, style, ctx, rule, block, name == "li");
                 }
             }
@@ -441,10 +451,34 @@ mod tests {
     }
 
     #[test]
+    fn anki_play_placeholders_are_not_shown() {
+        // Modern Anki rewrites `[sound:…]` to its own player directive when it
+        // renders a card; showing it verbatim leaks internals into the body.
+        let r = render("<p>answer [anki:play:a:0] tail</p>");
+        assert_eq!(plain(&r), "answer tail");
+    }
+
+    #[test]
+    fn stray_prompt_mark_is_dropped() {
+        let r = render(r#"<p><span class="prompt-mark">&rsaquo;</span>body</p>"#);
+        assert_eq!(plain(&r), "body");
+    }
+
+    #[test]
     fn prompt_row_is_dropped_so_no_stray_marker() {
         let r = render(
             r#"<div class="cloze-text">sentence</div><div class="prompt-row"><span class="prompt-mark">&rsaquo;</span><div class="input-wrap"></div></div>"#,
         );
         assert_eq!(plain(&r), "sentence");
+    }
+
+    #[test]
+    fn breadcrumb_marker_stays_on_its_text_line() {
+        // `.breadcrumb-text` is a `<div>`; without the `inline` rule the marker
+        // and the title render on two separate lines.
+        let r = render(
+            r#"<div class="law-breadcrumb"><span class="breadcrumb-mark">&rsaquo;</span><div class="breadcrumb-text">Law 1</div></div>"#,
+        );
+        assert_eq!(plain(&r), "\u{203a} Law 1");
     }
 }

@@ -28,6 +28,10 @@ pub struct ClassRule {
     pub block: bool,
     /// Emit [`RULE_SENTINEL`] as its own line.
     pub rule: bool,
+    /// Suppress the block break a block-level tag would otherwise imply.
+    /// Templates routinely use `<div>` for runs meant to stay on one line, so
+    /// without this a breadcrumb's marker and its text land on separate lines.
+    pub inline: bool,
     pub uppercase: bool,
     pub style: Style,
     pub prefix: String,
@@ -51,6 +55,11 @@ impl ClassRule {
 
     fn block(mut self) -> ClassRule {
         self.block = true;
+        self
+    }
+
+    fn inline(mut self) -> ClassRule {
+        self.inline = true;
         self
     }
 
@@ -82,6 +91,7 @@ pub struct StyleOverride {
     pub suffix: Option<String>,
     pub hidden: Option<bool>,
     pub block: Option<bool>,
+    pub inline: Option<bool>,
 }
 
 impl StyleOverride {
@@ -124,6 +134,9 @@ impl StyleOverride {
         }
         if let Some(block) = self.block {
             rule.block = block;
+        }
+        if let Some(inline) = self.inline {
+            rule.inline = inline;
         }
         Ok(())
     }
@@ -174,6 +187,19 @@ fn builtin(theme: &Theme) -> Vec<(String, ClassRule)> {
 
     push("hidden-audio", ClassRule::hidden());
     push("prompt-row", ClassRule::hidden());
+    // A breadcrumb's `›` is meaningful, unlike the input prompt's: keep it, and
+    // keep its text on the same line even though the template uses a `<div>`.
+    push(
+        "breadcrumb-mark",
+        ClassRule::styled(theme.dim).affix("", " "),
+    );
+    push("breadcrumb-text", ClassRule::default().inline());
+    push("law-breadcrumb", ClassRule::default().block());
+    // Templates outside the cloze-vocab family put the `›` prompt glyph outside
+    // any `.prompt-row`, where it renders as a stray character: tanki draws its
+    // own input strip, so the glyph never has anything to mark.
+    push("prompt-mark", ClassRule::hidden());
+    push("input-wrap", ClassRule::hidden());
     push("audio-link", ClassRule::hidden());
     // The row's only child is the hidden link, so the prefix stands alone and
     // still signals that the card carries audio.
