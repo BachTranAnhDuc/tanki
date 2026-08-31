@@ -34,6 +34,9 @@ collection (106 decks, three levels deep, cloze-based english decks authored in
 | `CurrentCard` already carries `cardId` | `src/anki/types.rs:14` |
 | Script/hidden text leaks into the TUI | `src/render/html.rs:125` falls through to `descend`, so `<script>` text nodes and `.hidden-audio` (`[sound:…mp3]`) render as visible text; `<hr>` silently vanishes |
 | Live cloze note shape | Note 1777441442174: `Text = "And the coffee afterwards was a bit {{c1::weak}}."` |
+| Chips are space-separated, not glued | `collapse_ws` (`src/render/html.rs:180`) turns inter-tag whitespace into one space, so `2.2 Taste Word Skills adjective` reads as prose — the defect is indistinguishability from body text, not missing separators |
+| Grade buttons 2-4 are clipped today | `src/ui/draw.rs:206-209` pushes one `Line` per button into a `Constraint::Length(3)` footer whose inner height is 1; only `[1] Again` renders |
+| Header overflows 80 columns on deep paths | `src/ui/draw.rs:135` formats the full path plus hint: `Word Skills::02 - SENSES::2.2 - Taste` reaches ~84 cells |
 
 ## Key decisions
 
@@ -151,6 +154,8 @@ Built-in table, derived from the templates' CSS:
 |---|---|
 | `hidden-audio` | hidden — otherwise leaks `[sound:…mp3]` |
 | `prompt-row` | hidden — otherwise leaves a stray `›`, since `parse_type_field` strips only the token |
+| `audio-link` | hidden — a TUI has nothing to click |
+| `audio-row` | block, dim, `prefix "♪ r: replay"` — its only child is the hidden link, so the prefix stands alone and still signals that the card carries audio |
 | `chip--ref`, `chip--topic`, `chip--source`, `chip--pos`, `chip--register`, `chip` | dim, `prefix "["`, `suffix "] "` |
 | `cloze` | accent + bold |
 | `divider` | rule |
@@ -167,6 +172,31 @@ An unparseable colour is a startup `Error::Config` naming the class — loud at
 load, never a silent per-card fallback. Unknown class *names* are accepted, so
 future template classes can be styled without a tanki release.
 
+## 4. Layout fixes surfaced by the wireframe
+
+Both defects live on surfaces this work already touches, so they are in scope
+rather than deferred.
+
+**Grade footer.** `draw.rs:206-209` builds one `Line` per grade button, but the
+footer is `Constraint::Length(3)` — inner height 1 — so only `[1] Again <1m` is
+ever visible. Fix: join the buttons into a single `Line` of spans,
+`[1] Again <1m  [2] Hard <10m  [3] Good 1d  [4] Easy 4d`, which is 56 cells and
+fits 78. The `take(card.buttons.len())` guard stays.
+
+**Header truncation.** `draw.rs:135` formats the full deck path plus the hint;
+`Word Skills::02 - SENSES::2.2 - Taste` reaches ~84 cells and gets clipped on the
+right, losing the hint. Fix: truncate the *deck path* from the left with a
+leading `…` so the deepest, most informative segment survives, and size the
+truncation against the actual `chunks[0].width` so the hint is never lost.
+
+## Wireframe
+
+`2026-08-31-wireframe.html`, next to this document: six 80-column frames drawn
+with the box characters ratatui emits — picker collapsed, picker drilled to
+`2.2 - Taste`, review front with the live type box, review back with the
+`week`/`weak` diff, and the current-versus-target body render side by side.
+Deck names and counts are live; card content is note 1777441442174.
+
 ## Testing
 
 - `deck_tree`: fixtures mirroring live names — `Default` pruned;
@@ -182,7 +212,8 @@ future template classes can be styled without a tanki release.
 - `html`: script/style text absent; `hidden-audio` filename absent; `hr` emits the
   sentinel; chips bracketed and spaced; `section-label` uppercased; the existing
   `.cloze` test still passes.
-- `draw`: sentinel expands to body width.
+- `draw`: sentinel expands to body width; all four grade labels appear in an
+  80x30 `TestBackend` buffer; a deep deck path leaves the header hint intact.
 
 **Acceptance evidence is a live run**, not the unit tests: launch `tanki`, drill
 `Word Skills` → `02 - SENSES` → `2.2 - Taste`, type `weak`, confirm the diff and a

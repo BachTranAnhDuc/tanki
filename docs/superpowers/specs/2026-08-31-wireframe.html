@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>tanki — wireframe: deck tree, cloze type-in, card styling</title>
+<style>
+:root{--base:#1e1e2e;--surf:#313244;--text:#cdd6f4;--sub:#a6adc8;--ov:#6c7086;
+--mauve:#cba6f7;--green:#a6e3a1;--red:#f38ba8;--yellow:#f9e2af;--blue:#89b4fa;
+--peach:#fab387;--pink:#f5c2e7;--teal:#94e2d5}
+*{box-sizing:border-box}
+body{background:#11111b;color:var(--text);font-family:ui-sans-serif,system-ui,sans-serif;
+margin:0;padding:40px 32px 80px;line-height:1.5}
+h1{font-size:22px;margin:0 0 4px;font-weight:600}
+h2{font-size:15px;margin:44px 0 6px;font-weight:600;color:var(--mauve);
+border-bottom:1px solid var(--surf);padding-bottom:6px}
+p.lede{color:var(--sub);max-width:74ch;margin:0 0 8px;font-size:14px}
+p.note{color:var(--sub);max-width:88ch;font-size:13.5px;margin:10px 0 0}
+p.note b{color:var(--text);font-weight:600}
+code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.92em;color:var(--teal)}
+pre.term{background:var(--base);border:1px solid var(--surf);border-radius:6px;
+padding:14px 16px;overflow-x:auto;font-family:"JetBrains Mono","Fira Code",ui-monospace,monospace;
+font-size:13px;line-height:1.32;color:var(--text);margin:12px 0 0;
+font-variant-ligatures:none;letter-spacing:0}
+.b{color:var(--ov)}
+.ttl{color:var(--sub)}
+.hdr{background:var(--sub);color:var(--base);display:inline-block}
+.sel{background:var(--surf);color:#fff;font-weight:700;display:inline-block}
+.dim{color:var(--ov)}
+.chip{color:var(--ov)}
+.cloze{color:var(--mauve);font-weight:700}
+.rule{color:var(--surf)}
+.label{color:var(--peach);font-weight:700}
+.tip{color:var(--pink);font-weight:700}
+.bold{font-weight:700;color:#fff}
+.it{font-style:italic;color:var(--sub)}
+.link{color:var(--blue)}
+.good{color:var(--green)}
+.bad{color:var(--red);text-decoration:underline}
+.miss{color:var(--yellow);text-decoration:underline}
+.cur{background:var(--text);color:var(--base)}
+.leak{color:var(--red);background:rgba(243,139,168,.09)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+.two h3{font-size:13px;margin:0;color:var(--sub);font-weight:600;
+text-transform:uppercase;letter-spacing:.06em}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:99px;
+background:var(--surf);color:var(--sub);margin-left:8px;vertical-align:2px;font-weight:500}
+.bad-tag{background:rgba(243,139,168,.16);color:var(--red)}
+.good-tag{background:rgba(166,227,161,.16);color:var(--green)}
+</style></head><body>
+<h1>tanki — target result</h1>
+<p class="lede">Wireframe for the three changes in
+<code>docs/superpowers/specs/2026-08-31-deck-tree-cloze-typing-card-styles-design.md</code>.
+Every frame is 80 columns, drawn with the box characters ratatui actually emits.
+Content is real: deck names and counts from the live collection, card content from
+note <code>1777441442174</code> in <code>Word Skills::02 - SENSES::2.2 - Taste</code>.</p>
+
+<h2>1a · Deck picker, collapsed<span class="tag good-tag">new</span></h2>
+<pre class="term"><span class="b">┌</span><span class="ttl">Pick a deck  (j/k move · l/h expand · space select · q quit)</span><span class="b">──────────────────┐</span>
+<span class="b">│</span>  All due                                                                     <span class="b">│</span>
+<span class="b">│</span>  ▸ 48 Laws of Power                                                <span class="dim">(18 due)</span>  <span class="b">│</span>
+<span class="b">│</span>  ▸ Coding Interview Patterns                                       <span class="dim">(35 due)</span>  <span class="b">│</span>
+<span class="b">│</span>  ▸ JS Interview                                                    <span class="dim">(13 due)</span>  <span class="b">│</span>
+<span class="b">│</span>  ▸ Oxford Grammar                                                 <span class="dim">(185 due)</span>  <span class="b">│</span>
+<span class="b">│</span>  ▸ Phrasal Verbs and Idioms                                       <span class="dim">(205 due)</span>  <span class="b">│</span>
+<span class="b">│</span>  ▸ Rubik                                                           <span class="dim">(78 due)</span>  <span class="b">│</span>
+<span class="b">│</span>  ▸ The Daily Stoic                                                  <span class="dim">(4 due)</span>  <span class="b">│</span>
+<span class="b">│</span><span class="sel">▶ ▸ Word Skills                                                    (396 due)  </span><span class="b">│</span>
+<span class="b">└──────────────────────────────────────────────────────────────────────────────┘</span></pre>
+<p class="note">Opens on <b>9 rows</b> instead of today's 7 unreachable ones. Counts are
+ <code>DeckStat::total()</code>, which Anki already aggregates over subdecks — <b>Word Skills</b>
+ reads 396 because 286 new + 5 learning + 105 review sit under it. <code>▸</code> marks a node
+ with children; <code>space</code> on any row reviews that whole subtree.</p>
+<h2>1b · Deck picker, drilled into a leaf<span class="tag good-tag">new</span></h2>
+<pre class="term"><span class="b">┌</span><span class="ttl">Pick a deck  (j/k move · l/h expand · space select · q quit)</span><span class="b">──────────────────┐</span>
+<span class="b">│</span>  All due                                                                     <span class="b">│</span>
+<span class="b">│</span>  ▸ 48 Laws of Power                                                <span class="dim">(18 due)</span>  <span class="b">│</span>
+<span class="b">│</span>  ▸ Coding Interview Patterns                                       <span class="dim">(35 due)</span>  <span class="b">│</span>
+<span class="b">│</span>  ▸ JS Interview                                                    <span class="dim">(13 due)</span>  <span class="b">│</span>
+<span class="b">│</span>  ▸ Oxford Grammar                                                 <span class="dim">(185 due)</span>  <span class="b">│</span>
+<span class="b">│</span>  ▸ Phrasal Verbs and Idioms                                       <span class="dim">(205 due)</span>  <span class="b">│</span>
+<span class="b">│</span>  ▸ Rubik                                                           <span class="dim">(78 due)</span>  <span class="b">│</span>
+<span class="b">│</span>  ▸ The Daily Stoic                                                  <span class="dim">(4 due)</span>  <span class="b">│</span>
+<span class="b">│</span>  ▾ Word Skills                                                    <span class="dim">(396 due)</span>  <span class="b">│</span>
+<span class="b">│</span>    ▸ 01 - THE BODY                                                 <span class="dim">(28 due)</span>  <span class="b">│</span>
+<span class="b">│</span>    ▾ 02 - SENSES                                                   <span class="dim">(69 due)</span>  <span class="b">│</span>
+<span class="b">│</span>        2.1 - Hearing                                               <span class="dim">(12 due)</span>  <span class="b">│</span>
+<span class="b">│</span><span class="sel">▶       2.2 - Taste                                                 (15 due)  </span><span class="b">│</span>
+<span class="b">│</span>        2.3 - Sight                                                 <span class="dim">(11 due)</span>  <span class="b">│</span>
+<span class="b">│</span>        2.4 - Touch                                                 <span class="dim">(17 due)</span>  <span class="b">│</span>
+<span class="b">│</span>        2.5 - Smell                                                 <span class="dim">(14 due)</span>  <span class="b">│</span>
+<span class="b">│</span>    ▸ 03 - FEELINGS                                                 <span class="dim">(85 due)</span>  <span class="b">│</span>
+<span class="b">│</span>    ▸ 04 - CHARACTER                                                <span class="dim">(86 due)</span>  <span class="b">│</span>
+<span class="b">│</span>    ▸ 05 - RELATIONSHIPS                                           <span class="dim">(128 due)</span>  <span class="b">│</span>
+<span class="b">└──────────────────────────────────────────────────────────────────────────────┘</span></pre>
+<p class="note"><code>l</code> expanded <b>Word Skills</b> then <b>02 - SENSES</b>; selection sits on the
+ leaf <b>2.2 - Taste</b>. Two spaces of indent per level, leaves get no marker. All 106 decks are
+ reachable this way while at most ~20 rows are ever on screen. <code>h</code> on this leaf jumps
+ selection back up to <b>02 - SENSES</b>.</p>
+<h2>2a · Review front — cloze type-in<span class="tag good-tag">new</span></h2>
+<pre class="term"><span class="hdr"> …SENSES::2.2 - Taste  —  reviewed 3   [type answer · enter: check]             </span>
+<span class="b">┌</span><span class="ttl"></span><span class="b">──────────────────────────────────────────────────────────────────────────────┐</span>
+<span class="b">│</span><span class="chip">[2.2]</span> <span class="chip">[Taste]</span> <span class="chip">[Word Skills]</span> <span class="chip">[adjective]</span>                                       <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>And the coffee afterwards was a bit <span class="cloze">[...]</span>.                                    <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">└──────────────────────────────────────────────────────────────────────────────┘</span>
+<span class="b">┌</span><span class="ttl">type-answer</span><span class="b">───────────────────────────────────────────────────────────────────┐</span>
+<span class="b">│</span>&gt; wea<span class="cur">█</span>                                                                        <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">└──────────────────────────────────────────────────────────────────────────────┘</span>
+<span class="b">┌</span><span class="ttl"></span><span class="b">──────────────────────────────────────────────────────────────────────────────┐</span>
+<span class="b">│</span> enter: check answer                                                          <span class="b">│</span>
+<span class="b">└──────────────────────────────────────────────────────────────────────────────┘</span></pre>
+<p class="note">This card is <code>{{type:cloze:Text}}</code>, so today it shows
+ <i>"cloze type-in not yet supported"</i> and no input box. Here the box is live: the cloze renders
+ as <code>[...]</code> and the expected answer <code>weak</code> came from
+ <code>cardsInfo.ord = 0</code> → <code>{{c1::weak}}</code> in the note's <code>Text</code> field.
+ The header is <b>tail-truncated</b> — the full path
+ <code>Word Skills::02 - SENSES::2.2 - Taste</code> plus the hint runs to ~84 columns, so
+ <code>draw.rs:135</code> needs to keep the deepest, most informative end.</p>
+<h2>2b · Review back — diff plus styled body<span class="tag good-tag">new</span></h2>
+<pre class="term"><span class="hdr"> …SENSES::2.2 - Taste  —  reviewed 3   [1 Again · 2 Hard · 3 Good · 4 Easy]     </span>
+<span class="b">┌</span><span class="ttl"></span><span class="b">──────────────────────────────────────────────────────────────────────────────┐</span>
+<span class="b">│</span><span class="chip">[2.2]</span> <span class="chip">[Taste]</span> <span class="chip">[Word Skills]</span> <span class="chip">[adjective]</span>                                       <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>And the coffee afterwards was a bit <span class="cloze">weak</span>.                                     <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span><span class="dim">♪ r: replay</span>                                                                   <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span><span class="rule">──────────────────────────────────────────────────────────────────────────────</span><span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span><span class="label">TERM</span>  <span class="bold">weak</span>                                                                    <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>(of coffee, tea, etc.) containing too much water and not enough coffee,       <span class="b">│</span>
+<span class="b">│</span>tea, etc.                                                                     <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span><span class="label">ANT</span>  strong                                                                   <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span><span class="label">EXAMPLES</span>                                                                      <span class="b">│</span>
+<span class="b">│</span><span class="bold">weak</span><span class="it"> tea; </span><span class="bold">weak</span><span class="it"> beer</span>                                                           <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span><span class="tip">NOTE</span>                                                                          <span class="b">│</span>
+<span class="b">│</span>This food/drink sense is distinct from physical/moral weakness.               <span class="b">│</span>
+<span class="b">└──────────────────────────────────────────────────────────────────────────────┘</span>
+<span class="b">┌</span><span class="ttl">type-answer</span><span class="b">───────────────────────────────────────────────────────────────────┐</span>
+<span class="b">│</span>you     <span class="good">we</span><span class="bad">e</span><span class="good">k</span>                                                                  <span class="b">│</span>
+<span class="b">│</span>correct <span class="good">we</span><span class="miss">a</span><span class="good">k</span>                                                                  <span class="b">│</span>
+<span class="b">└──────────────────────────────────────────────────────────────────────────────┘</span>
+<span class="b">┌</span><span class="ttl">grade</span><span class="b">─────────────────────────────────────────────────────────────────────────┐</span>
+<span class="b">│</span> [1] Again &lt;1m  [2] Hard &lt;10m  [3] Good 1d  [4] Easy 4d                       <span class="b">│</span>
+<span class="b">└──────────────────────────────────────────────────────────────────────────────┘</span></pre>
+<p class="note">Typed <code>week</code> against <code>weak</code>: the <code>you</code> line marks the
+ extra <span style="color:var(--red)">e</span>, the <code>correct</code> line the missed
+ <span style="color:var(--yellow)">a</span> — the existing char diff, unchanged. Grade buttons are on
+ <b>one line</b>: <code>draw.rs:206</code> currently pushes one <code>Line</code> per button into a
+ <code>Length(3)</code> footer whose inner height is 1, so buttons 2-4 are clipped today. The template's
+ clickable <code>▸ play sentence</code> link becomes a dim <code>♪ r: replay</code> — a TUI has
+ nothing to click, but you still need to know the card carries audio. Body content overflows 20 rows
+ here; <code>j</code>/<code>k</code> scroll it.</p>
+<h2>3 · What the class map buys — same card, both renderers</h2>
+<div class="two">
+<div><h3>Today <span class="tag bad-tag">broken</span></h3><pre class="term"><span class="b">┌</span><span class="ttl"></span><span class="b">──────────────────────────────────────────────────────────────────────────────┐</span>
+<span class="b">│</span>2.2 Taste Word Skills adjective                                               <span class="b">│</span>
+<span class="b">│</span>And the coffee afterwards was a bit <span class="cloze">weak</span>.                                     <span class="b">│</span>
+<span class="b">│</span>weak                                                                          <span class="b">│</span>
+<span class="b">│</span>▸ play sentence                                                               <span class="b">│</span>
+<span class="b">│</span>Term weak                                                                     <span class="b">│</span>
+<span class="b">│</span>(of coffee, tea, etc.) containing too much water and not enough coffee,       <span class="b">│</span>
+<span class="b">│</span>tea, etc.                                                                     <span class="b">│</span>
+<span class="b">│</span>ANT strong                                                                    <span class="b">│</span>
+<span class="b">│</span>Examples                                                                      <span class="b">│</span>
+<span class="b">│</span><span class="bold">weak</span><span class="it"> tea; </span><span class="bold">weak</span><span class="it"> beer</span>                                                           <span class="b">│</span>
+<span class="b">│</span>Note                                                                          <span class="b">│</span>
+<span class="b">│</span>This food/drink sense is distinct from physical/moral weakness.               <span class="b">│</span>
+<span class="b">│</span><span class="leak">[sound:aw-text-and-the-coffee-afterwards-was-a-bit-weak-ef16c565ba.mp3]</span>       <span class="b">│</span>
+<span class="b">│</span><span class="leak">(function () { var termValue = document.getElementById("term-value"); var</span>     <span class="b">│</span>
+<span class="b">│</span><span class="leak">termRow = document.getElementById("term-row"); if (termValue &amp;&amp; termRow) { var</span><span class="b">│</span>
+<span class="b">│</span><span class="leak">term = (termValue.textContent || "").trim().toLowerCase(); var clozeEls =</span>     <span class="b">│</span>
+<span class="b">│</span><span class="leak">document.querySelectorAll(".cloze-text .cloze"); var matches =</span>                <span class="b">│</span>
+<span class="b">│</span><span class="leak">Array.prototype.some.call(clozeEls, function (el) { return (el.textContent ||</span> <span class="b">│</span>
+<span class="b">│</span><span class="leak">"").trim().toLowerCase() === term; }); if (term &amp;&amp; matches)</span>                   <span class="b">│</span>
+<span class="b">│</span><span class="leak">termRow.style.display = "none"; } })();</span>                                       <span class="b">│</span>
+<span class="b">└──────────────────────────────────────────────────────────────────────────────┘</span></pre></div>
+<div><h3>With the class map <span class="tag good-tag">target</span></h3><pre class="term"><span class="b">┌</span><span class="ttl"></span><span class="b">──────────────────────────────────────────────────────────────────────────────┐</span>
+<span class="b">│</span><span class="chip">[2.2]</span> <span class="chip">[Taste]</span> <span class="chip">[Word Skills]</span> <span class="chip">[adjective]</span>                                       <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>And the coffee afterwards was a bit <span class="cloze">weak</span>.                                     <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span><span class="dim">♪ r: replay</span>                                                                   <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span><span class="rule">──────────────────────────────────────────────────────────────────────────────</span><span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span><span class="label">TERM</span>  <span class="bold">weak</span>                                                                    <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span>(of coffee, tea, etc.) containing too much water and not enough coffee,       <span class="b">│</span>
+<span class="b">│</span>tea, etc.                                                                     <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span><span class="label">ANT</span>  strong                                                                   <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span><span class="label">EXAMPLES</span>                                                                      <span class="b">│</span>
+<span class="b">│</span><span class="bold">weak</span><span class="it"> tea; </span><span class="bold">weak</span><span class="it"> beer</span>                                                           <span class="b">│</span>
+<span class="b">│</span>                                                                              <span class="b">│</span>
+<span class="b">│</span><span class="tip">NOTE</span>                                                                          <span class="b">│</span>
+<span class="b">│</span>This food/drink sense is distinct from physical/moral weakness.               <span class="b">│</span>
+<span class="b">└──────────────────────────────────────────────────────────────────────────────┘</span></pre></div>
+</div>
+<p class="note">Left is what <code>html.rs:125</code>'s <code>_ =&gt; descend</code> fallthrough produces:
+the template's <code>&lt;script&gt;</code> body and the <code>.hidden-audio</code> holder's
+<code>[sound:…mp3]</code> filename render as visible text, <code>&lt;hr&gt;</code> vanishes, and chips,
+labels and prose are all one flat colour — <code>2.2 Taste Word Skills adjective</code> reads as a
+sentence rather than as metadata. Right: script and hidden subtrees skipped, <code>.divider</code> as a
+full-width rule, <code>.chip--*</code> bracketed and dim, <code>.section-label</code> uppercase peach,
+<code>.tip-label</code> pink, <code>.cloze</code> mauve bold.</p>
+<p class="note">Colours here are the built-in table's defaults; every row of it is overridable per class
+under <code>[styles."section-label"]</code> in <code>config.toml</code>.</p>
+</body></html>
