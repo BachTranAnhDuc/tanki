@@ -650,7 +650,10 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
-        assert!(text.contains("\u{276f} algo"), "no prompt+input:\n{text}");
+        assert!(
+            text.contains("\u{276f} algo\u{258f}"),
+            "no prompt+input+thin cursor:\n{text}"
+        );
         assert!(
             !text.contains("> algo"),
             "old ASCII prompt survives:\n{text}"
@@ -678,7 +681,10 @@ mod tests {
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
         assert!(text.contains("you"), "no typed label:\n{text}");
-        assert!(text.contains("ans"), "no expected label:\n{text}");
+        assert!(
+            text.contains("you  algoritm     ans  algorithm"),
+            "labels and diffs must share one row:\n{text}"
+        );
         assert!(!text.contains("correct"), "old label survives:\n{text}");
     }
 }
