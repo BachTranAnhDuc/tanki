@@ -18,8 +18,10 @@ pub fn image_area_and_body(area: Rect) -> (Rect, Rect) {
     (split[0], split[1])
 }
 
-/// Terminals shorter than this lose the card's frame and both gap rows.
-const COMPACT_ROWS: u16 = 26;
+/// Terminals shorter than this lose the card's frame and both gap rows. Seven
+/// rows of chrome plus a frame leave a 20-row terminal 11 rows of card, which
+/// is still worth framing; below that the frame is what the body needs back.
+const COMPACT_ROWS: u16 = 20;
 
 fn state_label(side: &Side) -> &'static str {
     match side {
@@ -63,12 +65,18 @@ fn card_block(side: &Side, chip: &str, theme: &Theme) -> Block<'static> {
         .borders(Borders::ALL)
         .border_type(ratatui::widgets::BorderType::Rounded)
         .border_style(theme.rule)
-        .title(Line::from(vec![Span::raw(" "), state, Span::raw(" ")]))
+        // ratatui starts a title one cell after the corner, so the leading
+        // `─` is what makes the frame read `╭─ question ─…` as drawn.
+        .title(Line::from(vec![
+            Span::styled("\u{2500} ", theme.rule),
+            state,
+            Span::raw(" "),
+        ]))
         .title_top(
             Line::from(vec![
                 Span::raw(" "),
                 Span::styled(chip.to_string(), theme.dim),
-                Span::raw(" "),
+                Span::styled(" \u{2500}", theme.rule),
             ])
             .right_aligned(),
         )
@@ -157,16 +165,18 @@ fn status_line(
         .map(|s| s.content.chars().count())
         .sum::<usize>();
     spans.extend(crumb);
-    spans.push(Span::raw(
-        " ".repeat(width.saturating_sub(used + counts_len + 2)),
-    ));
-    spans.push(Span::styled("new ", theme.dim));
-    spans.push(Span::styled(new.to_string(), theme.queue_new));
-    spans.push(Span::styled(" \u{b7} lrn ", theme.dim));
-    spans.push(Span::styled(learn.to_string(), theme.queue_learn));
-    spans.push(Span::styled(" \u{b7} due ", theme.dim));
-    spans.push(Span::styled(review.to_string(), theme.queue_review));
-    spans.push(Span::raw("  "));
+    // All or nothing: a clamped count run would render "due 33" as "due 3",
+    // and a wrong number is worse than an absent one.
+    if width >= used + counts_len + 2 {
+        spans.push(Span::raw(" ".repeat(width - used - counts_len - 2)));
+        spans.push(Span::styled("new ", theme.dim));
+        spans.push(Span::styled(new.to_string(), theme.queue_new));
+        spans.push(Span::styled(" \u{b7} lrn ", theme.dim));
+        spans.push(Span::styled(learn.to_string(), theme.queue_learn));
+        spans.push(Span::styled(" \u{b7} due ", theme.dim));
+        spans.push(Span::styled(review.to_string(), theme.queue_review));
+        spans.push(Span::raw("  "));
+    }
     Line::from(clamp_spans(spans, width))
 }
 
@@ -484,7 +494,9 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
         (Side::Back, Some(b)) => b.text.clone(),
         _ => front.text.clone(),
     };
-    let front_text = front.text.clone();
+    // Only the back recaps the question, and this is a deep clone on a 200 ms
+    // redraw loop, so the front must not pay for it.
+    let front_text = (*side == Side::Back).then(|| front.text.clone());
     // Measured before the split: a diff that cannot share one row takes two,
     // and that decides the strip's constraint.
     let strip = match type_answer {
@@ -567,10 +579,10 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
     };
 
     let mut lines = Vec::with_capacity(body_text.lines.len() + 2);
-    if side == Side::Back {
+    if let Some(question) = &front_text {
         // Revealing used to throw the question away; a dim recap and a rule
         // keep it above the answer.
-        lines.push(recap_line(&front_text, body.width, &theme));
+        lines.push(recap_line(question, body.width, &theme));
         lines.push(Line::from(Span::styled(RULE_SENTINEL, theme.rule)));
     }
     lines.extend(body_text.lines);
@@ -1011,6 +1023,18 @@ mod tests {
         let c = review_constraints(30, 1);
         assert_eq!(c.len(), 8, "status, bar, gap, card, gap, strip, rule, keys");
         assert_eq!(c[3], Constraint::Min(3), "the card takes the slack");
+        // A stacked diff must reserve both its rows: sizing the strip from
+        // `!strip.is_empty()` instead of its length clips the `ans` row.
+        assert_eq!(review_constraints(30, 2)[5], Constraint::Length(2));
+    }
+
+    #[test]
+    fn compact_drops_the_gaps_below_the_threshold_only() {
+        // At the threshold the framed list still fits; one row below it the
+        // card is worth more than the frame and both gaps.
+        assert_eq!(review_constraints(COMPACT_ROWS, 1).len(), 8);
+        assert_eq!(review_constraints(COMPACT_ROWS - 1, 1).len(), 6);
+        assert_eq!(review_constraints(COMPACT_ROWS - 1, 0).len(), 5);
     }
 
     #[test]
@@ -1034,6 +1058,15 @@ mod tests {
                     cells <= width as usize,
                     "status row is {cells} cells at width {width}"
                 );
+                // A count run that is drawn must be drawn whole: "due 3" for a
+                // deck with 33 due is a lie, where no counts at all is not.
+                let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+                if text.contains("due ") {
+                    assert!(
+                        text.contains("new 4 \u{b7} lrn 3 \u{b7} due 33"),
+                        "counts truncated at width {width}: {text:?}"
+                    );
+                }
             }
         }
     }
@@ -1075,5 +1108,62 @@ mod tests {
         for row in &rendered {
             assert!(row.chars().count() <= 80, "row overflows 80: {row:?}");
         }
+    }
+
+    /// A type card whose answer is far too long to share the strip's one row
+    /// with what was typed.
+    fn some_long_type_card(id: i64) -> Option<crate::anki::CurrentCard> {
+        let mut fields = std::collections::BTreeMap::new();
+        fields.insert(
+            "Answer".to_string(),
+            crate::anki::FieldValue {
+                value: LONG_ANSWER.into(),
+                order: 1,
+            },
+        );
+        Some(crate::anki::CurrentCard {
+            card_id: id,
+            question: "<p>Recite: [[type:Answer]]</p>".into(),
+            answer: format!("<p>{LONG_ANSWER} [[type:Answer]]</p>"),
+            deck_name: "Deck".into(),
+            buttons: vec![1, 2, 3, 4],
+            next_reviews: vec!["<1m".into(), "<10m".into(), "1d".into(), "4d".into()],
+            fields,
+            model_name: "Typing".into(),
+        })
+    }
+
+    const LONG_ANSWER: &str = "the receptors for taste are found in the taste buds";
+
+    #[test]
+    fn review_draws_both_rows_of_a_stacked_diff() {
+        // Regression guard for the layout, not the helper: sizing the strip
+        // from `!strip.is_empty()` reserves one row and clips `ans` entirely.
+        let mut a = app(vec![some_long_type_card(1)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        for c in LONG_ANSWER.chars() {
+            a.type_key(crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Char(c),
+                crossterm::event::KeyModifiers::NONE,
+            ))
+            .unwrap();
+        }
+        a.type_key(crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Enter,
+            crossterm::event::KeyModifiers::NONE,
+        ))
+        .unwrap();
+        let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains(&format!("you  {LONG_ANSWER}")),
+            "typed row missing from the buffer:\n{text}"
+        );
+        assert!(
+            text.contains(&format!("ans  {LONG_ANSWER}")),
+            "expected row clipped by the strip constraint:\n{text}"
+        );
     }
 }
