@@ -45,3 +45,7 @@ than looked up as a binding.
 sequence to stdout and read a reply — something the alternate screen
 setup would otherwise have to coordinate with. Its result is `app.picker`,
 consumed later by [Media](/architecture/media) for image rendering.
+
+## Files in this module
+
+Per-file detail: [run.rs](/walkthrough/run).

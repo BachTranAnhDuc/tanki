@@ -45,3 +45,8 @@ against `dir`, and swallows errors (e.g. `mpv` missing from `PATH`)
 rather than surfacing them — a missing player must not block review.
 Dropping `AudioPlayer` stops playback, so switching cards (or quitting)
 never leaves a clip running.
+
+## Files in this module
+
+Per-file detail: [media/images.rs](/walkthrough/media/images),
+[media/audio.rs](/walkthrough/media/audio).

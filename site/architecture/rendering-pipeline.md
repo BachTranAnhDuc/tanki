@@ -47,3 +47,12 @@ flowchart LR
 
 See [Media](/architecture/media) for what happens to the `images`/
 `audio` filename lists after extraction.
+
+## Files in this module
+
+Per-file detail: [render/html.rs](/walkthrough/render/html),
+[render/class_style.rs](/walkthrough/render/class-style),
+[render/theme.rs](/walkthrough/render/theme),
+[render/typeans.rs](/walkthrough/render/typeans),
+[render/media_refs.rs](/walkthrough/render/media-refs),
+[render/code.rs](/walkthrough/render/code).

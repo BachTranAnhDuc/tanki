@@ -54,3 +54,12 @@ pub mod ui;
 and file resolution testable in isolation (see e.g.
 `render::html::render_side`'s and `media::images::load_image`'s own
 `#[cfg(test)]` modules).
+
+## Files in this module
+
+Per-file detail: [main.rs + lib.rs](/walkthrough/entry-point),
+[config.rs](/walkthrough/config), [error.rs](/walkthrough/error),
+[app/mod.rs](/walkthrough/app/index), [anki/mod.rs](/walkthrough/anki/index),
+[render/mod.rs](/walkthrough/render/index),
+[media/mod.rs](/walkthrough/media/index), [ui/mod.rs](/walkthrough/ui/index)
+— or start from the [full code walkthrough](/walkthrough/).

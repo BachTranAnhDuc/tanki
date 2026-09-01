@@ -58,3 +58,10 @@ Notes, from the struct's own doc comments:
 
 See [Review session](/flows/review-session) for the AnkiConnect calls
 behind each transition.
+
+## Files in this module
+
+Per-file detail: [app/state.rs — data model & dispatch](/walkthrough/app/state),
+[app/state.rs — review actions](/walkthrough/app/review-actions),
+[app/deck_tree.rs](/walkthrough/app/deck-tree),
+[app/fake.rs](/walkthrough/app/fake).

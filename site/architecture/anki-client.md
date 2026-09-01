@@ -39,3 +39,8 @@ AnkiConnect server.
   factored out so it's unit-testable without real HTTP or long sleeps.
 - **`cards_info`** is called only for <code v-pre>{{type:cloze:Field}}</code> cards,
   never eagerly — see [Type answer](/flows/type-answer).
+
+## Files in this module
+
+Per-file detail: [anki/client.rs](/walkthrough/anki/client),
+[anki/types.rs](/walkthrough/anki/types).
