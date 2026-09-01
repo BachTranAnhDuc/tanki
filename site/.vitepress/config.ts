@@ -12,6 +12,7 @@ export default withMermaid(
         { text: 'Architecture', link: '/architecture/overview' },
         { text: 'Flows', link: '/flows/review-session' },
         { text: 'Contributing', link: '/contributing/dev-setup' },
+        { text: 'Code Walkthrough', link: '/walkthrough/' },
       ],
       sidebar: {
         '/guide/': [
@@ -52,6 +53,66 @@ export default withMermaid(
             items: [
               { text: 'Dev setup', link: '/contributing/dev-setup' },
               { text: 'Adding a screen', link: '/contributing/adding-a-screen' },
+            ],
+          },
+        ],
+        '/walkthrough/': [
+          {
+            text: 'Entry & core',
+            items: [
+              { text: 'Overview', link: '/walkthrough/' },
+              { text: 'main.rs + lib.rs', link: '/walkthrough/entry-point' },
+              { text: 'run.rs', link: '/walkthrough/run' },
+              { text: 'config.rs', link: '/walkthrough/config' },
+              { text: 'error.rs', link: '/walkthrough/error' },
+            ],
+          },
+          {
+            text: 'app/',
+            items: [
+              { text: 'mod.rs', link: '/walkthrough/app/index' },
+              { text: 'state.rs', link: '/walkthrough/app/state' },
+              { text: 'state.rs — review actions', link: '/walkthrough/app/review-actions' },
+              { text: 'deck_tree.rs', link: '/walkthrough/app/deck-tree' },
+              { text: 'fake.rs', link: '/walkthrough/app/fake' },
+            ],
+          },
+          {
+            text: 'anki/',
+            items: [
+              { text: 'mod.rs', link: '/walkthrough/anki/index' },
+              { text: 'client.rs', link: '/walkthrough/anki/client' },
+              { text: 'types.rs', link: '/walkthrough/anki/types' },
+            ],
+          },
+          {
+            text: 'render/',
+            items: [
+              { text: 'mod.rs', link: '/walkthrough/render/index' },
+              { text: 'html.rs', link: '/walkthrough/render/html' },
+              { text: 'class_style.rs', link: '/walkthrough/render/class-style' },
+              { text: 'theme.rs', link: '/walkthrough/render/theme' },
+              { text: 'typeans.rs', link: '/walkthrough/render/typeans' },
+              { text: 'media_refs.rs', link: '/walkthrough/render/media-refs' },
+              { text: 'code.rs', link: '/walkthrough/render/code' },
+            ],
+          },
+          {
+            text: 'media/',
+            items: [
+              { text: 'mod.rs', link: '/walkthrough/media/index' },
+              { text: 'images.rs', link: '/walkthrough/media/images' },
+              { text: 'audio.rs', link: '/walkthrough/media/audio' },
+            ],
+          },
+          {
+            text: 'ui/',
+            items: [
+              { text: 'mod.rs', link: '/walkthrough/ui/index' },
+              { text: 'Layout helpers', link: '/walkthrough/ui/layout-helpers' },
+              { text: 'Picker screen', link: '/walkthrough/ui/picker' },
+              { text: 'Review screen', link: '/walkthrough/ui/review' },
+              { text: 'Done & error screens', link: '/walkthrough/ui/done-and-error' },
             ],
           },
         ],
