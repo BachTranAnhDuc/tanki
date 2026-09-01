@@ -12,7 +12,7 @@ Anki instance or AnkiConnect server.
 | `pub fn FakeClient::new(decks: Vec<DeckStat>, queue: Vec<Option<CurrentCard>>) -> Self` | constructs with default (non-failing, zeroed) behavior flags |
 | `pub fn some_card(id: i64) -> Option<CurrentCard>` | a plain Basic card |
 | `pub fn some_type_card(id: i64) -> Option<CurrentCard>` | a supported `[[type:Answer]]` card |
-| `pub fn some_cloze_card(id: i64) -> Option<CurrentCard>` | a supported `{{type:cloze:Text}}` card |
+| `pub fn some_cloze_card(id: i64) -> Option<CurrentCard>` | a supported <code v-pre>{{type:cloze:Text}}</code> card |
 | `pub fn some_missing_field_card(id: i64) -> Option<CurrentCard>` | an unsupported type card (token names a field the note doesn't have) |
 | `impl AnkiClient for FakeClient` | every trait method, scripted or trivially successful |
 
@@ -48,8 +48,8 @@ undo handler's tolerant-error path can be exercised; `fail_cards_info`
 makes `cards_info` fail so a cloze type card can be shown degrading to
 a plain reveal instead of crashing the session; `ord` is the ordinal
 `cards_info` reports back for every card, letting a test pick which
-`{{cN::…}}` deletion a cloze card resolves to (`ord == 0` selects
-`{{c1::…}}`). `deck_browser_calls` just counts calls, so a test can
+<code v-pre>{{cN::…}}</code> deletion a cloze card resolves to (`ord == 0` selects
+<code v-pre>{{c1::…}}</code>). `deck_browser_calls` just counts calls, so a test can
 assert that leaving a session also leaves Anki's own reviewer.
 
 The four `some_*_card` builders are fixtures, not client behavior:

@@ -18,7 +18,7 @@ AnkiConnect request or response.
 | `fn gui_show_answer(&self) -> Result<bool>` | Flips the reviewer to the answer side. |
 | `fn gui_answer_card(&self, ease: u8) -> Result<bool>` | Grades the current card. |
 | `fn gui_undo(&self) -> Result<bool>` | Undoes the last answer in Anki. |
-| `fn cards_info(&self, card_ids: &[i64]) -> Result<Vec<CardInfo>>` | Card ordinals, needed only for `{{type:cloze:Field}}` cards. |
+| `fn cards_info(&self, card_ids: &[i64]) -> Result<Vec<CardInfo>>` | Card ordinals, needed only for <code v-pre>{{type:cloze:Field}}</code> cards. |
 | `fn gui_deck_browser(&self) -> Result<bool>` | Returns Anki's own window to the deck browser. |
 | `fn suspend(&self, card_ids: &[i64]) -> Result<bool>` | Suspends cards. |
 | `fn media_dir(&self) -> Result<PathBuf>` | Anki's media directory, for resolving image/audio filenames. |

@@ -120,14 +120,14 @@ None)` unchanged. If found, it looks up the named field on the card;
 missing it degrades straight to `unsupported`. The interesting branch is
 cloze: **the ordinal is resolved lazily**, via the `ord: impl FnOnce()
 -> Option<u32>` closure parameter, and only when the field is actually
-a `{{type:cloze:Field}}` token — a non-cloze type field never touches
+a <code v-pre>{{type:cloze:Field}}</code> token — a non-cloze type field never touches
 `ord` at all. `enter_front`'s call site plugs in a closure that calls
 `self.client.cards_info(&[card.card_id])`, which is a real AnkiConnect
 round-trip; deferring it behind a closure means every non-cloze card —
 the common case — pays nothing for it. `ord() == None` (the round-trip
 failed, e.g. `fail_cards_info` in tests) degrades just *that one card*
 to `unsupported` rather than failing the whole session; `Some(ord)`
-with no matching `{{cN::…}}` deletion in the field does the same.
+with no matching <code v-pre>{{cN::…}}</code> deletion in the field does the same.
 
 ## Key excerpts
 

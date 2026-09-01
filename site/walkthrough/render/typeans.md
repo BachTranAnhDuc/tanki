@@ -1,7 +1,7 @@
 # src/render/typeans.rs
 
 Everything type-in-the-answer needs that isn't UI drawing: detecting a
-`{{type:Field}}`/`{{type:cloze:Field}}` card from its rendered HTML,
+<code v-pre>{{type:Field}}</code>/<code v-pre>{{type:cloze:Field}}</code> card from its rendered HTML,
 reducing the note's raw field value to the plain text Anki compares
 against, and diffing what the reviewer typed against that expected text —
 the model half of the type-answer feature, independent of how it's drawn.
@@ -24,7 +24,7 @@ the model half of the type-answer feature, independent of how it's drawn.
 
 Three regexes are compiled once via `LazyLock` at module scope rather than
 per-call: `TYPE_TOKEN_RE` for `[[type:...]]`/`[[type:cloze:...]]`,
-`SOUND_REF_RE` for `[sound:...]`, and `CLOZE_RE` for `{{cN::body}}`. The doc
+`SOUND_REF_RE` for `[sound:...]`, and `CLOZE_RE` for <code v-pre>{{cN::body}}</code>. The doc
 comment on `CLOZE_RE` explains why there's one shared pattern instead of a
 per-ordinal one: building a fresh `Regex` (and its DFA) for every card would
 be wasteful when the same pattern, filtered afterward by captured ordinal,
@@ -43,20 +43,20 @@ get parsed as real markup), then parse what's left as an HTML fragment via
 `scraper` and collect every text node's content — this is what strips tags
 and decodes entities in one move, since `scraper`'s text iterator yields
 already-decoded text — then `.trim()`. Notably it does *not* use
-`CLOZE_RE` or know anything about clozes; a plain `{{type:Field}}` card's
+`CLOZE_RE` or know anything about clozes; a plain <code v-pre>{{type:Field}}</code> card's
 raw field value has no cloze markup to worry about.
 
 `cloze_expected` is the cloze-specific counterpart, and its doc comment is
 worth reading closely: `ord` is the zero-based card ordinal from
-`cardsInfo`, and a card numbered `ord` shows cloze `{{c(ord+1)::...}}` — so
+`cardsInfo`, and a card numbered `ord` shows cloze <code v-pre>{{c(ord+1)::...}}</code> — so
 `want = ord.checked_add(1)?` is the first line, and `checked_add` (not a
 bare `+ 1`) guards against a `u32::MAX` ordinal overflowing rather than
 panicking. It then iterates every `CLOZE_RE` match in the field, skipping
 any whose captured number fails to parse as `u32` (rather than aborting the
 whole scan) and any that don't equal `want`, and for matches that do, splits
-the body on the first `::` to drop the optional hint (`{{c1::weak::adjective}}`
+the body on the first `::` to drop the optional hint (<code v-pre>{{c1::weak::adjective}}</code>
 shows `weak`, not `weak::adjective`) before joining every matching
-deletion with `", "` — a card can carry multiple `{{c1::...}}` spans, and
+deletion with `", "` — a card can carry multiple <code v-pre>{{c1::...}}</code> spans, and
 Anki expects all of them typed, comma-separated. The joined text still goes
 through `expected_answer` at the end (stripping any HTML/sound refs *inside*
 a cloze body), and an empty result becomes `None` — the doc comment

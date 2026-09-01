@@ -46,7 +46,7 @@ up the expected answer for type-in-the-answer cards.
 
 `CardInfo` holds only `ord`, with a doc comment explaining why it
 exists at all: on a cloze card, `ord` is the card's zero-based
-ordinal within its note, and identifies which `{{cN::…}}` deletion
+ordinal within its note, and identifies which <code v-pre>{{cN::…}}</code> deletion
 this specific card tests (`N == ord + 1`) — information
 `guiCurrentCard` never reports, since AnkiConnect only exposes it via
 `cardsInfo`. This is why `client.rs`'s `cards_info` method exists as
