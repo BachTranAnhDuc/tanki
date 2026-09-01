@@ -1,0 +1,41 @@
+# Configuration
+
+tanki reads `~/.config/tanki/config.toml`; copy
+[`config.example.toml`](https://github.com/BachTranAnhDuc/tanki/blob/main/config.example.toml)
+as a starting point. Every field is optional — anything you omit keeps
+its default from `Config::default()` (`src/config.rs`).
+
+## Top-level fields
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `anki_url` | string | `http://127.0.0.1:8765` | AnkiConnect endpoint |
+| `autoplay` | bool | `true` | Play a card's audio automatically |
+| `default_code_language` | string | `"JavaScript"` | Fallback syntax-highlighting language for `<code>` blocks with no language hint |
+
+## `[keys]`
+
+Each entry is a list of key strings (`"space"`, `"1"`, `"u"`,
+`"ctrl-z"`) bound to one `Action` (`src/config.rs`'s `Action` enum):
+`Reveal`, `Grade(1..=4)` (`again`/`hard`/`good`/`easy`), `Replay`,
+`Undo`, `Suspend`, `Quit`, `ScrollUp`, `ScrollDown`, `Expand` /
+`Collapse` (picker only), `Back`. Defaults live in `Keymap::default()`
+and match `config.example.toml`.
+
+## `[type]`
+
+Controls type-in-the-answer comparison (<code v-pre>{{type:Field}}</code> /
+<code v-pre>{{type:cloze:Field}}</code> cards):
+
+- `ignore_case` (bool, default `false`)
+- `ignore_whitespace` (bool, default `false`)
+
+## `[styles."<class>"]`
+
+Retunes the CSS-class-to-terminal-style table card HTML renders
+through — see [Rendering pipeline](/architecture/rendering-pipeline).
+Per class: `fg` (colour name or `#rrggbb`), `bold`/`italic`/`dim`/
+`underline`, `uppercase`, `prefix`/`suffix` (literal text around the
+content), `hidden` (drop the element and its contents). This table
+covers card HTML only — the interface's own colours (`question`/
+`answer` states, queue counts, grades) are compiled defaults.
