@@ -8,10 +8,7 @@ from, and `App<C: AnkiClient>`, which owns it plus session bookkeeping
 stateDiagram-v2
     [*] --> Picker
     Picker --> Review: space (start review)
-    Review --> Review: reveal (space/enter) — Side#58;#58;Front → Back
-    Review --> Review: grade (1-4) — next card
-    Review --> Review: suspend (s) — next card, no grade recorded
-    Review --> Review: undo (u) — rolls back last grade's tally
+    Review --> Review: reveal (space/enter) — Side#58;#58;Front → Back<br/>grade (1-4) — next card<br/>suspend (s) — next card, no grade recorded<br/>undo (u) — rolls back last grade's tally
     Review --> Done: grade/suspend exhausts the queue
     Review --> Picker: back (esc) — saved_picker restored
     Picker --> Picker: expand/collapse (l/h) — tree shape only
