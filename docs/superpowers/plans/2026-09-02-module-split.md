@@ -328,6 +328,10 @@ The 47 render tests assert on *fragments* of the terminal buffer. This harness d
 
 - [ ] **Step 1: Write the harness**
 
+**The committed `src/ui/snapshot.rs` at commit b7969a4 is the authoritative source.**
+The block below predates two fix rounds and is retained for shape only: it lacks the
+style dump, the `Screen::Done` clock pin, and the tenth `review-back-scrolled` state.
+
 The harness dumps **both** the glyph grid and the per-cell style grid. A glyph-only
 reference would diff clean through a lost or swapped `Style`, and in tanki the colours
 *are* the rendering: the question/answer state words, the three queue-count colours, the
@@ -339,7 +343,7 @@ theme-threading refactor corrupts. The authoritative source is the committed
 ```rust
 // TEMPORARY scaffolding for docs/superpowers/plans/2026-09-02-module-split.md.
 // Dumps every cell of every screen at four terminal sizes so the module split
-// can be proven byte-identical. Deleted in Task 8.
+// can be proven byte-identical. Deleted in Task 7.
 use crate::app::fake::{
     app_with, app_with_decks, deck, enter_type_front, press, some_card, some_type_card,
     FakeClient,
@@ -451,7 +455,7 @@ mod snapshot;
 TANKI_SNAPSHOT=/home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-before.txt cargo test --lib -- --ignored dump_screens --nocapture 2>&1 | tail -3
 wc -l /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-before.txt
 ```
-Expected: `1 passed`, and a file of **1494** lines. Each of the 9 screens emits 4 sections, and each section is a symbol header + H symbol rows + a style header + H style rows: `4x2 + 2x79 = 166` lines per screen, `x9 = 1494` (36 symbol headers + 711 symbol rows + 36 style headers + 711 style rows). If the line count differs, the section list is wrong — fix it before continuing, because this file is the whole verification.
+Expected: `1 passed`, and a file of **1660** lines. Each of the 10 screens emits 4 sections, and each section is a symbol header + H symbol rows + a style header + H style rows: `4x2 + 2x79 = 166` lines per screen, `x10 = 1660` (40 symbol headers + 790 symbol rows + 40 style headers + 790 style rows). If the line count differs, the section list is wrong — fix it before continuing, because this file is the whole verification.
 
 - [ ] **Step 4: Confirm the normal run is unaffected**
 
@@ -859,7 +863,7 @@ Expected: `190 passed; 0 failed; 1 ignored`, clippy clean, `NAMES IDENTICAL`.
 TANKI_SNAPSHOT=/home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-ui.txt cargo test --lib -- --ignored dump_screens --nocapture 2>&1 | tail -2
 diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-before.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-ui.txt && echo "BUFFERS IDENTICAL"
 ```
-Expected: `BUFFERS IDENTICAL`. If the only difference is a clock cell (`0:00` vs `0:01`), re-run; anything else is a real regression — find it before committing.
+Expected: `BUFFERS IDENTICAL`. Treat **any** difference as a regression and find it before committing — including a clock cell. The harness resets `App::started` immediately before each draw and pins `Screen::Done`'s baked elapsed string at its call site, so a clock diff would require a single draw to straddle a wall-clock second. That is not a flake to re-run away; it means something now reads the clock that did not before.
 
 - [ ] **Step 8: Commit**
 
@@ -1017,7 +1021,7 @@ git commit -m "refactor(app): split state.rs into picker, review and typing modu
 TANKI_SNAPSHOT=/home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-after.txt cargo test --lib -- --ignored dump_screens --nocapture 2>&1 | tail -2
 diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-before.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-after.txt && echo "BUFFERS IDENTICAL END-TO-END"
 ```
-Expected: `BUFFERS IDENTICAL END-TO-END`. **Do not proceed past a real diff.** Bisect with `git stash` / the per-task commits to find which extraction changed output.
+Expected: `BUFFERS IDENTICAL END-TO-END`. **Do not proceed past any diff, clock cells included** — see Task 5 Step 7 on why a clock difference is not a flake. Bisect with the per-task commits to find which extraction changed output.
 
 - [ ] **Step 2: Smoke-test the real binary**
 
@@ -1177,4 +1181,4 @@ git commit -m "docs: retarget file references at the split ui and state modules"
 
 **Type consistency.** `app_with` is the single builder name throughout (Task 1 Step 5 renames `draw.rs`'s `app` to match `state.rs`'s existing `app_with`; no task refers to a bare `app(`). `buffer_row`/`buffer_text` keep their names and live in `ui::testsupport` in every task that uses them. `draw_picker`/`draw_review`/`draw_done`/`draw_error` keep their exact pre-refactor signatures, which is what lets Task 5 Step 5's dispatcher be written out verbatim. `state_label` is listed in `review/layout.rs`'s exports and imported by `review/mod.rs`, not by `rows.rs` — `compact_line` takes the state word as a `Span` parameter rather than deriving it.
 
-**One risk called out.** The snapshot harness resets `App::started` before each draw to pin the session clock at `0:00`. This is not strictly deterministic: a draw straddling a second boundary would shift one cell. Task 5 Step 7 and Task 7 Step 1 both say to re-run on a clock-only diff and to treat anything else as a regression.
+**One risk called out, and since narrowed.** The harness pins the session clock by resetting `App::started` before each draw. That alone did not cover `Screen::Done`, whose `elapsed` is a `String` baked when the session ends, so Task 2's review found the `done` sections were relying on a sub-millisecond race; fix round 2 pins that string explicitly at its call site. What remains is only that a single draw straddling a wall-clock second would shift one cell — which Tasks 5 and 7 now treat as a regression to investigate rather than a flake to re-run away.
