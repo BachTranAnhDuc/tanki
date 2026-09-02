@@ -123,7 +123,7 @@ move.
 
 `state.rs` becomes a directory. Child modules rather than siblings
 under `app/`, for a mechanical reason: visibility extends to
-descendants, so `App`'s 12 private fields — declared in
+descendants, so `App`'s 11 private fields — declared in
 `state/mod.rs` — stay reachable from `state::picker`, `state::review`
 and `state::typing` with **zero widening**. Sibling modules would have
 forced `pub(super)` onto the fields, exposing them to `deck_tree` and

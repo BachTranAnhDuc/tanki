@@ -912,7 +912,7 @@ git commit -m "refactor(ui): extract the review screen into its own module tree"
 
 ### Task 6: Split `app/state.rs` into `app/state/`
 
-Child modules, not siblings under `app/`. Rust visibility extends to descendants, so `App`'s 12 private fields — declared in `state/mod.rs` — stay reachable from all three children with **zero widening**. Sibling modules would have forced `pub(super)` onto the fields, exposing them to `deck_tree` and `fake` as well, and the "`image_label` is kept in lockstep with `image`" invariant would stop being enforceable in one module.
+Child modules, not siblings under `app/`. Rust visibility extends to descendants, so `App`'s 11 private fields — declared in `state/mod.rs` — stay reachable from all three children with **zero widening**. Sibling modules would have forced `pub(super)` onto the fields, exposing them to `deck_tree` and `fake` as well, and the "`image_label` is kept in lockstep with `image`" invariant would stop being enforceable in one module.
 
 **Files:**
 - Move: `src/app/state.rs` → `src/app/state/mod.rs` (via `git mv`, so blame follows the bulk)
@@ -923,8 +923,8 @@ Child modules, not siblings under `app/`. Rust visibility extends to descendants
 - Methods moved out become `pub(super)`, which in a child of `state` means visible throughout `state` and its descendants:
   - `state::picker`: `pub(super) fn handle_picker(&mut self, action: Action) -> Result<()>`, `pub(super) fn return_to_picker(&mut self) -> Result<()>`, `pub(super) fn advance_deck_or_finish(&mut self) -> Result<()>`; plus the free `fn row_at(rows: &[DeckRow], selected: usize) -> Option<&DeckRow>`, private to the module.
   - `state::review`: `pub(super) fn handle_review(&mut self, action: Action) -> Result<()>`, `pub(super) fn enter_front(&mut self, card: CurrentCard)`, `pub(super) fn leave_card(&mut self)`, `pub(super) fn reveal(&mut self) -> Result<()>`, `pub(super) fn grade(&mut self, ease: u8) -> Result<()>`, `pub(super) fn grade_advance(&mut self) -> Result<()>`; plus the free `fn image_pane_label(...)`, private.
-  - `state::typing`: `pub fn is_typing(&self) -> bool` and `pub fn type_key(&mut self, key: KeyEvent) -> Result<()>` stay **`pub`** — `run.rs` and `ui/review` call them. Plus the free `fn build_type_answer(...)`, private.
-- Methods that stay in `mod.rs` need **no** annotation change: `done_screen` and `elapsed` are private-in-`state`, which is already visible to all three children.
+  - `state::typing`: `pub fn is_typing(&self) -> bool` and `pub fn type_key(&mut self, key: KeyEvent) -> Result<()>` stay **`pub`** — `run.rs` and `ui/review` call them. Plus the free `build_type_answer(...)`, which needs **`pub(super)`**, not private: its only caller `enter_front` lives in `state::review`. This is not a widening — pre-split it was a bare free `fn` at `state` module scope, so `pub(super)` in `state::typing` (= `pub(in crate::app::state)`) is *exactly* the visibility it already had, and is the unique annotation that preserves it.
+- Methods that stay in `mod.rs` need **no** annotation change, for two different reasons: `done_screen` is private-in-`state`, which is already visible to all three children; `elapsed` is `pub` and must stay `pub`, because `ui::review` and the snapshot harness call `app.elapsed()`. Leave both byte-identical.
 - `src/app/mod.rs` is unchanged. `pub use state::{App, Screen, Side, TypeAnswerState}` keeps working because those types stay in `state`.
 
 - [ ] **Step 1: Move the file**
