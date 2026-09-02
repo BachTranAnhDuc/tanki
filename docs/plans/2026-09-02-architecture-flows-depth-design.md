@@ -163,7 +163,12 @@ walkthrough tier's existing `(line 181)` style is converted wherever a
 page is touched by this work.
 
 The "if a page disagrees with `src/`, the source is correct" disclaimer
-moves from `walkthrough/index.md` alone to every section index.
+becomes `themeConfig.footer` in `site/.vitepress/config.ts`, so it
+renders under every page in every section. Stated once rather than
+repeated per section index — `flows/` has no index page to carry one,
+and `architecture/overview.md` doubles as both index and content.
+`walkthrough/index.md` keeps its longer wording, which is specifically
+about copied code excerpts.
 
 ## 6. Implementation plan
 

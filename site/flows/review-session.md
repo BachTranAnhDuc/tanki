@@ -1,48 +1,170 @@
 # Flow: a review session
 
-From picking a deck to a card being graded — every AnkiConnect call
-in order.
+`space` on a picker row, through Anki's reviewer, to the first card's
+front — then reveal, then either the next card or `Screen::Done`.
+
+## Preconditions
+
+`App::screen` is `Screen::Picker { tree, selected }`, so `deck_stats`
+has already run and `DeckTree::build` has already pruned every branch
+with nothing due — see [Picker load](/flows/picker-load). Every number
+this flow snapshots comes out of that tree's `DeckRow`s; the session
+entry costs no extra AnkiConnect call to compute it.
+
+`selected` is an index into the *combined* list: row 0 is the synthetic
+`All due` entry and rows 1.. are `tree.visible_rows()`. `row_at` in
+`src/app/state.rs` is the one place that subtracts the offset, and its
+`None` is what means "All due".
+
+## Sequence
 
 ```mermaid
 sequenceDiagram
     participant U as User
     participant A as App
     participant AC as AnkiConnect
-    participant R as render::html
+    participant R as render#58;#58;html
 
-    U->>A: space on a deck row (Picker)
-    A->>AC: deckNamesAndIds + getDeckStats
-    Note over A: session_total / queue_new / queue_learn /<br/>queue_review snapshot taken here
-    A->>AC: guiDeckReview(name)
-    A->>AC: guiCurrentCard (polled via wait_for_current_card)
-    AC-->>A: CurrentCard
-    A->>R: render_side(card.question)
-    R-->>A: RenderedSide (front)
-    Note over A: Screen::Review { side: Front, front, back: None, … }
+    U->>A: space on a picker row (Action#58;#58;Reveal)
+    Note over A: entry snapshot, from DeckRows already in hand#58;<br/>session_total, queue_new, queue_learn, queue_review<br/>deck_queue = [selected path] or root_paths(), reversed
+    loop advance_deck_or_finish#58; deck_queue.pop()
+        A->>AC: guiDeckReview(path)
+        A->>AC: guiCurrentCard, polled by wait_for_current_card
+        alt a card came back
+            AC-->>A: CurrentCard — stop popping
+        else still nothing after 500 ms
+            AC-->>A: none — pop the next deck
+        end
+    end
+    alt some deck yielded a card
+        A->>R: render_side(question)
+        R-->>A: RenderedSide (front)
+        Note over A: Screen#58;#58;Review { side#58; Front, back#58; None }
+    else every queued deck came up empty
+        Note over A: Screen#58;#58;Done { reviewed, elapsed, grades }
+    end
 
-    U->>A: reveal (space/enter)
+    U->>A: space / enter (reveal)
     A->>AC: guiShowAnswer
     A->>R: render_side(card.answer)
     R-->>A: RenderedSide (back)
-    Note over A: side: Back
+    Note over A: side = Back, back = Some(...)
 
-    U->>A: grade (1-4)
-    A->>AC: guiAnswerCard(ease)
-    A->>A: grades[ease-1] += 1, last_ease = Some(ease), reviewed += 1
-    A->>AC: guiCurrentCard (next card, or none)
-    alt another card
-        A->>R: render_side(next card)
-        Note over A: back to Front, next card
-    else queue exhausted
-        Note over A: Screen::Done { reviewed, elapsed, grades }
-    end
+    U->>A: 1-4, space, s or u
+    Note over A: grading and its bookkeeping —<br/>see Grade / suspend / undo
 ```
 
-`s` (suspend) takes the same "advance to next card" branch as grading,
-via `AnkiClient::suspend`, but skips `guiAnswerCard` and the
-`grades`/`last_ease` bookkeeping entirely — a suspended card is not
-counted as answered, which is why the summary's grade percentages can
-add up to less than 100% after one. `u` (undo) calls `guiUndo` and, if
-`last_ease` is `Some`, decrements that ease's tally and clears
-`last_ease` — a second `u` in a row has nothing left of ours to roll
-back.
+The loop is the correction that matters. `guiDeckReview` is not called
+once per session; it is called once per entry in `deck_queue`, and the
+queue has as many entries as the chosen row has root decks under it.
+
+## Step by step
+
+| Step | Trigger | AnkiConnect call | App mutation | Drawn |
+|---|---|---|---|---|
+| Resolve the row | `space` → `Action::Reveal` → `App::handle` → `handle_picker` | — | `saved_picker = Some((tree.expanded_paths(), selected))` | still the picker; nothing is drawn until `handle` returns |
+| Snapshot the queue | same call, `row_at(&rows, selected)` | — | `session_total = row.due`, or the sum of `r.due` over `rows` with `depth == 0` for `All due`; `queue_new`/`queue_learn`/`queue_review` from the same row's `new`/`learn`/`review`, or the same root sums | — |
+| Build the deck queue | same call | — | `deck_queue = vec![row.path]`, or `tree.root_paths()` for `All due`, then `.reverse()` — `advance_deck_or_finish` pops from the back, so reversing is what makes the roots run in display order | — |
+| Reset the counters | same call | — | `started = Instant::now()`, `reviewed = 0`, `grades = [0; 4]`, `last_ease = None` | — |
+| Walk the queue | `advance_deck_or_finish` | `guiDeckReview(path)` per popped deck | `deck_queue` shrinks by one per iteration | — |
+| Wait for the card | same iteration | `guiCurrentCard`, polled by `wait_for_current_card` | none | — |
+| Enter the front | `enter_front(card)` | `cardsInfo` only for a `[[type:cloze:…]]` card, lazily | `audio.stop()`, `scroll = 0`, `image = None`, `image_label = None`, then `screen = Screen::Review { card, side: Side::Front, front, back: None, type_answer }` | question text, deck breadcrumb, the entry queue split, `reviewed`/`session_total` progress |
+| Load the image | inside `enter_front`, when `picker.is_some()` and `front.images.first()` is `Some` | — | `image = Some(picker.new_resize_protocol(img))` and `image_label = Some(label)`, set together | the image pane beside the card |
+| Autoplay | inside `enter_front`, when `config.autoplay` | — | none — `AudioPlayer::play_all` spawns `mpv` for `front.audio`'s **first** file only | nothing; audio is out of band |
+| Reveal | `space`/`enter` on `Side::Front` → `reveal` | `guiShowAnswer` | `back = Some(render_side(card.answer))`, `side = Side::Back`, `scroll = 0`; `image`/`image_label` are dropped and rebuilt from the back's first image | answer text, the question recapped above it |
+| Back-side audio | inside `reveal`, when `config.autoplay` | — | plays only the files in `back.audio` that are not already in `front.audio` — otherwise the front's clip would restart on reveal | — |
+| Grade, suspend, undo | `1`–`4`, `space` on the back, `s`, `u` | — | see [Grade / suspend / undo](/flows/grade-suspend-undo) | — |
+
+Two details in that table are easy to get backwards.
+
+`reveal` renders the back from `card.answer`, the HTML that arrived
+with the card on entry. It does *not* re-query `guiCurrentCard` after
+`guiShowAnswer`: Anki's notion of "current card" can already have moved
+on, and the answer for the card on screen is the one already in hand.
+
+`session_total` is a snapshot, not a countdown. It is written once, in
+`handle_picker`, and nothing in `grade` or `grade_advance` touches it.
+`progress_line` in `src/ui/draw.rs` renders `reviewed`/`session_total`
+and drops the `/total` entirely when `session_total` is `0`, because
+`12/0` claims a total that was never known.
+
+## Error branches
+
+`App::handle` returns `Result`; every `?` below unwinds to
+`run::event_loop`, which is the single place that turns an `Err` into
+`Screen::Error` — see the
+[error funnel](/architecture/overview#error-funnel).
+
+| Step | Failure | Lands |
+|---|---|---|
+| `guiDeckReview` | Anki unreachable, or it rejects the deck name | `Err` out of `advance_deck_or_finish` → `handle_picker` → `handle` → `Screen::Error`, message verbatim |
+| `wait_for_current_card` | transport or decode error | same funnel, `Screen::Error` |
+| `wait_for_current_card` | `"Gui review is not currently active."` | **swallowed** in `gui_current_card`, mapped to `Ok(None)`; the queue pops the next deck, or the session ends on `Done` |
+| `cards_info` for a cloze type-in card | any error | **swallowed** by the `.ok()` in `enter_front`'s closure; `build_type_answer` marks the card `unsupported` and it degrades to a plain reveal — see [Type-in-the-answer](/flows/type-answer) |
+| `media::load_image` | missing or undecodable file | **swallowed** by the `if let Ok(img)`; the card draws with no image pane — see [Image render](/flows/image-render) |
+| `AudioPlayer::play_all` | `mpv` missing or the clip unplayable | **swallowed**; `play_all` returns `()` and has no failure to report — the card is silent |
+| `guiShowAnswer` | any error | `Err` out of `reveal` → `handle_review` → `handle` → `Screen::Error`; the front stays rendered until the redraw replaces it |
+| `gui_deck_browser` on the way out | any error | **swallowed** by the `let _ =` in `leave_card`; Anki's own window stays on the card, tanki does not care |
+
+## Edge cases
+
+- **`All due` versus one deck.** `All due` queues `tree.root_paths()` —
+  every *retained* top-level deck, so a root pruned for having nothing
+  due is never visited. A deck row queues exactly one path.
+- **A parent deck.** `guiDeckReview` recurses into subdecks itself, so
+  one qualified path covers the whole subtree and the queue stays one
+  entry long. The consequence shows up on screen: the entry snapshot
+  belongs to the *subtree*, while `status_line`'s breadcrumb is
+  `card.deck_name` — the card's own deck, usually a leaf below the one
+  that was picked. Counts and breadcrumb disagreeing is correct here.
+- **A queued deck that yields no card.** A deck whose due cards are all
+  suppressed by Anki's daily limits enters review fine and then reports
+  no current card. `wait_for_current_card` spends its whole 500 ms
+  budget in 25 ms `std::thread::sleep` steps before giving up, and the
+  draw loop is blocked for all of it — see the
+  [blocking model](/architecture/overview#blocking-model). Skipping
+  four capped roots on an `All due` costs two seconds of frozen UI.
+- **Every queued deck empty.** The `while let` drains, `audio.stop()`
+  runs, and `done_screen()` reports `reviewed: 0` — `space` on the
+  picker can land straight on `Screen::Done` without ever drawing a
+  card.
+- **`esc` mid-session.** `Action::Back` → `return_to_picker` →
+  `leave_card`, which stops audio, drops `image`/`image_label`, resets
+  `scroll`, **clears `deck_queue`** and best-effort returns Anki's own
+  window to the deck browser. Counts are refetched, so the tree is
+  rebuilt, and `saved_picker` is then consumed to re-expand the same
+  paths and re-select the same index, clamped to the new
+  `visible_rows().len()`. `reviewed`, `grades` and `started` are *not*
+  reset — the next `space` resets them.
+- **The entry snapshot does not tick down.** `queue_new`,
+  `queue_learn` and `queue_review` are written once and read on every
+  redraw. Ten cards into a session the status row still shows the split
+  the session started from; only the progress row moves.
+- **A terminal under 20 rows.** `draw_review` switches to the compact
+  layout below `COMPACT_ROWS`, merging the status and progress rows
+  into one `compact_line`. The queue split is what that row cannot also
+  hold, so `queue_new`/`queue_learn`/`queue_review` stop being drawn
+  while `reviewed`/`session_total` survives — see
+  [Review screen](/walkthrough/ui/review).
+
+## Source anchors
+
+In call order, all in `src/app/state.rs` unless noted:
+
+1. `App::handle` — global `Action::Quit`, then dispatch on `screen`
+2. `handle_picker` — the `Action::Reveal` arm: `saved_picker`,
+   `row_at`, the `roots()` sums, `session_total` / `queue_*`, and the
+   `queue.reverse()` that follows the borrow
+3. `DeckTree::root_paths` in `src/app/deck_tree.rs`
+4. `advance_deck_or_finish` — the `while let Some(deck) =
+   self.deck_queue.pop()` walk
+5. `AnkiClient::gui_deck_review`, `wait_for_current_card` and
+   `gui_current_card` in `src/anki/client.rs`; `poll_current_card` is
+   the extracted, testable retry loop
+6. `enter_front` — `build_type_answer`, `render_side`, autoplay, image
+   protocol
+7. `reveal` — `gui_show_answer`, the back render, `Side::Back`
+8. `grade_advance` and `done_screen`
+9. `leave_card` and `return_to_picker` — the two ways out
+10. `draw_review`, `status_line`, `progress_line` and `compact_line` in
+    `src/ui/draw.rs`

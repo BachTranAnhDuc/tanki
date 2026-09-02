@@ -10,7 +10,7 @@ export default withMermaid(
       nav: [
         { text: 'Guide', link: '/guide/getting-started' },
         { text: 'Architecture', link: '/architecture/overview' },
-        { text: 'Flows', link: '/flows/review-session' },
+        { text: 'Flows', link: '/flows/startup' },
         { text: 'Contributing', link: '/contributing/dev-setup' },
         { text: 'Code Walkthrough', link: '/walkthrough/' },
       ],
@@ -41,8 +41,12 @@ export default withMermaid(
           {
             text: 'Flows',
             items: [
+              { text: 'Startup', link: '/flows/startup' },
+              { text: 'Picker load', link: '/flows/picker-load' },
               { text: 'Review session', link: '/flows/review-session' },
+              { text: 'Grade / suspend / undo', link: '/flows/grade-suspend-undo' },
               { text: 'Type answer', link: '/flows/type-answer' },
+              { text: 'Image render', link: '/flows/image-render' },
               { text: 'Error & retry', link: '/flows/error-retry' },
             ],
           },
@@ -120,6 +124,13 @@ export default withMermaid(
       socialLinks: [
         { icon: 'github', link: 'https://github.com/BachTranAnhDuc/tanki' },
       ],
+      // Every page describes `src/` from a reading of it, so every page can
+      // drift. Stated once here rather than repeated per section index —
+      // `flows/` has no index page to carry it.
+      footer: {
+        message:
+          'Pages describe <code>src/</code> as read while writing. Where a page and the source disagree, the source is correct — the page is stale and worth a fix.',
+      },
     },
     // vitepress-plugin-mermaid's optimizeDeps.include list omits mermaid's own
     // `fastdom` dependency; under pnpm's strict node_modules this transitive
