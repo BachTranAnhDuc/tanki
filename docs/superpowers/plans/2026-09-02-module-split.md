@@ -38,12 +38,12 @@
 |---|---|---|---|
 | `mod.rs` | module wiring | 12 | — |
 | `draw.rs` | `draw()` — dispatch on `Screen` | ~15 | 0 |
-| `text.rs` | cell measurement and truncation | ~65 | 0 |
+| `text.rs` | cell measurement and truncation | ~75 | 1 |
 | `chrome.rs` | `framed`, `hint_line` — used by all four screens | ~60 | 6 |
 | `picker.rs` | `Screen::Picker` | ~275 | 7 |
 | `review/mod.rs` | `Screen::Review` | ~230 | 8 |
 | `review/layout.rs` | review geometry + card frame | ~110 | 5 |
-| `review/rows.rs` | review's status/progress/grade rows | ~275 | 12 |
+| `review/rows.rs` | review's status/progress/grade rows | ~265 | 11 |
 | `review/typing.rs` | type-answer strip | ~65 | 6 |
 | `done.rs` | `Screen::Done` | ~130 | 2 |
 | `error.rs` | `Screen::Error` | ~50 | 1 |
@@ -488,12 +488,18 @@ Move the primitives every screen depends on, so the screen extractions that foll
 - Modify: `src/ui/mod.rs`, `src/ui/draw.rs`
 
 **Interfaces:**
-- Produces `crate::ui::text`: `pub(super) fn cell_width(s: &str) -> usize`, `pub(super) fn cut_to_cells(s: &str, width: usize) -> String`, `pub(super) fn clamp_spans(spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>>`
+- Produces `crate::ui::text`: `pub(super) fn cell_width(s: &str) -> usize`, `pub(super) fn cut_to_cells(s: &str, width: usize) -> String`, `pub(super) fn clamp_spans(spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>>`, `pub(super) fn progress_cells(done: u32, total: u32, width: u16) -> (u16, u16)`
 - Produces `crate::ui::chrome`: `pub(super) fn framed(left: Span<'static>, right: Option<Span<'static>>, width: u16, theme: &Theme) -> Block<'static>`, `pub(super) fn hint_line(pairs: &[(&str, &str)], width: u16, theme: &Theme) -> Line<'static>`
 
 - [ ] **Step 1: Create `src/ui/text.rs`**
 
-Move `cell_width`, `cut_to_cells` and `clamp_spans` verbatim — **including their doc comments**, which carry the CJK and halfwidth-katakana reasoning and are the most valuable prose in the file. Add `pub(super)` to each. Header:
+`progress_cells` belongs here, not with the review rows: it is a pure cell-count
+helper with no theme and no spans, and it is called from **both** review
+(`progress_line`, `compact_line`) and the done screen (`grade_bar_line`, which Task 4
+moves into `src/ui/done.rs`). Putting it in `review::rows` as `pub(super)` would mean
+`pub(in crate::ui::review)`, which `ui::done` cannot reach.
+
+Move `cell_width`, `cut_to_cells`, `clamp_spans` and `progress_cells` verbatim — **including their doc comments**, which carry the CJK and halfwidth-katakana reasoning and are the most valuable prose in the file. Add `pub(super)` to each. Header:
 
 ```rust
 //! Terminal-cell measurement and truncation. Every row builder in `ui` takes
@@ -582,7 +588,7 @@ diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-0
 ```
 Expected: `BUFFERS IDENTICAL`. Treat any difference as a regression in *this* task's
 extraction and find it before committing — clock cells included, for the reason given
-in Task 5 Step 7.
+in Task 5 Step 8.
 
 - [ ] **Step 6: Commit**
 
@@ -654,7 +660,7 @@ Move `average_secs`, `done_summary_line`, `GRADE_BAR`, `GRADE_LABEL_W`, `grade_b
 
 use crate::render::Theme;
 use crate::ui::chrome::{framed, hint_line};
-use crate::ui::text::cell_width;
+use crate::ui::text::{cell_width, clamp_spans, progress_cells};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::Paragraph;
@@ -707,14 +713,14 @@ The largest screen, and the one that earns a subdirectory. Note that all seven g
 **Files:**
 - Create: `src/ui/review/mod.rs` — `draw_review` from `draw.rs:1095-1321`
 - Create: `src/ui/review/layout.rs` — from `draw.rs:11-29, 31-35, 37-42, 44-68, 116-129, 131-143, 526-543`
-- Create: `src/ui/review/rows.rs` — from `draw.rs:211-250, 252-304, 306-418, 433-458, 460-487, 489-499, 501-524`
+- Create: `src/ui/review/rows.rs` — from `draw.rs:211-250, 252-304, 306-418, 433-458, 460-487, 501-524` (`progress_cells`, formerly at `489-499`, went to `ui/text.rs` in Task 3)
 - Create: `src/ui/review/typing.rs` — from `draw.rs:545-592, 594-605`
 - Modify: `src/ui/mod.rs`; reduce `src/ui/draw.rs` to the dispatcher
 
 **Interfaces:**
 - Produces `crate::ui::review`: `pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect)`
 - `review::layout` exports, all `pub(super)` (visible throughout `ui::review`): `COMPACT_ROWS: u16`, `image_area_and_body(area: Rect, width_percent: u16) -> (Rect, Rect)`, `review_constraints(height: u16, strip_rows: u16) -> Vec<Constraint>`, `card_block(side: &Side, chip: &str, width: u16, theme: &Theme) -> Block<'static>`, `card_body(area: Rect, framed: bool) -> Rect`, `state_label(side: &Side) -> &'static str`, `expand_rules(text: Text<'static>, width: u16) -> Text<'static>`
-- `review::rows` exports, all `pub(super)`: `status_line`, `progress_line`, `compact_line`, `recap_line`, `breadcrumb`, `progress_cells`, `grade_row` — signatures unchanged
+- `review::rows` exports, all `pub(super)`: `status_line`, `progress_line`, `compact_line`, `recap_line`, `breadcrumb`, `grade_row` — signatures unchanged. `progress_cells` is **not** here: Task 3 placed it in `ui::text`, because the done screen's `grade_bar_line` calls it too.
 - `review::typing` exports: `pub(super) fn type_strip_lines(ta: &TypeAnswerState, side: &Side, theme: &Theme, width: u16) -> Vec<Line<'static>>`; `diff_spans` stays private to `typing.rs`
 
 - [ ] **Step 1: Create `src/ui/review/layout.rs`**
@@ -750,7 +756,7 @@ mod tests {
 
 - [ ] **Step 2: Create `src/ui/review/rows.rs`**
 
-Move the seven row builders verbatim with doc comments — `compact_line`'s 18-line comment documents the whole stand-down order and must survive intact. All `pub(super)`.
+Move the six row builders verbatim with doc comments — `compact_line`'s 18-line comment documents the whole stand-down order and must survive intact. All `pub(super)`.
 
 ```rust
 //! The review screen's rows: the roomy status and progress pair, their
@@ -763,7 +769,7 @@ use ratatui::style::Modifier;
 use ratatui::text::{Line, Span, Text};
 ```
 
-Tests, moved verbatim (12): `breadcrumb_keeps_the_deepest_segment_when_truncated`, `breadcrumb_is_untouched_when_it_fits`, `breadcrumb_of_a_single_segment_is_current`, `progress_cells_split_the_track`, `grade_row_renders_one_entry_per_button`, `grade_row_honours_a_three_button_card`, `grade_row_tolerates_missing_intervals`, `status_line_never_overflows_a_narrow_area`, `cjk_deck_path_cannot_clip_the_status_counts`, `the_compact_row_never_overflows_and_never_cuts_its_count`, `the_compact_row_carries_the_whole_design_frame`, `the_progress_row_stands_its_numbers_down_rather_than_truncate_them`.
+Tests, moved verbatim (11): `breadcrumb_keeps_the_deepest_segment_when_truncated`, `breadcrumb_is_untouched_when_it_fits`, `breadcrumb_of_a_single_segment_is_current`, `grade_row_renders_one_entry_per_button`, `grade_row_honours_a_three_button_card`, `grade_row_tolerates_missing_intervals`, `status_line_never_overflows_a_narrow_area`, `cjk_deck_path_cannot_clip_the_status_counts`, `the_compact_row_never_overflows_and_never_cuts_its_count`, `the_compact_row_carries_the_whole_design_frame`, `the_progress_row_stands_its_numbers_down_rather_than_truncate_them`.
 
 Several build a `Span` for the state word directly and need `crate::render::Theme` plus `ratatui::style::Style`; add what the compiler asks for.
 
@@ -861,7 +867,23 @@ Its `#[cfg(test)] mod tests` is gone entirely — every test has a new home.
 
 `src/ui/mod.rs` gains `mod review;`.
 
-- [ ] **Step 6: Gate, now including clippy**
+- [ ] **Step 6: Retire the `image_area_and_body` public path**
+
+`image_area_and_body` is currently `pub fn` inside `pub mod draw`, so
+`tanki::ui::draw::image_area_and_body` is part of the crate's public API today, and
+`src/config.rs:42` names that exact path in prose. Moving it into `ui::review::layout`
+as `pub(super)` inside a private `mod review` removes that path.
+
+**That removal is intended.** The `pub` was incidental — a layout helper with no
+external consumer: `tests/live.rs` never touches it, nothing outside the crate depends
+on `tanki` as a library, and a private layout helper is the correct end state. Note that
+the `--features live` clippy gate cannot catch this one, because `live.rs` does not use
+the symbol, so it is being decided here rather than discovered later.
+
+Update the prose at `src/config.rs:42` in the same commit:
+`ui::draw::image_area_and_body` → `ui::review::layout::image_area_and_body`.
+
+- [ ] **Step 7: Gate, now including clippy**
 
 ```bash
 cargo test --lib 2>&1 | tail -3
@@ -871,7 +893,7 @@ diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-0
 ```
 Expected: `190 passed; 0 failed; 1 ignored`, clippy clean, `NAMES IDENTICAL`.
 
-- [ ] **Step 7: Verify the buffers are unchanged**
+- [ ] **Step 8: Verify the buffers are unchanged**
 
 ```bash
 TANKI_SNAPSHOT=/home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-ui.txt cargo test --lib -- --ignored dump_screens --nocapture 2>&1 | tail -2
@@ -879,7 +901,7 @@ diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-0
 ```
 Expected: `BUFFERS IDENTICAL`. Treat **any** difference as a regression and find it before committing — including a clock cell. The harness resets `App::started` immediately before each draw and pins `Screen::Done`'s baked elapsed string at its call site, so a clock diff would require a single draw to straddle a wall-clock second. That is not a flake to re-run away; it means something now reads the clock that did not before.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 9: Commit**
 
 ```bash
 git add src/ui/
@@ -996,13 +1018,11 @@ Tests, moved verbatim (11): `entering_a_type_card_enables_typing`, `entering_a_r
 
 Only four tests stay: `start_lands_on_picker_with_all_due_and_top_level_rows`, `start_with_no_due_decks_goes_to_done`, `elapsed_formats_as_minutes_and_padded_seconds`, `done_screen_carries_the_session_summary`. Delete the rest and prune the imports clippy flags.
 
-- [ ] **Step 7: Fix the two stale source doc comments**
+- [ ] **Step 7: Fix the stale source doc comment**
 
 `src/app/state/mod.rs`, on `image_width_percent`: `ui::draw`'s → `ui::review`'s.
 
-`src/config.rs:42`: `ui::draw::image_area_and_body` → `ui::review::layout::image_area_and_body`.
-
-(`class_style.rs:18` and `html.rs:53` reference `draw_review` by name only, which is still correct.)
+(`src/config.rs:42` was corrected in Task 5, where `image_area_and_body` actually moved. `class_style.rs:18` and `html.rs:53` reference `draw_review` by name only, which is still correct.)
 
 - [ ] **Step 8: Gate**
 
@@ -1035,7 +1055,7 @@ git commit -m "refactor(app): split state.rs into picker, review and typing modu
 TANKI_SNAPSHOT=/home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-after.txt cargo test --lib -- --ignored dump_screens --nocapture 2>&1 | tail -2
 diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-before.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-after.txt && echo "BUFFERS IDENTICAL END-TO-END"
 ```
-Expected: `BUFFERS IDENTICAL END-TO-END`. **Do not proceed past any diff, clock cells included** — see Task 5 Step 7 on why a clock difference is not a flake. Bisect with the per-task commits to find which extraction changed output.
+Expected: `BUFFERS IDENTICAL END-TO-END`. **Do not proceed past any diff, clock cells included** — see Task 5 Step 8 on why a clock difference is not a flake. Bisect with the per-task commits to find which extraction changed output.
 
 - [ ] **Step 2: Smoke-test the real binary**
 
@@ -1131,7 +1151,8 @@ Apply this table. Where a doc names a symbol *and* the old file, the file become
 | `draw_picker`, `picker_summary_line`, `picker_header_line`, `picker_row_line`, `deck_row_line`, `count_cols` | `src/ui/picker.rs` |
 | `draw_review` | `src/ui/review/mod.rs` |
 | `image_area_and_body`, `review_constraints`, `COMPACT_ROWS`, `card_block`, `card_body`, `expand_rules`, `state_label` | `src/ui/review/layout.rs` |
-| `status_line`, `progress_line`, `compact_line`, `recap_line`, `breadcrumb`, `progress_cells`, `grade_row` | `src/ui/review/rows.rs` |
+| `status_line`, `progress_line`, `compact_line`, `recap_line`, `breadcrumb`, `grade_row` | `src/ui/review/rows.rs` |
+| `progress_cells` | `src/ui/text.rs` |
 | `type_strip_lines`, `diff_spans` | `src/ui/review/typing.rs` |
 | `draw_done`, `done_summary_line`, `grade_bar_line`, `average_secs` | `src/ui/done.rs` |
 | `draw_error` | `src/ui/error.rs` |
