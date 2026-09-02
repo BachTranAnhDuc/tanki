@@ -227,10 +227,16 @@ the point a card is loaded.
 ## Tests
 
 Each file under `src/app/state/` carries its own `#[cfg(test)]`
-module; this page's tests are in `state/mod.rs` and
-`state/picker.rs`, except the `Replay`/retry group, which sits in
-`state/review.rs` next to the `leave_card` teardown it exercises. All
-of them build `App<FakeClient>` via `app_with`/`app_with_decks` from
+module, and each test lives beside the code whose behaviour it
+asserts, which is not always the code this page describes. Most of
+this page's tests are in `state/mod.rs` (the `start`/`elapsed`/
+`done_screen` ones) and `state/picker.rs` (everything about the tree,
+navigation and the queue snapshot, including
+`retry_drops_the_abandoned_session_tree_shape`, which is a claim about
+the rebuilt tree). Four are in `state/review.rs`, because what they
+drive is a card: `selecting_a_deck_enters_review_front` and the three
+`Replay`/retry tests, which go through `leave_card`. All of them build
+`App<FakeClient>` via `app_with`/`app_with_decks` from
 [app/fake.rs](/walkthrough/app/fake). Tests relevant to this
 page's methods pin: `start()` lands on the picker with an "All due" row
 plus top-level decks, or on `Done` when nothing is due

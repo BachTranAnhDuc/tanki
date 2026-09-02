@@ -24,8 +24,14 @@ Inbound: `App` in `src/app/state/` is the only caller, through the
 three re-exports in `src/media/mod.rs` — `load_image`, `AudioPlayer`,
 `mpv_args`. `App::new` in `state/mod.rs` builds the `AudioPlayer`; the
 calls themselves are in `state/review.rs` (`load_image` and
-`play_all` in `enter_front`/`reveal`, `audio.stop()` in `leave_card`)
-and `state/picker.rs` (`audio.stop()` in `return_to_picker`).
+`play_all` in `enter_front`/`reveal`, and `audio.stop()` in both
+`leave_card` and `enter_front` — the latter so a clip from the
+previous card cannot keep playing over a card with no audio of its
+own, since `play_all` no-ops on an empty list) and `state/picker.rs`
+(one more `audio.stop()`, at the end of `advance_deck_or_finish`
+where the queue is exhausted and the session goes to `Done`).
+`return_to_picker` stops audio too, but transitively, by calling
+`leave_card`.
 The filenames it passes in come from `extract_images` and
 `extract_audio` in `src/render/media_refs.rs`, but `render` never
 calls `media`: `app` carries the list from one to the other. The

@@ -4,7 +4,7 @@ Three files (see [UI dispatch](/walkthrough/ui/index)): `src/ui/text.rs` measure
 
 ## Public surface
 
-Every item here is `pub(super)`: visible throughout `ui` — `text.rs`'s and `chrome.rs`'s reach `ui::review`'s children too, since visibility extends to descendants — and visible nowhere outside `ui`. Nothing on this page is `pub`.
+Every item here is `pub(super)`, and nothing on this page is `pub` — but `super` is not the same module for all three files, so the reach differs. `text.rs` and `chrome.rs` sit directly under `ui`, so their `pub(super)` means `pub(in crate::ui)`: visible to every screen module, and to `ui::review`'s children too, since visibility extends to descendants. `review/layout.rs` sits under `ui::review`, so its `pub(super)` means `pub(in crate::ui::review)`: visible only to `review/mod.rs` and its siblings, and **not** to `ui::picker`, `ui::done` or `ui::error`. That narrower reach is deliberate — the review screen's geometry is not a site-wide primitive, and a new screen that wants `review_constraints` or `image_area_and_body` belongs under `src/ui/review/` rather than getting those items widened (see [Adding a screen](/contributing/adding-a-screen)).
 
 `src/ui/text.rs`:
 
