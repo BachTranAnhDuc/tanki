@@ -39,7 +39,7 @@ pub struct Config {
     #[serde(rename = "type")]
     pub type_cfg: TypeConfig,
     /// Share of the card's width, in percent, given to the image pane.
-    /// Clamped to 10..=60 by `ui::draw::image_area_and_body`: a pane below
+    /// Clamped to 10..=60 by `ui::review::layout::image_area_and_body`: a pane below
     /// 10% cannot hold a framed picture, and above 60% the card text is the
     /// thing that gets squeezed. Terminals without a graphics protocol draw
     /// images as half-blocks, whose "pixels" are cells -- there a wide pane

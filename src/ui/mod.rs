@@ -5,6 +5,7 @@ mod chrome;
 mod done;
 mod error;
 mod picker;
+mod review;
 mod text;
 
 #[cfg(test)]

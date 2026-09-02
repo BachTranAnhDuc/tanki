@@ -36,8 +36,8 @@ fn count_cols(counts: (u32, u32, u32), theme: &Theme) -> [Span<'static>; 3] {
 
 /// Collection summary above the deck box: the app's name, what the screen is
 /// for, and the whole collection's queue split right-aligned. The counts are
-/// all or nothing for the same reason [`status_line`]'s are — a clamped count
-/// run renders a wrong number.
+/// all or nothing for the same reason the review status row's are — a clamped
+/// count run renders a wrong number.
 fn picker_summary_line(counts: (u32, u32, u32), width: u16, theme: &Theme) -> Line<'static> {
     let (new, learn, review) = counts;
     let tail_len = cell_width(&format!("new {new} \u{b7} lrn {learn} \u{b7} due {review}"));
