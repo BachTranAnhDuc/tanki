@@ -1324,82 +1324,15 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
 mod tests {
     use super::*;
     use crate::anki::DeckStat;
-    use crate::app::fake::{some_card, FakeClient};
-    use crate::config::{Action, Config};
+    use crate::app::fake::{
+        app_with, app_with_config, picker_app, some_card, some_long_type_card, LONG_ANSWER,
+    };
+    use crate::config::Action;
+    use crate::ui::testsupport::{
+        app_with_image, app_with_image_config, buffer_row, buffer_text, wide_pane_config,
+    };
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
-
-    fn buffer_text(t: &Terminal<TestBackend>) -> String {
-        t.backend()
-            .buffer()
-            .content()
-            .iter()
-            .map(|c| c.symbol())
-            .collect()
-    }
-
-    /// One row of the test buffer, exactly as drawn. Column geometry is the
-    /// whole claim of a right-aligned run, and a flattened whole-buffer string
-    /// cannot see it.
-    fn buffer_row(t: &Terminal<TestBackend>, y: u16) -> String {
-        let buffer = t.backend().buffer();
-        let w = buffer.area.width as usize;
-        let y = y as usize;
-        buffer.content()[y * w..(y + 1) * w]
-            .iter()
-            .map(|c| c.symbol())
-            .collect()
-    }
-
-    /// An app parked on the picker over an arbitrary deck list.
-    fn picker_app(decks: Vec<DeckStat>) -> App<FakeClient> {
-        let mut a = App::new(
-            FakeClient::new(decks, vec![]),
-            Config::default(),
-            std::path::PathBuf::from("/tmp"),
-        )
-        .expect("default config has no style overrides to reject");
-        a.start().unwrap();
-        a
-    }
-
-    fn app(queue: Vec<Option<crate::anki::CurrentCard>>) -> App<FakeClient> {
-        app_with_config(queue, Config::default())
-    }
-
-    /// `app` with an explicit `Config`, for tests whose claim is arithmetic
-    /// about a geometry config controls -- the image pane's width share.
-    /// Those tests must pin it rather than move whenever the default is
-    /// retuned.
-    fn app_with_config(
-        queue: Vec<Option<crate::anki::CurrentCard>>,
-        config: Config,
-    ) -> App<FakeClient> {
-        let decks = vec![DeckStat {
-            deck_id: 0,
-            name: "Spanish".into(),
-            new_count: 0,
-            learn_count: 0,
-            review_count: 3,
-        }];
-        let mut a = App::new(
-            FakeClient::new(decks, queue),
-            config,
-            std::path::PathBuf::from("/tmp"),
-        )
-        .expect("default config has no style overrides to reject");
-        a.start().unwrap();
-        a
-    }
-
-    /// A config whose image pane takes 45% of the card row, which is what the
-    /// title-arbitration tests below do their cell arithmetic against.
-    fn wide_pane_config() -> Config {
-        Config {
-            image_width_percent: 45,
-            ..Config::default()
-        }
-    }
 
     #[test]
     fn image_label_is_empty_without_a_picker() {
@@ -1410,7 +1343,7 @@ mod tests {
         // every card it saw.
         let mut card = some_card(1).unwrap();
         card.question = "<p>Q1 <img src=\"muscle.png\"></p>".into();
-        let mut a = app(vec![Some(card)]);
+        let mut a = app_with(vec![Some(card)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         match &a.screen {
@@ -1428,29 +1361,12 @@ mod tests {
 
     #[test]
     fn picker_lists_deck_names() {
-        let mut a = app(vec![]);
+        let mut a = app_with(vec![]);
         let mut term = Terminal::new(TestBackend::new(60, 12)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
         assert!(text.contains("All due"));
         assert!(text.contains("Spanish"));
-    }
-
-    /// Puts the app on a review card with an image pane, using halfblocks so
-    /// the pane renders into a plain test buffer.
-    fn app_with_image() -> App<FakeClient> {
-        app_with_image_config(Config::default())
-    }
-
-    fn app_with_image_config(config: Config) -> App<FakeClient> {
-        let mut a = app_with_config(vec![some_card(1)], config);
-        a.handle(Action::ScrollDown).unwrap();
-        a.handle(Action::Reveal).unwrap();
-        let picker = ratatui_image::picker::Picker::halfblocks();
-        a.image = Some(picker.new_resize_protocol(image::DynamicImage::new_rgb8(8, 8)));
-        a.image_label = Some("halfblocks \u{b7} 8\u{d7}8".into());
-        a.picker = Some(picker);
-        a
     }
 
     #[test]
@@ -1497,7 +1413,7 @@ mod tests {
         // the right-aligned one overwrite the left, so at width 19 the card
         // used to read `╭─ questio basic ─╮`: the state word the whole design
         // rests on, cut in half by a chip.
-        let mut a = app(vec![some_card(1)]);
+        let mut a = app_with(vec![some_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         let mut term = Terminal::new(TestBackend::new(19, 30)).unwrap();
@@ -1567,7 +1483,7 @@ mod tests {
         // Same collision on the picker's box: at width 17 the right title
         // starts on the `s` of `decks`, so the box used to read
         // `╭─ deck 1 deck ─╮`. The word naming the box outranks its size.
-        let mut a = app(vec![]);
+        let mut a = app_with(vec![]);
         let mut term = Terminal::new(TestBackend::new(17, 12)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
@@ -1595,7 +1511,7 @@ mod tests {
         // rows do -- `picker_summary_line` supplies the words unconditionally
         // -- so the claim has to be geometric: the header names three columns,
         // and each name has to sit over the numbers it names.
-        let mut a = app(vec![]);
+        let mut a = app_with(vec![]);
         let mut term = Terminal::new(TestBackend::new(80, 14)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         // Inside the deck box: header, gap, then "All due", a blank, and the
@@ -1638,7 +1554,7 @@ mod tests {
     fn picker_marks_the_selected_row_with_a_rail() {
         // Regression: reverse-video alone was invisible on some terminals; the
         // replacement cue must be a printed glyph that moves with the selection.
-        let mut a = app(vec![some_card(1)]);
+        let mut a = app_with(vec![some_card(1)]);
         let mut term = Terminal::new(TestBackend::new(80, 14)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
@@ -1833,7 +1749,7 @@ mod tests {
 
     #[test]
     fn review_footer_shows_interval_labels() {
-        let mut a = app(vec![some_card(1)]);
+        let mut a = app_with(vec![some_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap(); // select deck
         a.handle(Action::Reveal).unwrap(); // reveal answer
@@ -1848,7 +1764,7 @@ mod tests {
     fn footer_shows_every_grade_button_on_one_line() {
         // Regression: one `Line` per button into a `Length(3)` footer (inner
         // height 1) drew only "1 again".
-        let mut a = app(vec![some_card(1)]);
+        let mut a = app_with(vec![some_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         a.handle(Action::Reveal).unwrap();
@@ -1986,7 +1902,7 @@ mod tests {
 
     #[test]
     fn supported_type_front_header_and_footer_show_enter_check() {
-        let mut a = app(vec![some_type_card(1)]);
+        let mut a = app_with(vec![some_type_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap(); // select deck -> type front
         let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
@@ -1998,7 +1914,7 @@ mod tests {
 
     #[test]
     fn unsupported_type_front_does_not_show_enter_check() {
-        let mut a = app(vec![some_missing_field_card(1)]);
+        let mut a = app_with(vec![some_missing_field_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap(); // select deck -> unsupported front
         let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
@@ -2009,7 +1925,7 @@ mod tests {
 
     #[test]
     fn type_front_shows_input_strip_not_raw_token() {
-        let mut a = app(vec![some_type_card(1)]);
+        let mut a = app_with(vec![some_type_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap(); // select deck -> type front
         for c in "algo".chars() {
@@ -2028,7 +1944,7 @@ mod tests {
 
     #[test]
     fn type_front_uses_a_prompt_and_a_thin_cursor() {
-        let mut a = app(vec![some_type_card(1)]);
+        let mut a = app_with(vec![some_type_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         for c in "algo".chars() {
@@ -2053,7 +1969,7 @@ mod tests {
 
     #[test]
     fn type_back_labels_the_diff_you_and_ans_on_one_row() {
-        let mut a = app(vec![some_type_card(1)]);
+        let mut a = app_with(vec![some_type_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         for c in "algoritm".chars() {
@@ -2081,7 +1997,7 @@ mod tests {
 
     #[test]
     fn review_front_titles_the_card_question() {
-        let mut a = app(vec![some_card(1)]);
+        let mut a = app_with(vec![some_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
@@ -2096,7 +2012,7 @@ mod tests {
 
     #[test]
     fn review_back_titles_the_card_answer_and_keeps_the_question() {
-        let mut a = app(vec![some_card(1)]);
+        let mut a = app_with(vec![some_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         a.handle(Action::Reveal).unwrap();
@@ -2112,7 +2028,7 @@ mod tests {
 
     #[test]
     fn review_header_shows_progress_against_the_session_total() {
-        let mut a = app(vec![some_card(1)]);
+        let mut a = app_with(vec![some_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
@@ -2123,7 +2039,7 @@ mod tests {
 
     #[test]
     fn review_no_longer_boxes_the_type_strip() {
-        let mut a = app(vec![some_type_card(1)]);
+        let mut a = app_with(vec![some_type_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
@@ -2164,7 +2080,7 @@ mod tests {
         // the card type -- and with it the `type-in` marker that says why the
         // input row is there -- vanished on every terminal short enough to
         // lose the frame.
-        let mut a = app(vec![some_type_card(1)]);
+        let mut a = app_with(vec![some_type_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
@@ -2332,36 +2248,11 @@ mod tests {
         }
     }
 
-    /// A type card whose answer is far too long to share the strip's one row
-    /// with what was typed.
-    fn some_long_type_card(id: i64) -> Option<crate::anki::CurrentCard> {
-        let mut fields = std::collections::BTreeMap::new();
-        fields.insert(
-            "Answer".to_string(),
-            crate::anki::FieldValue {
-                value: LONG_ANSWER.into(),
-                order: 1,
-            },
-        );
-        Some(crate::anki::CurrentCard {
-            card_id: id,
-            question: "<p>Recite: [[type:Answer]]</p>".into(),
-            answer: format!("<p>{LONG_ANSWER} [[type:Answer]]</p>"),
-            deck_name: "Deck".into(),
-            buttons: vec![1, 2, 3, 4],
-            next_reviews: vec!["<1m".into(), "<10m".into(), "1d".into(), "4d".into()],
-            fields,
-            model_name: "Typing".into(),
-        })
-    }
-
-    const LONG_ANSWER: &str = "the receptors for taste are found in the taste buds";
-
     #[test]
     fn review_draws_both_rows_of_a_stacked_diff() {
         // Regression guard for the layout, not the helper: sizing the strip
         // from `!strip.is_empty()` reserves one row and clips `ans` entirely.
-        let mut a = app(vec![some_long_type_card(1)]);
+        let mut a = app_with(vec![some_long_type_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         for c in LONG_ANSWER.chars() {
@@ -2391,7 +2282,7 @@ mod tests {
 
     #[test]
     fn done_screen_shows_bars_counts_and_elapsed() {
-        let mut a = app(vec![some_card(1), None]);
+        let mut a = app_with(vec![some_card(1), None]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         a.handle(Action::Reveal).unwrap();
@@ -2477,7 +2368,7 @@ mod tests {
 
     #[test]
     fn error_screen_offers_retry() {
-        let mut a = app(vec![some_card(1)]);
+        let mut a = app_with(vec![some_card(1)]);
         a.screen = Screen::Error {
             message: "Anki did not answer".into(),
         };

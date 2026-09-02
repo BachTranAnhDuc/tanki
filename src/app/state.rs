@@ -747,18 +747,11 @@ fn image_pane_label(picker: &ratatui_image::picker::Picker, img: &image::Dynamic
 mod tests {
     use super::*;
     use crate::anki::DeckStat;
-    use crate::app::fake::{some_card, FakeClient};
+    use crate::app::fake::{
+        app_with, app_with_decks, deck, enter_type_front, picker_rows, press, some_card,
+        FakeClient,
+    };
     use crate::config::{Action, Config};
-
-    fn deck(name: &str, review: u32) -> DeckStat {
-        DeckStat {
-            deck_id: 0,
-            name: name.into(),
-            new_count: 0,
-            learn_count: 0,
-            review_count: review,
-        }
-    }
 
     #[test]
     fn image_pane_label_names_the_protocol_and_the_pixel_size() {
@@ -768,25 +761,6 @@ mod tests {
             image_pane_label(&picker, &img),
             "halfblocks \u{b7} 480\u{d7}320"
         );
-    }
-
-    fn app_with(queue: Vec<Option<CurrentCard>>) -> App<FakeClient> {
-        app_with_decks(vec![deck("Spanish", 3)], queue)
-    }
-
-    fn app_with_decks(decks: Vec<DeckStat>, queue: Vec<Option<CurrentCard>>) -> App<FakeClient> {
-        let client = FakeClient::new(decks, queue);
-        let mut app = App::new(client, Config::default(), std::path::PathBuf::from("/tmp"))
-            .expect("default config has no style overrides to reject");
-        app.start().unwrap();
-        app
-    }
-
-    fn picker_rows(app: &App<FakeClient>) -> Vec<DeckRow> {
-        match &app.screen {
-            Screen::Picker { tree, .. } => tree.visible_rows(),
-            other => panic!("expected picker, got {other:?}"),
-        }
     }
 
     #[test]
@@ -1162,17 +1136,6 @@ mod tests {
     }
 
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-
-    fn press(c: char) -> KeyEvent {
-        KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
-    }
-
-    fn enter_type_front(queue: Vec<Option<CurrentCard>>) -> App<FakeClient> {
-        let mut app = app_with(queue);
-        app.handle(Action::ScrollDown).unwrap();
-        app.handle(Action::Reveal).unwrap(); // select deck -> type-card front
-        app
-    }
 
     #[test]
     fn type_key_appends_and_backspaces() {

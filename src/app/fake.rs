@@ -1,8 +1,11 @@
 // This module is only ever compiled under test: `src/app/mod.rs` declares it
 // as `#[cfg(test)] mod fake;`. (An inner `#![cfg(test)]` here too would just
 // duplicate that gate and trip clippy::duplicated_attributes.)
-use crate::anki::{AnkiClient, CardInfo, CurrentCard, DeckStat};
+use crate::anki::{AnkiClient, CardInfo, CurrentCard, DeckStat, FieldValue};
+use crate::app::{App, DeckRow, Screen};
+use crate::config::{Action, Config};
 use crate::error::Result;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::cell::RefCell;
 use std::path::PathBuf;
 
@@ -177,3 +180,95 @@ impl AnkiClient for FakeClient {
         Ok(PathBuf::from("/tmp"))
     }
 }
+
+/// A `DeckStat` with everything in the review queue, which is the shape
+/// almost every test wants: a deck with cards due and no new/learning split
+/// to reason about.
+pub fn deck(name: &str, review: u32) -> DeckStat {
+    DeckStat {
+        deck_id: 0,
+        name: name.into(),
+        new_count: 0,
+        learn_count: 0,
+        review_count: review,
+    }
+}
+
+/// An app started over an arbitrary deck list and card queue.
+pub fn app_with_decks(decks: Vec<DeckStat>, queue: Vec<Option<CurrentCard>>) -> App<FakeClient> {
+    let client = FakeClient::new(decks, queue);
+    let mut app = App::new(client, Config::default(), PathBuf::from("/tmp"))
+        .expect("default config has no style overrides to reject");
+    app.start().unwrap();
+    app
+}
+
+/// `app_with` with an explicit `Config`, for tests whose claim is arithmetic
+/// about a geometry config controls -- the image pane's width share. Those
+/// tests must pin it rather than move whenever the default is retuned.
+pub fn app_with_config(queue: Vec<Option<CurrentCard>>, config: Config) -> App<FakeClient> {
+    let client = FakeClient::new(vec![deck("Spanish", 3)], queue);
+    let mut app = App::new(client, config, PathBuf::from("/tmp"))
+        .expect("default config has no style overrides to reject");
+    app.start().unwrap();
+    app
+}
+
+/// The default app: one `Spanish` deck with three cards due, parked on the
+/// picker, over `queue`.
+pub fn app_with(queue: Vec<Option<CurrentCard>>) -> App<FakeClient> {
+    app_with_config(queue, Config::default())
+}
+
+/// An app parked on the picker over an arbitrary deck list, with no cards
+/// queued -- for tests about the tree rather than about reviewing.
+pub fn picker_app(decks: Vec<DeckStat>) -> App<FakeClient> {
+    app_with_decks(decks, vec![])
+}
+
+/// The picker's currently visible rows. Panics off the picker, because a test
+/// that asked for rows and got another screen has already failed.
+pub fn picker_rows(app: &App<FakeClient>) -> Vec<DeckRow> {
+    match &app.screen {
+        Screen::Picker { tree, .. } => tree.visible_rows(),
+        other => panic!("expected picker, got {other:?}"),
+    }
+}
+
+pub fn press(c: char) -> KeyEvent {
+    KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
+}
+
+/// Drives the app to the front of a type-answer card: select the deck, then
+/// reveal-select it.
+pub fn enter_type_front(queue: Vec<Option<CurrentCard>>) -> App<FakeClient> {
+    let mut app = app_with(queue);
+    app.handle(Action::ScrollDown).unwrap();
+    app.handle(Action::Reveal).unwrap(); // select deck -> type-card front
+    app
+}
+
+/// A type card whose answer is far too long to share the strip's one row
+/// with what was typed.
+pub fn some_long_type_card(id: i64) -> Option<CurrentCard> {
+    let mut fields = std::collections::BTreeMap::new();
+    fields.insert(
+        "Answer".to_string(),
+        FieldValue {
+            value: LONG_ANSWER.into(),
+            order: 1,
+        },
+    );
+    Some(CurrentCard {
+        card_id: id,
+        question: "<p>Recite: [[type:Answer]]</p>".into(),
+        answer: format!("<p>{LONG_ANSWER} [[type:Answer]]</p>"),
+        deck_name: "Deck".into(),
+        buttons: vec![1, 2, 3, 4],
+        next_reviews: vec!["<1m".into(), "<10m".into(), "1d".into(), "4d".into()],
+        fields,
+        model_name: "Typing".into(),
+    })
+}
+
+pub const LONG_ANSWER: &str = "the receptors for taste are found in the taste buds";
