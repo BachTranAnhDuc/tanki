@@ -14,9 +14,9 @@
 
 - **No behaviour change.** Rendered output must be byte-identical. No logic edits, no reordering of statements, no "while I'm here" fixes. If you find a bug, note it and leave it.
 - **Test gate at every task:** `cargo test --lib` reports **190 passed, 0 failed**, and the sorted test leaf-name list is identical to the baseline. Module paths change; names and counts must not.
-- **Clippy gate from Task 5 onward:** `cargo clippy --all-targets -- -D warnings` is clean. This is what prunes unused imports, so treat its output as the authority on `use` blocks.
+- **Clippy gate from Task 5 onward:** `cargo clippy --all-targets --features live -- -D warnings` is clean. This is what prunes unused imports, so treat its output as the authority on `use` blocks.
 - **No test renames, no new tests, no deleted tests.**
-- **`pub mod draw` in `src/ui/mod.rs` must stay `pub`.** `tests/live.rs:10` does `use tanki::ui::draw;` — making it private breaks the integration test build.
+- **`pub mod draw` in `src/ui/mod.rs` must stay `pub`.** `tests/live.rs:10` does `use tanki::ui::draw;`, and `live.rs:14` uses `tanki::run::preflight`. Note that `tests/live.rs:3` is `#![cfg(feature = "live")]`, so a plain `--all-targets` clippy compiles it to an empty crate and type-checks none of this. Every clippy gate in this plan therefore passes `--features live`, which is the only check that enforces the frozen public surface.
 - **Public surface is frozen:** `tanki::ui::draw` and `tanki::app::{App, Screen, Side, TypeAnswerState}` must resolve exactly as before. Every new module is a private `mod`.
 - **`src/app/fake.rs` must not gain an inner `#![cfg(test)]`.** It is gated by `#[cfg(test)] pub(crate) mod fake;` in `src/app/mod.rs`; a second attribute trips `clippy::duplicated_attributes` (see the comment at `fake.rs:1-3`).
 - **Locate items by name, not by line number.** Line numbers in this plan are locators against the *pre-refactor* files and go stale as soon as the first task edits them. Run `read src/ui/draw.rs` with no selector to get a fresh structural summary before each extraction.
@@ -839,7 +839,7 @@ Its `#[cfg(test)] mod tests` is gone entirely — every test has a new home.
 
 ```bash
 cargo test --lib 2>&1 | tail -3
-cargo clippy --all-targets -- -D warnings 2>&1 | tail -5
+cargo clippy --all-targets --features live -- -D warnings 2>&1 | tail -5
 cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort | grep -v '^dump_screens$' > /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-after.txt
 diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/test-names-baseline.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-after.txt && echo "NAMES IDENTICAL"
 ```
@@ -982,7 +982,7 @@ Only four tests stay: `start_lands_on_picker_with_all_due_and_top_level_rows`, `
 
 ```bash
 cargo test --lib 2>&1 | tail -3
-cargo clippy --all-targets -- -D warnings 2>&1 | tail -5
+cargo clippy --all-targets --features live -- -D warnings 2>&1 | tail -5
 cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort | grep -v '^dump_screens$' > /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-after.txt
 diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/test-names-baseline.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-after.txt && echo "NAMES IDENTICAL"
 ```
@@ -1047,7 +1047,7 @@ pub use draw::draw;
 
 ```bash
 cargo test 2>&1 | tail -6
-cargo clippy --all-targets -- -D warnings 2>&1 | tail -5
+cargo clippy --all-targets --features live -- -D warnings 2>&1 | tail -5
 cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort > /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-final.txt
 diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/test-names-baseline.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-final.txt && echo "NAMES IDENTICAL"
 ```
