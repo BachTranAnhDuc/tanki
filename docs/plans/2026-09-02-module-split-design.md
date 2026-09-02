@@ -78,7 +78,7 @@ helpers are review-only, not shared:
 | `card_block` | `draw_review` (1203) |
 | `COMPACT_ROWS` | `draw_review` (1137) |
 | `expand_rules` | `draw_review` (1229) |
-| `state_label` | `compact_line`, `card_block` — both review |
+| `state_label` | `card_block`, `draw_review` — both review |
 | `framed` | picker (1019), review (1242), done (727), error (777) |
 | `hint_line` | picker (1081), review (1308), done (760), error (810) |
 | `cell_width`, `cut_to_cells`, `clamp_spans` | every row builder |
@@ -98,7 +98,7 @@ grab-bag of "helpers".
 | `picker.rs` | `TICK_W`, `RAIL_W`, `COUNTS_W`, `count_cols`, `picker_summary_line`, `picker_header_line`, `picker_row_line`, `deck_row_line`, `draw_picker` | ~275 | ~260 | 7 |
 | `review/mod.rs` | `draw_review` | ~230 | ~200 | 8 |
 | `review/layout.rs` | `COMPACT_ROWS`, `image_area_and_body`, `review_constraints`, `card_block`, `card_body`, `state_label`, `expand_rules` | ~110 | ~90 | 5 |
-| `review/rows.rs` | `status_line`, `progress_line`, `compact_line`, `recap_line`, `breadcrumb`, `progress_cells`, `grade_row` | ~275 | ~250 | 12 |
+| `review/rows.rs` | `status_line`, `progress_line`, `compact_line`, `recap_line`, `breadcrumb`, `grade_row` | ~265 | ~245 | 11 |
 | `review/typing.rs` | `type_strip_lines`, `diff_spans` | ~65 | ~130 | 6 |
 | `done.rs` | `average_secs`, `done_summary_line`, `grade_bar_line`, `GRADE_BAR`, `GRADE_LABEL_W`, `draw_done` | ~130 | ~70 | 2 |
 | `error.rs` | `draw_error` | ~50 | ~15 | 1 |

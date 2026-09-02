@@ -1130,6 +1130,8 @@ git commit -m "test: remove the temporary snapshot harness"
 - Modify: `site/flows/{error-retry,grade-suspend-undo,image-render,picker-load,review-session,startup,type-answer}.md`
 - Modify: `site/walkthrough/app/{index,state,review-actions,fake}.md`
 - Modify: `site/walkthrough/ui/{index,layout-helpers,picker,review,done-and-error}.md`
+- Modify: `site/walkthrough/{index,config}.md`
+- Modify: `site/architecture/{anki-client,overview}.md`
 - Modify: `site/.vitepress/config.ts:78-79`
 
 **Interfaces:**
@@ -1142,7 +1144,40 @@ Find them with the built-in `grep` tool, not shell `grep`. `/usr/bin/grep` here 
 so a mis-formed pattern reports success and no hits — you would conclude the docs are
 already clean and skip the whole task:
 
+**Two passes are required, not one.** The first pass finds *file-path* references;
+the second finds *module-path* and *symbol* references, which live in different files.
+Running only the first is how this task's file list came to be four files short.
+
+Pass 1 — file paths:
+
 pattern `src/ui/draw\.rs|src/app/state\.rs`, path `site`.
+
+Pass 2 — module paths and moved symbols:
+
+pattern `ui::draw|app::state|image_area_and_body|progress_cells|status_line|compact_line|breadcrumb|type_strip_lines|diff_spans|grade_bar_line|draw_review|draw_picker|draw_done|draw_error`, path `site`.
+
+Pass 2 needs judgement that pass 1 does not, because `ui::draw` is still a real module
+and is still the dispatcher. Keep a reference that means *the dispatcher* — for example
+the Mermaid node `run -->|every frame| ui[ui::draw]` in `architecture/overview.md:17`,
+or `ui::draw::draw` in `rendering-pipeline.md:17`. Rewrite a reference that means *the
+place a specific thing happens*, because those places all moved:
+
+- `architecture/anki-client.md:96-99` attributes the review header's chip, the status
+  row, the grade hints and the interval labels to `ui::draw`. All four are now
+  `ui::review` (`rows.rs` for the status row and grade row, `mod.rs` for the chip).
+- `architecture/app-state.md:70` says "`ui::draw` is the only other consumer" of `App`.
+  Still true of the `ui` module as a whole, but the fields it lists are read by
+  `ui::review`, `ui::picker` and `ui::done` now, not by `ui::draw` itself.
+- `rendering-pipeline.md:113` names `ui::draw::draw_review`, now `ui::review::draw_review`.
+- `walkthrough/config.md:46` links `` `ui::draw::image_area_and_body` `` to the
+  layout-helpers page. The symbol is now `ui::review::layout::image_area_and_body`, and
+  it is no longer crate-public.
+- `walkthrough/index.md:80-82` describes the Layout helpers page as covering "framing,
+  width clamping, breadcrumbs, progress cells". Those four now live in four different
+  modules — `ui::chrome`, `ui::text`, `ui::review::rows` and `ui::text` respectively —
+  so that sentence needs rewriting rather than repointing.
+- `architecture/media.md:159-168` links the pane clamp and the `10..=60` arithmetic to
+  the layout-helpers page; the clamp is now in `ui::review::layout`.
 
 Apply this table. Where a doc names a symbol *and* the old file, the file becomes:
 
