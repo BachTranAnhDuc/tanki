@@ -9,7 +9,7 @@ review after each, broad review at the end).
 
 Worktree: `/home/ducbach/code/tanki/.worktrees/module-split`, branch `module-split`
 Branch point: `f97ca65` on `main`
-Branch tip at pause: `340060b`
+Branch tip: `b69d65a`
 Working tree: clean
 
 Detailed ledger, briefs, reports and review packages:
@@ -23,8 +23,8 @@ durable record; the ledger is the detail.
 |---|---|---|
 | 1 — consolidate test support | **complete**, review clean | `1083b6e..0b4cf67` |
 | 2 — snapshot harness + reference | **complete**, review clean after 2 fix rounds | `6f24b16..b7969a4` |
-| 3 — extract `ui/text.rs` + `ui/chrome.rs` | reviewed; 1 fix round applied; re-review outstanding | `340060b`, `b73290f` |
-| 4 — extract `picker.rs`, `done.rs`, `error.rs` | not started | — |
+| 3 — extract `ui/text.rs` + `ui/chrome.rs` | **complete**, review clean after 1 fix round | `144668b..b73290f` |
+| 4 — extract `picker.rs`, `done.rs`, `error.rs` | implemented and gate-verified; review in flight | `b69d65a` |
 | 5 — extract `ui/review/` tree | not started | — |
 | 6 — split `app/state.rs` into `app/state/` | not started | — |
 | 7 — verify buffers, remove harness | not started | — |
@@ -94,19 +94,27 @@ These cost real time to discover; do not rediscover them.
    pattern silently matched nothing while reporting success. Use the built-in
    `grep` tool for any search whose answer you intend to rely on. Shell `grep` is
    fine for `-F` fixed strings in a pipeline (the gate commands use `grep -vF`).
-2. **Subagents get an isolated `/tmp`.** A file the controller writes to `/tmp`
+2. **`read`/`grep`/`glob` resolve relative paths against the session directory
+   `/home/ducbach/code/tanki`, not the worktree** — and that directory is a
+   *different* working tree still holding the pre-refactor code. The same
+   relative path `src/ui/draw.rs` is 2493 lines there and 1303 in the worktree.
+   A Task 4 search for `progress_cells` silently answered from the parent file
+   and looked as though the move had not happened. Always pass absolute worktree
+   paths to those tools. Same failure class as fact 1: a wrong answer that
+   reports success.
+3. **Subagents get an isolated `/tmp`.** A file the controller writes to `/tmp`
    is invisible to an implementer and vice versa. All cross-task artifacts live
    in the workspace directory instead. The plan was corrected for this.
-3. **`cargo clippy --all-targets` alone is not enough.** `tests/live.rs:3` is
+4. **`cargo clippy --all-targets` alone is not enough.** `tests/live.rs:3` is
    `#![cfg(feature = "live")]`, so without `--features live` clippy compiles it
    to an empty crate and never type-checks `use tanki::ui::draw;` (live.rs:10) or
    `tanki::run::preflight` (live.rs:14) — the two public paths the refactor must
    not move. Every gate passes the feature.
-4. **Do not commit to `module-split` while an implementer is live.** Doing so
+5. **Do not commit to `module-split` while an implementer is live.** Doing so
    once caused an implementer's `git commit --amend` to rewrite a controller
    commit into an orphan. It was detected and fully recovered, but the rule now
    is: plan edits happen before a dispatch or after its report, never during.
-5. **`cargo fmt --check` is dirty at HEAD** on pre-existing code
+6. **`cargo fmt --check` is dirty at HEAD** on pre-existing code
    (`src/app/state.rs`'s hand-wrapped `use` block, and `src/ui/snapshot.rs:2`).
    No gate runs fmt. Do not "fix" it — it would reformat untouched code.
 
@@ -127,8 +135,8 @@ ledger with its full rationale.
    restoring the terminal and never draws `Screen::Error`. The corrected
    expectation still rejects a panic, a hang, and a garbled terminal.
 4. **All cross-task artifacts moved from `/tmp` into the workspace** — see
-   environment fact 2. Cost if wrong: none, it is scratch.
-5. **Every clippy gate gained `--features live`** — see environment fact 3. It is
+   environment fact 3. Cost if wrong: none, it is scratch.
+5. **Every clippy gate gained `--features live`** — see environment fact 4. It is
    the only check that enforces the frozen public surface. Cost if wrong: none, it
    only adds coverage.
 6. **The snapshot harness dumps per-cell styles, not just glyphs.** Raised by Task
@@ -147,7 +155,7 @@ ledger with its full rationale.
    meant to catch it; Task 3's target `mod.rs` listing disagreed with Task 2's
    committed order. Cost if wrong: none, internal consistency only.
 9. **The controller stops committing to the branch while an implementer is live**
-   — see environment fact 4. Cost if wrong: none.
+   — see environment fact 5. Cost if wrong: none.
 10. **Plan staleness from Task 2's two fix rounds closed.** The load-bearing part:
     the prose fix for the deletion-task error had not reached the fenced code
     block, so a future verbatim re-derivation would have reintroduced the finding
