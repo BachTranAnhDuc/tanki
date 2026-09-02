@@ -23,7 +23,7 @@ durable record; the ledger is the detail.
 |---|---|---|
 | 1 — consolidate test support | **complete**, review clean | `1083b6e..0b4cf67` |
 | 2 — snapshot harness + reference | **complete**, review clean after 2 fix rounds | `6f24b16..b7969a4` |
-| 3 — extract `ui/text.rs` + `ui/chrome.rs` | **implemented and gate-verified; task review NOT done** | `340060b` |
+| 3 — extract `ui/text.rs` + `ui/chrome.rs` | reviewed; 1 fix round applied; re-review outstanding | `340060b`, `b73290f` |
 | 4 — extract `picker.rs`, `done.rs`, `error.rs` | not started | — |
 | 5 — extract `ui/review/` tree | not started | — |
 | 6 — split `app/state.rs` into `app/state/` | not started | — |
@@ -81,9 +81,19 @@ leaf-names.
 
 These cost real time to discover; do not rediscover them.
 
-1. **The shell `grep` binary is shadowed** and silently returns empty output for
-   every file. An early file-size survey in this session produced a completely
-   wrong table because of it. Use the built-in `grep` tool. Same for `ls`/`find`.
+1. **`/usr/bin/grep` is not GNU grep.** It is `pi-uu-grep 0.2.0`, and it differs
+   in two ways that combine into a silent-wrong-answer trap:
+   - Patterns are treated as **ERE**, so a BRE-style pattern with unescaped `(`
+     `)` matches nothing. `grep -n '^#\[cfg(test)\]' src/app/state.rs` returns
+     empty; `grep -nF '#[cfg(test)]'` and `grep -nE '^#\[cfg\(test\)\]'` both
+     correctly return line 746.
+   - It **exits 0 even when nothing matched**, so `grep ... || fallback` never
+     fires and a shell loop cannot tell "no matches" from "pattern is wrong".
+   Together these produced a completely wrong file-size survey early in this
+   session: every file reported zero test lines because the `#[cfg(test)]`
+   pattern silently matched nothing while reporting success. Use the built-in
+   `grep` tool for any search whose answer you intend to rely on. Shell `grep` is
+   fine for `-F` fixed strings in a pipeline (the gate commands use `grep -vF`).
 2. **Subagents get an isolated `/tmp`.** A file the controller writes to `/tmp`
    is invisible to an implementer and vice versa. All cross-task artifacts live
    in the workspace directory instead. The plan was corrected for this.

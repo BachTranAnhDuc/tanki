@@ -1137,7 +1137,10 @@ git commit -m "test: remove the temporary snapshot harness"
 
 - [ ] **Step 1: Remap every file attribution**
 
-Find them with `grep` (the built-in tool, not shell grep — shell `grep` is shadowed in this environment and silently returns nothing):
+Find them with the built-in `grep` tool, not shell `grep`. `/usr/bin/grep` here is
+`pi-uu-grep 0.2.0`, which treats patterns as ERE and exits 0 even when nothing matched,
+so a mis-formed pattern reports success and no hits — you would conclude the docs are
+already clean and skip the whole task:
 
 pattern `src/ui/draw\.rs|src/app/state\.rs`, path `site`.
 
