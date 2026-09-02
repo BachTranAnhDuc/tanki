@@ -295,16 +295,15 @@ Then finalize by writing a one-sentence reason to `xd://resolve`. Verify it did 
 
 ```bash
 cargo test --lib 2>&1 | tail -3
-cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort > /tmp/tanki-names-after.txt
-diff /tmp/tanki-test-names-baseline.txt /tmp/tanki-names-after.txt && echo "NAMES IDENTICAL"
+cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort > /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-after.txt
+diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/test-names-baseline.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-after.txt && echo "NAMES IDENTICAL"
 ```
 Expected: `190 passed; 0 failed`, and `NAMES IDENTICAL`.
 
-If `/tmp/tanki-test-names-baseline.txt` is missing, regenerate it from `main` first:
-```bash
-git -C /home/ducbach/code/tanki stash list >/dev/null   # no-op; main is clean
-cd /home/ducbach/code/tanki && cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort > /tmp/tanki-test-names-baseline.txt
-```
+The baseline list is committed to the plan workspace at
+`/home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/test-names-baseline.txt` (190 names, generated from the branch
+point). Never regenerate it, and never run a command inside the parent
+checkout `/home/ducbach/code/tanki` — that is a different working tree.
 
 - [ ] **Step 7: Commit**
 
@@ -423,7 +422,7 @@ fn dump_screens() {
     dump(&mut out, "error", error);
 
     let path = std::env::var("TANKI_SNAPSHOT")
-        .unwrap_or_else(|_| "/tmp/tanki-screens.txt".to_string());
+        .unwrap_or_else(|_| "/home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-fallback.txt".to_string());
     std::fs::write(&path, out).unwrap();
     eprintln!("wrote {path}");
 }
@@ -441,8 +440,8 @@ mod snapshot;
 - [ ] **Step 3: Capture the "before" dump**
 
 ```bash
-TANKI_SNAPSHOT=/tmp/tanki-screens-before.txt cargo test --lib -- --ignored dump_screens --nocapture 2>&1 | tail -3
-wc -l /tmp/tanki-screens-before.txt
+TANKI_SNAPSHOT=/home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-before.txt cargo test --lib -- --ignored dump_screens --nocapture 2>&1 | tail -3
+wc -l /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-before.txt
 ```
 Expected: `1 passed`, and a file of **747** lines: 9 screens x 4 sizes = 36 section headers, plus 711 buffer rows (each screen contributes 24+19+24+12 = 79 rows). If the line count differs, the section list is wrong — fix it before continuing, because this file is the whole verification.
 
@@ -455,7 +454,7 @@ Expected: `190 passed; 0 failed; 1 ignored`. The ignored one is `dump_screens`; 
 
 Note: `--list` now emits `dump_screens` too. For every later gate use:
 ```bash
-cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort | grep -v '^dump_screens$' > /tmp/tanki-names-after.txt
+cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort | grep -v '^dump_screens$' > /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-after.txt
 ```
 
 - [ ] **Step 5: Commit**
@@ -554,8 +553,8 @@ use crate::ui::text::{cell_width, clamp_spans, cut_to_cells};
 
 ```bash
 cargo test --lib 2>&1 | tail -3
-cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort | grep -v '^dump_screens$' > /tmp/tanki-names-after.txt
-diff /tmp/tanki-test-names-baseline.txt /tmp/tanki-names-after.txt && echo "NAMES IDENTICAL"
+cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort | grep -v '^dump_screens$' > /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-after.txt
+diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/test-names-baseline.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-after.txt && echo "NAMES IDENTICAL"
 ```
 Expected: `190 passed; 0 failed; 1 ignored` and `NAMES IDENTICAL`.
 
@@ -841,16 +840,16 @@ Its `#[cfg(test)] mod tests` is gone entirely — every test has a new home.
 ```bash
 cargo test --lib 2>&1 | tail -3
 cargo clippy --all-targets -- -D warnings 2>&1 | tail -5
-cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort | grep -v '^dump_screens$' > /tmp/tanki-names-after.txt
-diff /tmp/tanki-test-names-baseline.txt /tmp/tanki-names-after.txt && echo "NAMES IDENTICAL"
+cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort | grep -v '^dump_screens$' > /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-after.txt
+diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/test-names-baseline.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-after.txt && echo "NAMES IDENTICAL"
 ```
 Expected: `190 passed; 0 failed; 1 ignored`, clippy clean, `NAMES IDENTICAL`.
 
 - [ ] **Step 7: Verify the buffers are unchanged**
 
 ```bash
-TANKI_SNAPSHOT=/tmp/tanki-screens-ui.txt cargo test --lib -- --ignored dump_screens --nocapture 2>&1 | tail -2
-diff /tmp/tanki-screens-before.txt /tmp/tanki-screens-ui.txt && echo "BUFFERS IDENTICAL"
+TANKI_SNAPSHOT=/home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-ui.txt cargo test --lib -- --ignored dump_screens --nocapture 2>&1 | tail -2
+diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-before.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-ui.txt && echo "BUFFERS IDENTICAL"
 ```
 Expected: `BUFFERS IDENTICAL`. If the only difference is a clock cell (`0:00` vs `0:01`), re-run; anything else is a real regression — find it before committing.
 
@@ -984,8 +983,8 @@ Only four tests stay: `start_lands_on_picker_with_all_due_and_top_level_rows`, `
 ```bash
 cargo test --lib 2>&1 | tail -3
 cargo clippy --all-targets -- -D warnings 2>&1 | tail -5
-cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort | grep -v '^dump_screens$' > /tmp/tanki-names-after.txt
-diff /tmp/tanki-test-names-baseline.txt /tmp/tanki-names-after.txt && echo "NAMES IDENTICAL"
+cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort | grep -v '^dump_screens$' > /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-after.txt
+diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/test-names-baseline.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-after.txt && echo "NAMES IDENTICAL"
 ```
 Expected: `190 passed; 0 failed; 1 ignored`, clippy clean, `NAMES IDENTICAL`.
 
@@ -1007,8 +1006,8 @@ git commit -m "refactor(app): split state.rs into picker, review and typing modu
 - [ ] **Step 1: Prove the whole refactor changed no pixel**
 
 ```bash
-TANKI_SNAPSHOT=/tmp/tanki-screens-after.txt cargo test --lib -- --ignored dump_screens --nocapture 2>&1 | tail -2
-diff /tmp/tanki-screens-before.txt /tmp/tanki-screens-after.txt && echo "BUFFERS IDENTICAL END-TO-END"
+TANKI_SNAPSHOT=/home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-after.txt cargo test --lib -- --ignored dump_screens --nocapture 2>&1 | tail -2
+diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-before.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-after.txt && echo "BUFFERS IDENTICAL END-TO-END"
 ```
 Expected: `BUFFERS IDENTICAL END-TO-END`. **Do not proceed past a real diff.** Bisect with `git stash` / the per-task commits to find which extraction changed output.
 
@@ -1049,8 +1048,8 @@ pub use draw::draw;
 ```bash
 cargo test 2>&1 | tail -6
 cargo clippy --all-targets -- -D warnings 2>&1 | tail -5
-cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort > /tmp/tanki-names-final.txt
-diff /tmp/tanki-test-names-baseline.txt /tmp/tanki-names-final.txt && echo "NAMES IDENTICAL"
+cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort > /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-final.txt
+diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/test-names-baseline.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-final.txt && echo "NAMES IDENTICAL"
 ```
 Expected: `190 passed; 0 failed; 0 ignored` (the ignored harness is gone), clippy clean, `NAMES IDENTICAL`.
 
