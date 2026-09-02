@@ -120,7 +120,7 @@ ChangeTag::Insert => {
 ## Callers / callees
 
 Called from [Review actions](/walkthrough/app/review-actions) in
-`app/state.rs`: `typeans::parse_type_field` on the raw question/answer HTML
+`app/state/typing.rs` and `app/state/review.rs`: `typeans::parse_type_field` on the raw question/answer HTML
 before it reaches [HTML rendering](/walkthrough/render/html), `typeans::expected_answer`
 and `typeans::cloze_expected` when building a `TypeAnswerState`, and
 `typeans::compare` when the reviewer submits typed input. `expected_answer`

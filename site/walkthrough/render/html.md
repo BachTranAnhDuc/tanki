@@ -96,7 +96,7 @@ if text.chars().all(char::is_whitespace) {
 ## Callers / callees
 
 Called from [Review actions](/walkthrough/app/review-actions) (`enter_front` and
-`reveal` in `app/state.rs`) once per card side. Calls out to
+`reveal` in `app/state/review.rs`) once per card side. Calls out to
 [Class/style table](/walkthrough/render/class-style) for per-class rules,
 [Theme](/walkthrough/render/theme) for base styles, [Code highlighting](/walkthrough/render/code)
 for `<pre>` blocks, and [Media refs](/walkthrough/render/media-refs) for the

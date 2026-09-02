@@ -167,14 +167,14 @@ In call order:
 - `Config::load` and `Config::default` in `src/config.rs`
 - `preflight` in `src/run.rs`
 - `HttpAnkiClient::new` and `invoke` in `src/anki/client.rs`
-- `App::new` in `src/app/state.rs`
+- `App::new` in `src/app/state/mod.rs`
 - `ClassMap::new` in `src/render/class_style.rs`
 - `event_loop` in `src/run.rs`
-- `App::start` in `src/app/state.rs`
+- `App::start` in `src/app/state/mod.rs`
 - `DeckTree::build` and `DeckTree::is_empty` in `src/app/deck_tree.rs`
-- `App::done_screen` in `src/app/state.rs`
+- `App::done_screen` in `src/app/state/mod.rs`
 - `draw` in `src/ui/draw.rs`
 
 Per-file detail: [run.rs](/walkthrough/run),
-[config.rs](/walkthrough/config), [app/state.rs](/walkthrough/app/state),
+[config.rs](/walkthrough/config), [app/state/mod.rs](/walkthrough/app/state),
 [anki/client.rs](/walkthrough/anki/client).

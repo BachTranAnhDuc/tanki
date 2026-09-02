@@ -1,18 +1,18 @@
-# `src/ui/draw.rs` — done & error screens
+# `src/ui/done.rs` + `src/ui/error.rs`
 
-One part of `src/ui/draw.rs` (see [UI dispatch](/walkthrough/ui/index)): the two terminal screens that end a session — `draw_done`'s per-grade summary and `draw_error`'s retry prompt — sharing the frame/rule primitives from [Layout helpers](/walkthrough/ui/layout-helpers). See also [Picker screen](/walkthrough/ui/picker) and [Review screen](/walkthrough/ui/review) for the screens `draw()` reaches for the other two `Screen` variants.
+Two files within the `ui` module (see [UI dispatch](/walkthrough/ui/index)), one per screen that ends a session — `done.rs`'s per-grade summary and `error.rs`'s retry prompt — sharing the frame and hint primitives from [Layout helpers](/walkthrough/ui/layout-helpers). They are documented together because they are the same shape: a `framed()` box, a fixed row plan inside it, and a keymap row. See also [Picker screen](/walkthrough/ui/picker) and [Review screen](/walkthrough/ui/review) for the screens `draw()` reaches for the other two `Screen` variants.
 
 ## Public surface
 
-All private (`fn`, no `pub`) — internal to `draw.rs`.
+The two screen entry points are `pub(super)`, so `ui::draw`'s dispatcher can reach them and nothing outside `ui` can. `done.rs`'s three helpers below them are plain private `fn`s used only within that file, as are its `GRADE_BAR` and `GRADE_LABEL_W` constants. `error.rs` has no helpers at all.
 
-| Signature | Purpose |
-|---|---|
-| `fn draw_done(frame: &mut Frame, reviewed: u32, elapsed: &str, grades: &[u32; 4], theme: &Theme, area: Rect)` | draws the session-complete screen: summary line, one bar per grade, keymap |
-| `fn draw_error(frame: &mut Frame, message: &str, theme: &Theme, area: Rect)` | draws the error screen: Anki's message verbatim, retry/quit keymap |
-| `fn average_secs(reviewed: u32, elapsed: &str) -> Option<u64>` | seconds-per-card, derived from the session's own `m:ss` elapsed string |
-| `fn done_summary_line(reviewed: u32, elapsed: &str, width: u16, theme: &Theme) -> Line<'static>` | `40 cards · 6:12 · avg 9s / card` |
-| `fn grade_bar_line(i: usize, label: &str, count: u32, reviewed: u32, width: u16, theme: &Theme) -> Line<'static>` | one grade's row: label, filled bar, count, share of session |
+| Signature | File | Purpose |
+|---|---|---|
+| `pub(super) fn draw_done(frame: &mut Frame, reviewed: u32, elapsed: &str, grades: &[u32; 4], theme: &Theme, area: Rect)` | `done.rs` | draws the session-complete screen: summary line, one bar per grade, keymap |
+| `pub(super) fn draw_error(frame: &mut Frame, message: &str, theme: &Theme, area: Rect)` | `error.rs` | draws the error screen: Anki's message verbatim, retry/quit keymap |
+| `fn average_secs(reviewed: u32, elapsed: &str) -> Option<u64>` | `done.rs` | seconds-per-card, derived from the session's own `m:ss` elapsed string |
+| `fn done_summary_line(reviewed: u32, elapsed: &str, width: u16, theme: &Theme) -> Line<'static>` | `done.rs` | `40 cards · 6:12 · avg 9s / card` |
+| `fn grade_bar_line(i: usize, label: &str, count: u32, reviewed: u32, width: u16, theme: &Theme) -> Line<'static>` | `done.rs` | one grade's row: label, filled bar, count, share of session |
 
 ## Internal walkthrough
 
@@ -61,11 +61,11 @@ if count_run <= width {
 
 ## Callers / callees
 
-Called only from [UI dispatch](/walkthrough/ui/index)'s `draw()`, for `Screen::Done { reviewed, elapsed, grades }` and `Screen::Error { message }` respectively — both destructured directly out of `App::screen` before the call, so neither function touches `App` itself beyond `app.theme()`. `Screen::Done`/`Screen::Error` and the grading tally that populates `grades` live in [App state](/walkthrough/app/state) and [Review actions](/walkthrough/app/review-actions). Both share `framed()`, `hint_line`, `clamp_spans`, and `progress_cells` with [Layout helpers](/walkthrough/ui/layout-helpers).
+Each is called only from [UI dispatch](/walkthrough/ui/index)'s `draw()`, for `Screen::Done { reviewed, elapsed, grades }` and `Screen::Error { message }` respectively — both destructured directly out of `App::screen` before the call, so neither function touches `App` itself beyond `app.theme()`. `Screen::Done`/`Screen::Error` and the grading tally that populates `grades` live in [App state](/walkthrough/app/state) and [Review actions](/walkthrough/app/review-actions). Both files import `framed` and `hint_line` from `src/ui/chrome.rs`; `done.rs` also takes `cell_width`, `clamp_spans` and `progress_cells` from `src/ui/text.rs` — `progress_cells` being shared with the review screen's two progress rows is the reason it lives in `text.rs` rather than under `review/`. Both are covered on [Layout helpers](/walkthrough/ui/layout-helpers).
 
 ## Tests
 
-`done_screen_shows_bars_counts_and_elapsed` drives a full session through the `App` and checks the rendered done screen shows correct per-grade bars, counts, and elapsed time. `grade_bars_stand_their_numbers_down_rather_than_truncate_them` pins the exact narrow-width degradation order in `grade_bar_line` — a share of `40 %` printing as `40` (missing the `%`) or the row truncating from the right are both treated as regressions here. `error_screen_offers_retry` checks the error screen renders Anki's message and offers the retry keymap.
+`src/ui/done.rs`'s test module has both done-screen tests, and `src/ui/error.rs`'s has the error one; both build an `App<FakeClient>` through [app/fake.rs](/walkthrough/app/fake)'s `app_with` and read the buffer back with `buffer_text` from `src/ui/testsupport.rs`. `done_screen_shows_bars_counts_and_elapsed` drives a full session through the `App` and checks the rendered done screen shows correct per-grade bars, counts, and elapsed time. `grade_bars_stand_their_numbers_down_rather_than_truncate_them` pins the exact narrow-width degradation order in `grade_bar_line` — a share of `40 %` printing as `40` (missing the `%`) or the row truncating from the right are both treated as regressions here. `error_screen_offers_retry` checks the error screen renders Anki's message and offers the retry keymap.
 
 ## See also
 

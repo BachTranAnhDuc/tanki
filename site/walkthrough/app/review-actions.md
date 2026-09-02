@@ -1,35 +1,52 @@
-# `src/app/state.rs` — review actions
+# `src/app/state/review.rs`
 
 The review-in-progress half of `App<C>`: loading a card's front,
 revealing its back, grading, and driving type-in-the-answer input.
-Same file as [App state](/walkthrough/app/state), which covers
-`App`'s data model, dispatch, and the picker/navigation methods; split
-across two pages because `state.rs` is one of the two largest source
-files in the crate.
+A child module of `src/app/state/`, alongside
+[`state/mod.rs`](/walkthrough/app/state), which covers `App`'s data
+model, dispatch, and the picker/navigation methods. The two pages exist
+because these are two files: `state/mod.rs` declares the types and the
+dispatcher, `state/review.rs` adds the `impl App<C>` block for
+`Screen::Review`.
+
+The type-in-the-answer methods described further down —
+`App::is_typing`, `App::type_key` and the free function
+`build_type_answer` — are one module over, in
+`src/app/state/typing.rs`. They are documented here because they are
+the same flow: `enter_front` builds the state, `type_key` fills it in,
+and `reveal` compares it.
 
 ## Public surface
 
-None of the methods this page covers are `pub` — `enter_front`,
-`handle_review`, `reveal`, `grade`, `grade_advance`, `is_typing`, and
-`type_key` are all private except `is_typing` and `type_key`, which
-*are* `pub fn` on `App<C>` since [`src/ui/`](/walkthrough/ui/index)
-needs `is_typing` to decide how to draw the front, and
-[`run.rs`](/walkthrough/run) needs `type_key` to route raw keys while
-typing.
+Only two of the methods this page covers leave the `app` module.
+`is_typing` and `type_key` are `pub fn` on `App<C>` because
+[`src/ui/`](/walkthrough/ui/index) needs `is_typing` to decide how to
+draw the front and [`run.rs`](/walkthrough/run) needs `type_key` to
+route raw keys while typing. Everything else is `pub(super)`, i.e.
+visible inside `app::state` and nowhere else — which is exactly what
+lets `state/mod.rs`'s `handle` dispatch into `handle_review` while
+`App`'s fields stay private to the `state` module.
 
 | Item | Purpose |
 |---|---|
 | `pub fn App::is_typing(&self) -> bool` | true while the reviewer should be typing an answer (front side, supported type-answer card) |
 | `pub fn App::type_key(&mut self, key: crossterm::event::KeyEvent) -> Result<()>` | routes a raw key while typing: literal chars, backspace, enter reveals, arrows scroll, esc leaves |
 
-Private methods documented here since they're this page's responsibility:
+In `src/app/state/review.rs`, all `pub(super)`:
 `fn App::enter_front(&mut self, card: CurrentCard)`,
 `fn App::handle_review(&mut self, action: Action) -> Result<()>`,
 `fn App::reveal(&mut self) -> Result<()>`,
 `fn App::grade(&mut self, ease: u8) -> Result<()>`,
-`fn App::grade_advance(&mut self) -> Result<()>`. Also on this page:
-the free function `fn build_type_answer(card: &CurrentCard, ord: impl
-FnOnce() -> Option<u32>) -> (String, Option<TypeAnswerState>)`.
+`fn App::grade_advance(&mut self) -> Result<()>` — plus
+`fn App::leave_card(&mut self)`, which lives here but is described
+with the navigation methods on
+[App state](/walkthrough/app/state), and the file-private free
+function `fn image_pane_label(picker: &ratatui_image::picker::Picker,
+img: &image::DynamicImage) -> String`.
+In `src/app/state/typing.rs`, alongside the two `pub` methods above:
+the `pub(super)` free function `fn build_type_answer(card:
+&CurrentCard, ord: impl FnOnce() -> Option<u32>) -> (String,
+Option<TypeAnswerState>)`.
 
 ## Internal walkthrough
 
@@ -177,10 +194,11 @@ self.client.gui_answer_card(ease)?;
 
 ## Callers / callees
 
-`enter_front` is called from
-[App state](/walkthrough/app/state)'s `advance_deck_or_finish`, from
-`grade_advance` on this page, and from the undo branch of
-`handle_review`. `handle_review` is dispatched from `handle()` on the
+`enter_front` is called from `advance_deck_or_finish` in
+`src/app/state/picker.rs` (see
+[App state](/walkthrough/app/state)), from `grade_advance` on this
+page, and from the undo branch of `handle_review`. `handle_review` is
+dispatched from `handle()` in `src/app/state/mod.rs`, also on the
 [App state](/walkthrough/app/state) page. These methods call into
 [`render::typeans`](/walkthrough/render/typeans) for
 `parse_type_field`/`compare`/`cloze_expected`/`expected_answer`, into
@@ -190,9 +208,10 @@ image pane.
 
 ## Tests
 
-Same shared `#[cfg(test)]` module as
-[App state](/walkthrough/app/state). Tests specific to this page's
-methods pin: revealing resets scroll and advances/tallies grades on
+`src/app/state/review.rs` and `src/app/state/typing.rs` each carry
+their own `#[cfg(test)]` module, and both draw their fixtures from
+[app/fake.rs](/walkthrough/app/fake). Between them they pin:
+revealing resets scroll and advances/tallies grades on
 grade (`reveal_resets_scroll`, `reveal_then_grade_advances_and_counts`,
 `grading_last_card_goes_to_done`); space on the back grades Good on
 both a 4-button and a 3-button card, and an ease beyond the card's own

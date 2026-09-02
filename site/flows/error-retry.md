@@ -57,9 +57,9 @@ sequenceDiagram
 |---|---|---|---|---|
 | 1. dispatch | a key press that `Keymap::action_for` resolves | — | — | the previous frame is still on screen |
 | 2. the call fails | `HttpAnkiClient::invoke` in `src/anki/client.rs` | whatever the action needed — `guiShowAnswer`, `guiAnswerCard`, `guiDeckReview`, `guiCurrentCard`, `deckNamesAndIds`, `getDeckStats` | none — the mutation the action wanted never runs | — |
-| 3. `Err` unwinds | `?` in `grade` / `reveal` / `advance_deck_or_finish` / `return_to_picker`, then out of `App::handle` | — | **none.** `App` has no `Screen::Error` assignment anywhere in `src/app/state.rs` | — |
+| 3. `Err` unwinds | `?` in `grade` / `reveal` / `advance_deck_or_finish` / `return_to_picker`, then out of `App::handle` | — | **none.** `App` has no `Screen::Error` assignment anywhere in `src/app/state/` | — |
 | 4. the funnel | `if let Err(e) = result` in `run::event_loop` | — | `app.screen = Screen::Error { message: e.to_string() }` — the `thiserror` `Display` string, so `Error::AnkiConnect` contributes `"AnkiConnect returned an error: …"` | — |
-| 5. redraw | top of the next loop iteration, unconditional | — | — | `draw_error` in `src/ui/draw.rs`: a framed `error` title in `theme.type_bad`, the message indented three columns and wrapped (`Wrap { trim: false }`), and a hint row |
+| 5. redraw | top of the next loop iteration, unconditional | — | — | `draw_error` in `src/ui/error.rs`: a framed `error` title in `theme.type_bad`, the message indented three columns and wrapped (`Wrap { trim: false }`), and a hint row |
 | 6. `q` | `Action::Quit`, intercepted in `App::handle` before screen dispatch | — | `quit = true` and nothing else — no `leave_card`, so Anki stays parked in its own reviewer | last frame; `should_quit` breaks the loop and `run` restores the terminal |
 | 7. `esc` | `Action::Back` → `return_to_picker` | `guiDeckBrowser` (swallowed), then `deckNamesAndIds` + `getDeckStats` | `audio.stop()`, `image = None`, `image_label = None`, `scroll = 0`, `deck_queue.clear()`, then the tree is rebuilt and `saved_picker.take()`'s expanded paths and selection are reapplied. `reviewed`, `grades`, `last_ease`, `started`, `session_total` and the `queue_*` split all **survive** | `draw_picker` — or `draw_done` if the rebuilt tree is empty, still reporting the abandoned session's counts and its running clock |
 | 8. `r` (retry) | `Action::Replay` → `leave_card`, then `start` | same two: `guiDeckBrowser` (swallowed), then `deckNamesAndIds` + `getDeckStats` via `App::start` | the same `leave_card` teardown, plus `reviewed = 0`, `grades = [0; 4]`, `last_ease = None`, `started = Instant::now()`, `saved_picker = None`. `session_total` and the `queue_*` split are left stale until the next session starts and `handle_picker` overwrites them | `draw_picker`, or `draw_done` with a zeroed summary and a `0:00` clock when nothing is due |
@@ -104,7 +104,7 @@ in a state that could show one.
 | `gui_current_card` when the reviewer has no active card | AnkiConnect raises `Gui review is not currently active.`, matched on `msg.contains("review is not currently active")` | **swallowed** in `HttpAnkiClient::gui_current_card`, mapped to `Ok(None)` | nothing. `None` is the honest answer — no active card — and `advance_deck_or_finish` moves to the next deck or to `Done` |
 | `gui_deck_browser` on the way out of a card | `Error::AnkiConnect`/`Unreachable`/`BadResponse` | **swallowed** by `let _ = self.client.gui_deck_browser()` in `App::leave_card` | nothing. Leaving Anki's reviewer is best-effort desktop sync; failing to is no reason to trap the reviewer on a card they are leaving anyway |
 | `AudioPlayer::play_all` — `mpv` not installed, or the file will not play | `Error::Io` from `Command::spawn` | **swallowed** by `let _ = self.play(...)` in `play_all` | nothing. A silent card is a smaller failure than an unreviewable one, so a missing `mpv` must not end the session |
-| `TypeAnswerState::unsupported` — cloze type-in whose ordinal is unresolvable, or a <code v-pre>{{type:Field}}</code> naming a field the note does not have | not an `Error` at all: `cards_info`'s `Result` is discarded with `.ok()`, and the miss becomes `unsupported: Some(note)` | `build_type_answer` in `src/app/state.rs` | a note explaining the degradation instead of an input box. `is_typing` returns `false`, so **this one card** falls back to a plain reveal and the session continues |
+| `TypeAnswerState::unsupported` — cloze type-in whose ordinal is unresolvable, or a <code v-pre>{{type:Field}}</code> naming a field the note does not have | not an `Error` at all: `cards_info`'s `Result` is discarded with `.ok()`, and the miss becomes `unsupported: Some(note)` | `build_type_answer` in `src/app/state/typing.rs` | a note explaining the degradation instead of an input box. `is_typing` returns `false`, so **this one card** falls back to a plain reveal and the session continues |
 | `guiUndo` with nothing to undo, or `suspend` failing | any AnkiConnect variant | **swallowed** by the `.is_ok()` guards in `handle_review` | nothing; the current card stays. `guiUndo` errors when Anki's history is empty, and a stray `u` must not end a session |
 | `load_image` — missing or undecodable media | `Error::Media(_)` | swallowed by `if let Ok(img) = crate::media::load_image(...)` in `enter_front` and `reveal` | the card without its image pane; see [Image render](/flows/image-render) |
 | A panic anywhere below the hook's installation | not an `Error` | the hook `run` installs after entering the alternate screen: `disable_raw_mode`, `LeaveAlternateScreen`, then chain to the saved `default_hook` | the panic message on a restored terminal. The process ends on the panic, never reaching `main`'s exit-code match |
@@ -169,12 +169,14 @@ In call order:
 - `ClassMap::new` — `src/render/class_style.rs`
 - `run::event_loop` — `is_ctrl_c`, `app.start()?`, and the
   `if let Err(e) = result` funnel — `src/run.rs`
-- `App::handle`'s `Done`/`Error` arm, `App::leave_card`,
-  `App::return_to_picker`, `App::start`, `App::grade`,
-  `App::grade_advance`, the `.is_ok()` guards in `App::handle_review`,
-  and `build_type_answer` — `src/app/state.rs`
+- `App::handle`'s `Done`/`Error` arm and `App::start` —
+  `src/app/state/mod.rs`
+- `App::leave_card`, `App::grade`, `App::grade_advance` and the
+  `.is_ok()` guards in `App::handle_review` — `src/app/state/review.rs`
+- `App::return_to_picker` — `src/app/state/picker.rs`
+- `build_type_answer` — `src/app/state/typing.rs`
 - `AudioPlayer::play_all` — `src/media/audio.rs`
-- `draw_error` — `src/ui/draw.rs`
+- `draw_error` — `src/ui/error.rs`
 - `main` — `src/main.rs`
 
 Module-level context: [Event loop](/architecture/event-loop),
@@ -182,4 +184,4 @@ Module-level context: [Event loop](/architecture/event-loop),
 [Anki client](/architecture/anki-client). Per-file detail:
 [`run.rs`](/walkthrough/run), [`error.rs`](/walkthrough/error),
 [`anki/client.rs`](/walkthrough/anki/client),
-[`ui/draw.rs`](/walkthrough/ui/done-and-error).
+[`ui/error.rs`](/walkthrough/ui/done-and-error).

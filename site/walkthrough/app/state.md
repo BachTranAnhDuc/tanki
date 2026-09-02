@@ -1,12 +1,15 @@
-# `src/app/state.rs` — data model, dispatch, picker & navigation
+# `src/app/state/mod.rs` — data model, dispatch, picker & navigation
 
 The state machine at the center of tanki: `App<C>` owns every piece of
-session state and dispatches `Action`s to it. This page covers the
-struct/enum shapes and the picker/navigation half of the file's
-methods; the review-in-progress methods (`enter_front`, `reveal`,
-`grade`, type-answer key handling) are covered separately in
-[Review actions](/walkthrough/app/review-actions) — same file, split
-because it's one of the two largest source files in the crate.
+session state and dispatches `Action`s to it. This page covers
+`src/app/state/mod.rs` — the struct/enum shapes, the lifecycle
+methods, and `handle`'s dispatch — and, because it is the same flow,
+the picker/navigation methods that live one module over in
+`src/app/state/picker.rs`. The review-in-progress methods
+(`enter_front`, `reveal`, `grade`, type-answer key handling) are
+covered separately in
+[Review actions](/walkthrough/app/review-actions), which is
+`src/app/state/review.rs` and `src/app/state/typing.rs`.
 
 ## Public surface
 
@@ -29,21 +32,29 @@ because it's one of the two largest source files in the crate.
 `queue_new`, `queue_learn`, `queue_review`, `started`, `grades`,
 `scroll`, `image`, `image_label`, `picker`. Private fields relevant to
 this page: `last_ease: Option<u8>` and
-`saved_picker: Option<(Vec<String>, usize)>` (see below).
-`handle_picker`, `leave_card`, `return_to_picker`,
-`advance_deck_or_finish`, and `done_screen` are private (`fn`, not
-`pub fn`) — internal to the dispatch chain `handle` drives — but are
-documented here since they're the methods this page is responsible for.
+`saved_picker: Option<(Vec<String>, usize)>` (see below). Those
+private fields are private to the whole `state` module, not to
+`mod.rs`: the handler files are *child* modules, so they can reach
+them while nothing under `app/` can.
+
+`done_screen` is a plain private `fn` in `mod.rs`. The picker and
+navigation methods documented here — `handle_picker`,
+`return_to_picker`, `advance_deck_or_finish` and the free function
+`row_at` — are in `src/app/state/picker.rs`, and `leave_card` is in
+`src/app/state/review.rs`. All four methods are `pub(super)`: visible
+inside `app::state` so `handle` can dispatch into them, and invisible
+outside it.
 
 ## Internal walkthrough
 
 `Side` is the smallest piece: two variants, no methods, just a tag on
 `Screen::Review` for which face is rendered. `row_at` is a small free
-function right below it — it isn't part of the public surface, but it
-encodes a convention worth knowing before reading anything else in the
-picker: picker rows are the tree's `visible_rows()` offset by one,
-because index 0 is a synthetic "All due" entry belonging to no deck.
-Every picker method that touches `selected` goes through this offset.
+function at the top of `state/picker.rs` — it isn't part of the public
+surface, but it encodes a convention worth knowing before reading
+anything else in the picker: picker rows are the tree's
+`visible_rows()` offset by one, because index 0 is a synthetic
+"All due" entry belonging to no deck. Every picker method that touches
+`selected` goes through this offset.
 
 `TypeAnswerState` is per-card, created fresh by `build_type_answer`
 (covered on the [Review actions](/walkthrough/app/review-actions) page)
@@ -206,8 +217,8 @@ Action::Collapse => {
 [`run.rs`](/walkthrough/run) constructs `App<HttpAnkiClient>`, calls
 `start()` once, and feeds every key through `config_keymap_action` then
 `handle()` in its event loop. [`src/ui/`](/walkthrough/ui/index) reads
-`app.screen`, `theme()`, and the `pub` counters to draw. This half of
-the file calls into [Deck tree](/walkthrough/app/deck-tree) for
+`app.screen`, `theme()`, and the `pub` counters to draw. The two files
+this page covers call into [Deck tree](/walkthrough/app/deck-tree) for
 `DeckTree`/`DeckRow`/`parent_path`, [`Config`](/walkthrough/config) for
 `Action`/keymap lookups, and hands off to
 [Review actions](/walkthrough/app/review-actions)'s `enter_front` at
@@ -215,9 +226,12 @@ the point a card is loaded.
 
 ## Tests
 
-The shared `#[cfg(test)]` module (used by both this page and
-[Review actions](/walkthrough/app/review-actions)) builds `App<FakeClient>`
-via helpers like `app_with`/`app_with_decks`. Tests relevant to this
+Each file under `src/app/state/` carries its own `#[cfg(test)]`
+module; this page's tests are in `state/mod.rs` and
+`state/picker.rs`, except the `Replay`/retry group, which sits in
+`state/review.rs` next to the `leave_card` teardown it exercises. All
+of them build `App<FakeClient>` via `app_with`/`app_with_decks` from
+[app/fake.rs](/walkthrough/app/fake). Tests relevant to this
 page's methods pin: `start()` lands on the picker with an "All due" row
 plus top-level decks, or on `Done` when nothing is due
 (`start_lands_on_picker_with_all_due_and_top_level_rows`,

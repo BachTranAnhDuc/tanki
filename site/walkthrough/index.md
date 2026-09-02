@@ -32,12 +32,12 @@ pub mod ui;
 ## `src/app/`
 
 - [`mod.rs`](/walkthrough/app/index) — directory role, re-exports.
-- [`state.rs`](/walkthrough/app/state) — `Screen`, `Side`,
-  `TypeAnswerState`, and `App<C>`'s data model, dispatch, picker
-  actions, and navigation.
-- [`state.rs` review actions](/walkthrough/app/review-actions) — the
-  review-specific half of the same file: revealing, grading, and
-  type-in-the-answer handling.
+- [`state/mod.rs`](/walkthrough/app/state) — `Screen`, `Side`,
+  `TypeAnswerState`, and `App<C>`'s data model and dispatch; also
+  covers the picker actions and navigation in `state/picker.rs`.
+- [`state/review.rs`](/walkthrough/app/review-actions) — the
+  review-specific half: revealing, grading, and the
+  type-in-the-answer handling that lives in `state/typing.rs`.
 - [`deck_tree.rs`](/walkthrough/app/deck-tree) — the picker's
   expand/collapse tree over `DeckStat` rows.
 - [`fake.rs`](/walkthrough/app/fake) — the scripted `FakeClient` test
@@ -76,16 +76,19 @@ pub mod ui;
 ## `src/ui/`
 
 - [`mod.rs`](/walkthrough/ui/index) — directory role, the `draw()`
-  dispatcher.
-- [Layout helpers](/walkthrough/ui/layout-helpers) — primitives shared
-  across every screen (framing, width clamping, breadcrumbs, progress
-  cells).
-- [Picker screen](/walkthrough/ui/picker) — `draw_picker` and its row
-  functions.
-- [Review screen](/walkthrough/ui/review) — `draw_review` and its
-  status/progress/grade/type-strip functions.
-- [Done & error screens](/walkthrough/ui/done-and-error) —
-  `draw_done` and `draw_error`.
+  dispatcher in `draw.rs`.
+- [Layout helpers](/walkthrough/ui/layout-helpers) — the three files
+  every screen builds on: `text.rs` (cell measurement, clamping and
+  the progress-bar split), `chrome.rs` (the two-title frame and the
+  hint row), and `review/layout.rs` (the review screen's own
+  geometry). Breadcrumbs are *not* here — they belong to the review
+  rows, on the Review screen page.
+- [Picker screen](/walkthrough/ui/picker) — `picker.rs`: `draw_picker`
+  and its row functions.
+- [Review screen](/walkthrough/ui/review) — the `review/` directory:
+  `draw_review` and its status/progress/grade/type-strip functions.
+- [Done & error screens](/walkthrough/ui/done-and-error) — `done.rs`'s
+  `draw_done` and `error.rs`'s `draw_error`.
 
 ---
 

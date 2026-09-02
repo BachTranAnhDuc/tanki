@@ -172,23 +172,25 @@ In call order:
 
 - `is_ctrl_c`, `event_loop` in `src/run.rs` — the key routing that puts
   the reviewer in typing mode
-- `enter_front` in `src/app/state.rs` — the caller, including the
+- `enter_front` in `src/app/state/review.rs` — the caller, including the
   lazy `ord` closure around `cards_info`
-- `build_type_answer` in `src/app/state.rs` — the whole
+- `build_type_answer` in `src/app/state/typing.rs` — the whole
   supported/unsupported decision
 - `parse_type_field`, `expected_answer`, `cloze_expected` in
   `src/render/typeans.rs`
-- `App::is_typing`, `App::type_key` in `src/app/state.rs`
-- `App::reveal` in `src/app/state.rs` — `gui_show_answer`, the
+- `App::is_typing`, `App::type_key` in `src/app/state/typing.rs`
+- `App::reveal` in `src/app/state/review.rs` — `gui_show_answer`, the
   comparison, the second token strip, the back render
 - `compare`, `push_span`, `CompareOpts`, `TypeComparison`, `DiffSpan`,
   `DiffKind` in `src/render/typeans.rs`
-- `draw_review`, `type_strip_lines`, `diff_spans`, `clamp_spans`,
-  `cut_to_cells`, `review_constraints` in `src/ui/draw.rs`
+- `draw_review` in `src/ui/review/mod.rs`; `type_strip_lines` and
+  `diff_spans` in `src/ui/review/typing.rs`; `review_constraints` in
+  `src/ui/review/layout.rs`; `clamp_spans` and `cut_to_cells` in
+  `src/ui/text.rs`
 - `TypeConfig` in `src/config.rs` — the `[type]` table behind
   `CompareOpts`
 
 Per-file detail: [render/typeans.rs](/walkthrough/render/typeans),
-[app/state.rs](/walkthrough/app/state),
-[app/review-actions.rs](/walkthrough/app/review-actions),
+[app/state/mod.rs](/walkthrough/app/state),
+[app/state/review.rs](/walkthrough/app/review-actions),
 [ui/review](/walkthrough/ui/review), [run.rs](/walkthrough/run).

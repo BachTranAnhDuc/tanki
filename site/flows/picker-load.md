@@ -13,7 +13,7 @@ parsed, so the only thing left before a picker can be drawn is asking
 Anki what is due.
 
 The `App` at this point holds a placeholder `Screen::Done` from
-`App::new` — the comment in `src/app/state.rs` calls it "replaced by
+`App::new` — the comment in `src/app/state/mod.rs` calls it "replaced by
 start()". Nothing draws it, because `event_loop` calls `app.start()`
 before its first `terminal.draw`.
 
@@ -68,7 +68,7 @@ call at picker-load time; nothing else in the process re-derives it.
 
 The picker's combined list is one synthetic `All due` entry plus
 `visible_rows()`. That entry belongs to no `DeckNode`, so there is
-nothing to look it up in — `row_at` in `src/app/state.rs` does
+nothing to look it up in — `row_at` in `src/app/state/picker.rs` does
 `selected.checked_sub(1)` and its `None` *is* the `All due` case, which
 is what makes both `draw_picker` and `handle_picker` reach for the root
 sums instead of a row. Anything that indexes the tree by `selected`
@@ -143,7 +143,7 @@ client:
 In call order:
 
 1. `run::event_loop` in `src/run.rs` — `app.start()?` above the loop
-2. `App::start` in `src/app/state.rs`
+2. `App::start` in `src/app/state/mod.rs`
 3. `HttpAnkiClient::deck_stats` in `src/anki/client.rs` — the
    `deckNamesAndIds` / `getDeckStats` pair and the `qualified_by_id`
    cross-reference
@@ -154,8 +154,9 @@ In call order:
    they fill
 7. `draw_picker`, `picker_summary_line`, `picker_header_line`,
    `picker_row_line`, `deck_row_line`, `count_cols` in
-   `src/ui/draw.rs`
+   `src/ui/picker.rs`
 8. `row_at` and `handle_picker`'s navigation arms in
-   `src/app/state.rs`; `parent_path`, `set_expanded` and
+   `src/app/state/picker.rs`; `parent_path`, `set_expanded` and
    `expanded_paths` in `src/app/deck_tree.rs`
-9. `App::return_to_picker` and `leave_card` for the refresh path
+9. `App::return_to_picker` (`src/app/state/picker.rs`) and
+   `leave_card` (`src/app/state/review.rs`) for the refresh path

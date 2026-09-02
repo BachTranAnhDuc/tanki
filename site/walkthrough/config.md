@@ -43,7 +43,7 @@ AnkiConnect's default URL and port (`http://127.0.0.1:8765`), autoplay
 on, `default_code_language` of `"JavaScript"` (used when a `<code>`
 block gives no language hint), an `image_width_percent` of 30, and empty
 `styles`. The image share is deliberately not validated here —
-[`ui::draw::image_area_and_body`](/walkthrough/ui/layout-helpers) clamps
+[`ui::review::layout::image_area_and_body`](/walkthrough/ui/layout-helpers) clamps
 it to 10..=60, next to the layout code that knows what a usable pane is.
 
 `Config::load()` is the merge logic: it resolves

@@ -1,22 +1,36 @@
-# `src/ui/draw.rs` — review screen
+# `src/ui/review/`
 
-One part of `src/ui/draw.rs` (see [UI dispatch](/walkthrough/ui/index)): draws `Screen::Review` — the card frame, status/progress rows (or their compact merge), the grade buttons, and the type-in-the-answer strip — built on [Layout helpers](/walkthrough/ui/layout-helpers). See also [Picker screen](/walkthrough/ui/picker) and [Done & error screens](/walkthrough/ui/done-and-error) for the other screens `draw()` can reach.
+A directory of four files within the `ui` module (see [UI dispatch](/walkthrough/ui/index)), which together draw `Screen::Review` — the card frame, status/progress rows (or their compact merge), the grade buttons, and the type-in-the-answer strip. `mod.rs` is the screen assembly, `rows.rs` the individual header and footer rows, `typing.rs` the type-answer strip, and `layout.rs` the geometry (covered on [Layout helpers](/walkthrough/ui/layout-helpers) with the other shared primitives). See also [Picker screen](/walkthrough/ui/picker) and [Done & error screens](/walkthrough/ui/done-and-error) for the other screens `draw()` can reach.
 
 ## Public surface
 
-All private (`fn`, no `pub`) — internal to `draw.rs`.
+`draw_review` is `pub(super)`, so `ui::draw`'s dispatcher can reach it. The row builders are `pub(super)` too, which inside `review/` means visible to `mod.rs` and its siblings and nowhere else; `diff_spans` is used only within `typing.rs` and stays a plain private `fn`.
+
+`src/ui/review/mod.rs`:
 
 | Signature | Purpose |
 |---|---|
-| `fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect)` | draws the whole review screen: header row(s), card, image pane, type strip, rule, keys |
-| `fn status_line(deck: &str, queue: (u32, u32, u32), width: u16, theme: &Theme) -> Line<'static>` | roomy layout's top row: deck breadcrumb left, queue counts right |
-| `fn progress_line(reviewed: u32, total: u32, elapsed: &str, width: u16, theme: &Theme) -> Line<'static>` | roomy layout's second row: hairline bar, `n/total`, session clock |
-| `fn compact_line(state: Span<'static>, deck: &str, chip: &str, progress: (u32, u32), elapsed: &str, width: u16, theme: &Theme) -> Line<'static>` | compact layout's one merged header row |
-| `fn hint_line(pairs: &[(&str, &str)], width: u16, theme: &Theme) -> Line<'static>` | one row of `key word` pairs, used for the front-side and picker keymaps |
-| `fn recap_line(front: &Text<'static>, width: u16, theme: &Theme) -> Line<'static>` | dim one-line recap of the question, shown above the answer |
-| `fn grade_row(buttons: usize, intervals: &[String], theme: &Theme) -> Line<'static>` | the back-side grade buttons: `1 again 10m  2 hard 1d  …` |
-| `fn type_strip_lines(ta: &TypeAnswerState, side: &Side, theme: &Theme, width: u16) -> Vec<Line<'static>>` | the type-answer strip: input line (front) or provided/correct diff (back) |
+| `pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect)` | draws the whole review screen: header row(s), card, image pane, type strip, rule, keys |
+
+`src/ui/review/rows.rs`:
+
+| Signature | Purpose |
+|---|---|
+| `pub(super) fn status_line(deck: &str, queue: (u32, u32, u32), width: u16, theme: &Theme) -> Line<'static>` | roomy layout's top row: deck breadcrumb left, queue counts right |
+| `pub(super) fn progress_line(reviewed: u32, total: u32, elapsed: &str, width: u16, theme: &Theme) -> Line<'static>` | roomy layout's second row: hairline bar, `n/total`, session clock |
+| `pub(super) fn compact_line(state: Span<'static>, deck: &str, chip: &str, progress: (u32, u32), elapsed: &str, width: u16, theme: &Theme) -> Line<'static>` | compact layout's one merged header row |
+| `pub(super) fn recap_line(front: &Text<'static>, width: u16, theme: &Theme) -> Line<'static>` | dim one-line recap of the question, shown above the answer |
+| `pub(super) fn breadcrumb(deck: &str, width: usize) -> Vec<(bool, String)>` | split a `::`-qualified deck path into segments, collapsing ancestors into `…` when it doesn't fit |
+| `pub(super) fn grade_row(buttons: usize, intervals: &[String], theme: &Theme) -> Line<'static>` | the back-side grade buttons: `1 again 10m  2 hard 1d  …` |
+
+`src/ui/review/typing.rs`:
+
+| Signature | Purpose |
+|---|---|
+| `pub(super) fn type_strip_lines(ta: &TypeAnswerState, side: &Side, theme: &Theme, width: u16) -> Vec<Line<'static>>` | the type-answer strip: input line (front) or provided/correct diff (back) |
 | `fn diff_spans(label: &str, spans: &[DiffSpan], theme: &Theme) -> Vec<Span<'static>>` | one labelled diff run (`"you  …"` or `"ans  …"`), coloured per `DiffKind` |
+
+The keymap row this screen closes with, `hint_line`, is `chrome.rs`'s and is documented on [Layout helpers](/walkthrough/ui/layout-helpers) with `framed`.
 
 ## Internal walkthrough
 
@@ -40,9 +54,11 @@ The type strip, if present, is drawn as its own `Paragraph` in `chunks[strip_i]`
 
 The final keys row differs by side: on `Back` it's `grade_row` plus, space permitting, an `esc decks   u undo` tail (added only if `used + TAIL + 8 <= keys_w`, again all-or-nothing rather than a half-visible tail); on `Front` it's `hint_line` with a `lead` pair that's `("enter", "check")` when `is_typing()` and `("space", "reveal")` otherwise — the comment on `app.is_typing()`'s caller explains this only applies to a *supported* type-answer front (cloze/missing-field cards fall back to reveal), so the hint row never promises a check action a card can't actually perform.
 
-`status_line` and `compact_line` share the same breadcrumb-elastic, counts-fixed trade documented in [Layout helpers](/walkthrough/ui/layout-helpers): the deck name absorbs whatever width is left after the fixed-width count run is reserved, and the counts are drawn all-or-nothing. `compact_line` additionally has to shed *optional* segments (clock, then gauge, then chip) in that specific order before it starts touching the deck name at all, because the merged row has five things to carry where the roomy layout spreads them over two rows — the doc comment is explicit about this ordering: the clock goes first because the compact design doesn't even name it, the gauge is a shape rather than a measurement, and the chip goes last because it's the closest thing to a fact of the group before the name itself.
+`status_line` and `compact_line` share the same breadcrumb-elastic, counts-fixed trade, and both go through `breadcrumb` below: the deck name absorbs whatever width is left after the fixed-width count run is reserved, and the counts are drawn all-or-nothing. `compact_line` additionally has to shed *optional* segments (clock, then gauge, then chip) in that specific order before it starts touching the deck name at all, because the merged row has five things to carry where the roomy layout spreads them over two rows — the doc comment is explicit about this ordering: the clock goes first because the compact design doesn't even name it, the gauge is a shape rather than a measurement, and the chip goes last because it's the closest thing to a fact of the group before the name itself.
 
 `grade_row` draws up to 4 buttons (`buttons.min(4)`) even though `LABELS` always has exactly `again/hard/good/easy` — Anki's v3 scheduler is usually 4-button, but a card can legitimately offer fewer, and `grade_row`'s job is to never assume all four exist.
+
+`breadcrumb`, which `status_line` and `compact_line` both call, turns a `Parent::Child::Grandchild`-style deck path into displayable segments, truncating from the front (dropping ancestors, replacing them with a single `…`) rather than from the back — the doc comment's reasoning is that the deepest segment is the informative one, so it's the leaf that's kept whole even if that means the joined breadcrumb still runs over `width` slightly (the caller's `clamp_spans` absorbs any excess). It sits in `rows.rs` beside its only two callers rather than with the shared measurement helpers, because a deck path is a review-row concern and no other screen has one.
 
 `type_strip_lines` branches three ways: an unsupported front returns a single dim note line (`ta.unsupported`); a supported front returns the `❯ <input>▏` prompt-and-cursor line; a back with a comparison builds two labelled diff runs via `diff_spans` (`"you  …"` and `"ans  …"`) and decides between one shared row or two stacked rows purely by measuring `one_row`'s total width against the strip's `width` — never truncating either run, because (per the doc comment) a sentence-length cloze answer is exactly the text the reviewer came for. `diff_spans` itself just maps each `DiffSpan`'s `DiffKind` (`Good`/`Bad`/`Missed`) to the matching theme color and concatenates.
 
@@ -67,10 +83,10 @@ let row = |run: Vec<Span<'static>>| {
 vec![row(you), row(ans)]
 ```
 
-`review_constraints`' compact-vs-roomy row plan — the single place that decides which rows exist at all:
+`review_constraints`' compact-vs-roomy row plan, from `src/ui/review/layout.rs` — the single place that decides which rows exist at all:
 
 ```rust
-fn review_constraints(height: u16, strip_rows: u16) -> Vec<Constraint> {
+pub(super) fn review_constraints(height: u16, strip_rows: u16) -> Vec<Constraint> {
     let compact = height < COMPACT_ROWS;
     let mut c = vec![Constraint::Length(1)]; // status (merged when compact)
     if !compact {
@@ -92,11 +108,11 @@ fn review_constraints(height: u16, strip_rows: u16) -> Vec<Constraint> {
 
 ## Callers / callees
 
-Called only from [UI dispatch](/walkthrough/ui/index)'s `draw()` when `app.screen` is `Screen::Review`. Reads `Screen::Review`'s `card`/`side`/`front`/`back`/`type_answer` fields and `App::is_typing`/`elapsed`/`reviewed`/`session_total`/`image`/`scroll`/`theme` from [App state](/walkthrough/app/state) and [Review actions](/walkthrough/app/review-actions). `body_text`'s HTML-derived `Text` comes from [HTML rendering](/walkthrough/render/html) via `RULE_SENTINEL`/`expand_rules`; `DiffSpan`/`DiffKind` come from [Type answer](/walkthrough/render/typeans). Shares every width/clamp primitive with [Layout helpers](/walkthrough/ui/layout-helpers).
+`draw_review` is called only from [UI dispatch](/walkthrough/ui/index)'s `draw()` when `app.screen` is `Screen::Review`. It reads `Screen::Review`'s `card`/`side`/`front`/`back`/`type_answer` fields and `App::is_typing`/`elapsed`/`reviewed`/`session_total`/`image`/`scroll`/`theme` from [App state](/walkthrough/app/state) and [Review actions](/walkthrough/app/review-actions). `body_text`'s HTML-derived `Text` comes from [HTML rendering](/walkthrough/render/html) via `RULE_SENTINEL`/`expand_rules`; `DiffSpan`/`DiffKind` come from [Type answer](/walkthrough/render/typeans). Within `ui`, `mod.rs` is the only caller of `rows.rs`, `typing.rs` and `layout.rs`, and it shares `framed`/`hint_line` and the width primitives with every other screen — see [Layout helpers](/walkthrough/ui/layout-helpers).
 
 ## Tests
 
-`compact_drops_the_gaps_below_the_threshold_only` and `review_constraints_drop_the_strip_when_absent` pin the exact row-count arithmetic in `review_constraints` at and around the `COMPACT_ROWS` boundary. `a_compact_terminal_still_names_the_card_type` is a regression guard for the chip being built but silently unused on the compact path. `status_line_never_overflows_a_narrow_area`, `the_compact_row_never_overflows_and_never_cuts_its_count`, and `the_progress_row_stands_its_numbers_down_rather_than_truncate_them` pin the all-or-nothing count-run rule across all three header rows at narrow widths, including a CJK deck path (`cjk_deck_path_cannot_clip_the_status_counts`). `the_compact_row_carries_the_whole_design_frame` checks the full ordered content of the merged compact row against the design wireframe. `type_front_shows_input_strip_not_raw_token`, `type_front_uses_a_prompt_and_a_thin_cursor`, `type_back_labels_the_diff_you_and_ans_on_one_row`, and `type_back_stacks_the_diff_when_one_row_cannot_hold_it` cover the type-strip's front/back and one-row/two-row behavior end to end; `review_draws_both_rows_of_a_stacked_diff` is a regression guard specifically for the layout reserving only one row when it should reserve two. `review_footer_shows_interval_labels`, `footer_shows_every_grade_button_on_one_line`, and `grade_row_honours_a_three_button_card`/`grade_row_tolerates_missing_intervals` cover `grade_row`. `review_front_titles_the_card_question` and `review_back_titles_the_card_answer_and_keeps_the_question` cover the recap-line behavior on reveal.
+Each file in the directory carries its own `#[cfg(test)] mod tests`, and they split along what each one can claim. `layout.rs` pins the pure geometry: `review_constraints_are_seven_rows_of_chrome_with_a_strip`, `compact_drops_the_gaps_below_the_threshold_only` and `review_constraints_drop_the_strip_when_absent` pin the exact row-count arithmetic at and around the `COMPACT_ROWS` boundary, and `image_pane_takes_its_configured_share_of_the_width` the horizontal split. `rows.rs` pins the rows against a width budget without rendering a screen: `status_line_never_overflows_a_narrow_area`, `the_compact_row_never_overflows_and_never_cuts_its_count` and `the_progress_row_stands_its_numbers_down_rather_than_truncate_them` cover the all-or-nothing count-run rule across all three header rows at narrow widths, including a CJK deck path (`cjk_deck_path_cannot_clip_the_status_counts`); `the_compact_row_carries_the_whole_design_frame` checks the full ordered content of the merged compact row against the design wireframe; `grade_row_renders_one_entry_per_button`, `grade_row_honours_a_three_button_card` and `grade_row_tolerates_missing_intervals` cover `grade_row`; and the three `breadcrumb_*` tests cover its truncation and single-segment cases. `typing.rs` pins the strip: `type_front_shows_input_strip_not_raw_token`, `type_front_uses_a_prompt_and_a_thin_cursor`, `type_back_labels_the_diff_you_and_ans_on_one_row` and `type_back_stacks_the_diff_when_one_row_cannot_hold_it` cover front/back and the one-row/two-row decision end to end, with `supported_type_front_header_and_footer_show_enter_check` and `unsupported_type_front_does_not_show_enter_check` on the hint row's promise. `mod.rs` keeps the tests that need the whole screen assembled: `review_front_titles_the_card_question`, `review_back_titles_the_card_answer_and_keeps_the_question` and `review_header_shows_progress_against_the_session_total` for the card frame and header, `review_footer_shows_interval_labels` and `footer_shows_every_grade_button_on_one_line` for the footer in place, `review_no_longer_boxes_the_type_strip`, `a_compact_terminal_still_names_the_card_type` (a regression guard for the chip being built but silently unused on the compact path), and `review_draws_both_rows_of_a_stacked_diff` (a regression guard for the layout reserving one row when it should reserve two).
 
 ## See also
 

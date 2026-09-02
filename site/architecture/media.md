@@ -20,9 +20,13 @@ flowchart TD
 
 ## Boundary
 
-Inbound: `App` in `src/app/state.rs` is the only caller, through the
+Inbound: `App` in `src/app/state/` is the only caller, through the
 three re-exports in `src/media/mod.rs` — `load_image`, `AudioPlayer`,
-`mpv_args`. The filenames it passes in come from `extract_images` and
+`mpv_args`. `App::new` in `state/mod.rs` builds the `AudioPlayer`; the
+calls themselves are in `state/review.rs` (`load_image` and
+`play_all` in `enter_front`/`reveal`, `audio.stop()` in `leave_card`)
+and `state/picker.rs` (`audio.stop()` in `return_to_picker`).
+The filenames it passes in come from `extract_images` and
 `extract_audio` in `src/render/media_refs.rs`, but `render` never
 calls `media`: `app` carries the list from one to the other. The
 directory they resolve against is `App::media_dir`, which
@@ -56,7 +60,7 @@ handle inside `AudioPlayer`, are owned by `App` and drop with it (see
 | `const SVG_TARGET_LONG_SIDE: f32 = 1024.0` | internal | `src/media/images.rs` | private, but observable: the pane label reports the raster it produced |
 | `ratatui_image::picker::Picker` | `run` → `app` → `ui` | `ratatui-image` | detected once in `run::run`, stored as `App::picker` |
 | `ratatui_image::protocol::StatefulProtocol` | `app` → `ui` | `ratatui-image` | built by `picker.new_resize_protocol(img)` in `app`, held as `App::image`, mutated at draw time |
-| `ratatui_image::Resize`, `ratatui_image::FilterType` | `ui` → `ratatui-image` | `ratatui-image` | chosen per frame in `src/ui/draw.rs`; `media` never sees either |
+| `ratatui_image::Resize`, `ratatui_image::FilterType` | `ui` → `ratatui-image` | `ratatui-image` | chosen per frame in `src/ui/review/mod.rs`; `media` never sees either |
 
 ## Invariants
 
@@ -77,7 +81,7 @@ handle inside `AudioPlayer`, are owned by `App` and drop with it (see
   every later resize a downscale**, the direction that stays sharp:
   1024 covers a 240-column terminal at 13×27 px cells. The downscale
   is then asked for explicitly with `FilterType::Lanczos3` in
-  `src/ui/draw.rs`, because `StatefulImage::new()` defaults to
+  `src/ui/review/mod.rs`, because `StatefulImage::new()` defaults to
   `Resize::Fit(None)` and `None` means nearest-neighbour, which
   smears a diagram's thin strokes.
 - **`shared_fontdb` is a process-lifetime `OnceLock<Arc<Database>>`.**
@@ -91,7 +95,7 @@ handle inside `AudioPlayer`, are owned by `App` and drop with it (see
   a label without an image would render a claim about a picture that
   is not there. See [App state](/architecture/app-state).
 - **`image_width_percent` is clamped to `10..=60`** in
-  `image_area_and_body` (`src/ui/draw.rs`), not at config load:
+  `image_area_and_body` (`src/ui/review/layout.rs`), not at config load:
   config is a text file, and below 10 % a framed picture does not fit
   while above 60 % the card text is what gets squeezed. On a terminal
   with no graphics protocol the picture is drawn as half-blocks, whose
@@ -156,16 +160,18 @@ doing it.
 - **Change the raster target** — `SVG_TARGET_LONG_SIDE` and its two
   tests in [media/images.rs](/walkthrough/media/images); the
   arithmetic that picked 1024 is in the constant's doc comment and
-  depends on the pane clamp in
+  depends on the pane clamp in `ui::review::layout`, documented under
   [UI layout helpers](/walkthrough/ui/layout-helpers).
 - **Change the pane geometry** — `image_area_and_body`'s `10..=60`
-  clamp in [UI layout helpers](/walkthrough/ui/layout-helpers) and
+  clamp in `src/ui/review/layout.rs`
+  ([UI layout helpers](/walkthrough/ui/layout-helpers)) and
   `Config::image_width_percent` in [config.rs](/walkthrough/config).
 - **Change the resize filter** — the
   `Resize::Fit(Some(FilterType::Lanczos3))` expression in
   [Review screen](/walkthrough/ui/review).
 - **Change the pane label** — `image_pane_label` in
-  [App state](/walkthrough/app/state), which formats
+  `src/app/state/review.rs`
+  ([Review actions](/walkthrough/app/review-actions)), which formats
   `picker.protocol_type()` plus the decoded pixel size.
 - **Change the player** — `mpv_args` and `play` in
   [media/audio.rs](/walkthrough/media/audio); the call sites that

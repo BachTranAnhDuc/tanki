@@ -64,7 +64,7 @@ for chrome that has no HTML equivalent.
 ## Tests
 
 None in this file. `Theme::default()` is exercised indirectly by nearly
-every test elsewhere in `render/` and `ui/draw.rs`, which construct a
+every test elsewhere in `render/` and `ui/`, which construct a
 default theme as fixture data, but this file pins no behaviour of its own
 beyond "the struct builds."
 

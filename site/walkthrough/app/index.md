@@ -32,7 +32,8 @@ pub use state::{App, Screen, Side, TypeAnswerState};
 The module doc comment states the directory's role: `app` is tanki's
 state machine, not its rendering or networking. `deck_tree` and `state`
 are the two real submodules — `deck_tree` builds the nested picker tree
-from AnkiConnect's flat deck list, `state` owns `App<C>` itself, the
+from AnkiConnect's flat deck list, `state` is a directory of four files
+(`mod.rs` plus one per screen's handlers) that owns `App<C>` itself, the
 `Screen` enum it drives, and every action handler. `fake` is gated
 `#[cfg(test)]` and `pub(crate)` rather than `pub`: it's a test double
 for `AnkiClient`, so it has no business being reachable — or even
@@ -52,10 +53,13 @@ The file has no non-obvious logic — it is the excerpt above in full.
 [`run.rs`](/walkthrough/run) constructs an `App<C>` and drives it
 through the event loop; [`src/ui/`](/walkthrough/ui/index) reads
 `app.screen` to draw. This module re-exports from
-[App state](/walkthrough/app/state) and
-[Deck tree](/walkthrough/app/deck-tree); the `fake` re-export is only
-reachable from those two files' own `#[cfg(test)]` modules and from
-[Fake client](/walkthrough/app/fake) itself.
+[App state](/walkthrough/app/state) — which is the directory
+`src/app/state/`, not a single file — and
+[Deck tree](/walkthrough/app/deck-tree). Because `fake` is
+`pub(crate)`, the `#[cfg(test)]` modules anywhere in the crate can
+reach it: the four under `src/app/state/`, six under `src/ui/`,
+`src/ui/testsupport.rs`, and `src/run.rs`'s own — see
+[Fake client](/walkthrough/app/fake).
 
 ## Tests
 

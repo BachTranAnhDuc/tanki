@@ -47,14 +47,14 @@ flowchart TD
 
 | Step | Trigger | AnkiConnect call | App mutation | Drawn |
 |---|---|---|---|---|
-| 1 | a card side is entered: `enter_front` for the front, `reveal` for the back (`src/app/state.rs`) | `guiCurrentCard` already delivered the card, `answer` HTML included; `reveal` sends `guiShowAnswer` first and re-uses that same card | — | previous frame still |
+| 1 | a card side is entered: `enter_front` for the front, `reveal` for the back (`src/app/state/review.rs`) | `guiCurrentCard` already delivered the card, `answer` HTML included; `reveal` sends `guiShowAnswer` first and re-uses that same card | — | previous frame still |
 | 2 | `render_side` runs `extract_images` on the raw HTML (`src/render/media_refs.rs`) before any DOM parsing | — | `RenderedSide::images: Vec<String>` — every `src` in document order; the `<img>` elements themselves are dropped from the rendered text | nothing yet |
 | 3 | the side is rendered, so the old pane can go | — | `image = None`, `image_label = None`, cleared unconditionally and before anything can fail | the previous side's pane is gone from the next frame |
 | 4 | the guard `if let (Some(picker), Some(file)) = (self.picker.as_mut(), front.images.first())` — `back.images.first()` in `reveal` | — | none; both halves must be `Some` | no pane at all if either is `None` |
 | 5 | `media::load_image(&self.media_dir, file)` (`src/media/images.rs`) | — | none — `media` keeps no state | blocks this frame: `.svg` is rasterized with the long side scaled up to `SVG_TARGET_LONG_SIDE` = 1024 px (a 20×10 declaration becomes 1024×512; a 2000×1000 one stays 2000×1000, because the scale is clamped at 1.0), anything else is decoded at the file's own pixel size |
-| 6 | `image_pane_label(picker, &img)` (`src/app/state.rs`) | — | builds the label string from `picker.protocol_type()` (`Debug`-formatted and lowercased, since `ProtocolType` has no `Display`) and `img.width()`/`img.height()` — `"kitty · 480×320"` | this is the *decoded* size, measured before any pane fitting: for an SVG it is what the rasterizer produced, not the `width`/`height` in the file |
+| 6 | `image_pane_label(picker, &img)` (`src/app/state/review.rs`) | — | builds the label string from `picker.protocol_type()` (`Debug`-formatted and lowercased, since `ProtocolType` has no `Display`) and `img.width()`/`img.height()` — `"kitty · 480×320"` | this is the *decoded* size, measured before any pane fitting: for an SVG it is what the rasterizer produced, not the `width`/`height` in the file |
 | 7 | `picker.new_resize_protocol(img)` | — | `image = Some(StatefulProtocol)`, `image_label = Some(label)` — the label is computed one line earlier so the two are assigned together | — |
-| 8 | the next `draw` (`src/ui/draw.rs`) sees `app.image.is_some()` | — | none; `ui` only reads `App` | `image_area_and_body(card_chunk, app.image_width_percent())` splits the card row horizontally, the image taking its configured share clamped to `10..=60` |
+| 8 | the next `draw` (`src/ui/draw.rs`) dispatches to `draw_review` (`src/ui/review/mod.rs`), which sees `app.image.is_some()` | — | none; `ui` only reads `App` | `image_area_and_body(card_chunk, app.image_width_percent())` from `src/ui/review/layout.rs` splits the card row horizontally, the image taking its configured share clamped to `10..=60` |
 | 9 | `framed(…)` builds the pane's block | — | none | rounded grey border, `image` as the left title, the protocol/size label as the right title — dropped if both cannot share the edge |
 | 10 | `render_stateful_widget` with `StatefulImage::new().resize(Resize::Fit(Some(FilterType::Lanczos3)))` | — | the protocol re-encodes when the requested size differs from its `last_encoding_area`; otherwise it replays the cached encoding | the 1024-px raster downscaled into the pane's inner area with Lanczos3 rather than the crate's nearest-neighbour default, transmitted using the detected protocol |
 
@@ -116,15 +116,16 @@ In call order:
 
 - `Picker::from_query_stdio`, then `app.picker = picker`, in
   `src/run.rs`
-- `enter_front` and `reveal` in `src/app/state.rs` — the two entries
-  to this flow
+- `enter_front` and `reveal` in `src/app/state/review.rs` — the two
+  entries to this flow
 - `extract_images` in `src/render/media_refs.rs`, called from
   `render_side` in `src/render/html.rs`
 - `load_image`, `rasterize_svg`, `shared_fontdb` and
   `SVG_TARGET_LONG_SIDE` in `src/media/images.rs`
-- `image_pane_label` in `src/app/state.rs`
-- `draw_review`, `image_area_and_body`, `framed` and `COMPACT_ROWS` in
-  `src/ui/draw.rs`
+- `image_pane_label` in `src/app/state/review.rs`
+- `draw_review` in `src/ui/review/mod.rs`; `image_area_and_body` and
+  `COMPACT_ROWS` in `src/ui/review/layout.rs`; `framed` in
+  `src/ui/chrome.rs`
 
 Module-level context: [Media](/architecture/media) for what crosses
 the `media` boundary, [Rendering pipeline](/architecture/rendering-pipeline)

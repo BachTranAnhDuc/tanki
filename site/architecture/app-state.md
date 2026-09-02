@@ -1,6 +1,6 @@
 # App state
 
-`src/app/state.rs` owns the entire mutable state of a tanki process:
+`src/app/state/` owns the entire mutable state of a tanki process:
 `Screen`, the enum every frame is drawn from, and `App<C: AnkiClient>`,
 which holds it alongside the session's bookkeeping (`reviewed`,
 `grades`, `last_ease`, `started`, the queue snapshot) and the handles
@@ -9,6 +9,17 @@ that outlive a single card (`AudioPlayer`, the graphics `Picker`, the
 the only place a keypress turns into a state change: `run` decides
 *which* action a key means, `ui` decides how the resulting state looks,
 and everything in between happens here.
+
+The module is four files. `state/mod.rs` declares the types — `Side`,
+`TypeAnswerState`, `Screen`, `App` — and the lifecycle and dispatch
+methods (`App::new`, `App::start`, `App::handle`, `elapsed`,
+`done_screen`, `format_elapsed`). The three handler files are its
+*children*, not siblings under `app/`: `state/picker.rs`,
+`state/review.rs` and `state/typing.rs` each add more `impl App<C>`
+blocks. Rust visibility extends to descendants, so `App`'s private
+fields stay private to `state` while all three files mutate them —
+sibling modules under `app/` would have forced those fields open to
+`deck_tree` and `fake` as well.
 
 ```mermaid
 stateDiagram-v2
@@ -38,7 +49,7 @@ Two arrows in that diagram are not this module's doing. `app` never
 assigns `Screen::Error`; it returns `Err`, and the funnel is one level
 up — see [Error funnel](/architecture/overview#error-funnel).
 
-`Screen` (from `src/app/state.rs`):
+`Screen` (from `src/app/state/mod.rs`):
 
 ```rust
 #[allow(clippy::large_enum_variant)]
@@ -67,12 +78,16 @@ three-way branch is the whole input contract: `app` decides what typing
 mode *is* (`is_typing`), and `run` decides which of the two entry points
 a key goes to.
 
-`ui::draw` is the only other consumer. It reads `app.screen`,
-`app.reviewed`, `app.session_total`, `app.queue_*`, `app.scroll`,
-`app.elapsed()`, `app.theme()`, `app.image_width_percent()` — and it
-writes no session field. Its signature is `&mut App<C>` for exactly one
-reason: `app.image.as_mut()` has to reach `StatefulImage`, whose `&mut`
-is the image protocol's own encode cache, not tanki state.
+The `ui` module is the only other consumer, entered through
+`ui::draw`'s dispatcher. It reads `app.screen`, `app.reviewed`,
+`app.session_total`, `app.queue_*`, `app.scroll`, `app.elapsed()`,
+`app.theme()`, `app.image_width_percent()` — and it writes no session
+field. Those reads happen in the per-screen modules `ui::review`,
+`ui::picker` and `ui::done`, not in `ui::draw` itself, which only
+matches on `app.screen` and forwards. `draw`'s signature is
+`&mut App<C>` for exactly one reason: `app.image.as_mut()` has to reach
+`StatefulImage`, whose `&mut` is the image protocol's own encode cache,
+not tanki state.
 
 Outbound, `app` is the only module that holds an `AnkiClient`, and the
 only one that mutates anything. It calls down into
@@ -99,9 +114,9 @@ key means — it receives an `Action`.
 
 | Type | Direction | Defined in | Note |
 |---|---|---|---|
-| `pub enum Screen` — `Picker { tree: DeckTree, selected: usize }`, `Review { card: CurrentCard, side: Side, front: RenderedSide, back: Option<RenderedSide>, type_answer: Option<TypeAnswerState> }`, `Done { reviewed: u32, elapsed: String, grades: [u32; 4] }`, `Error { message: String }` | out, to `ui::draw`; written by `run` on `Err` | `src/app/state.rs` | `Done` carries a *copy* of the summary rather than reading `App`, so the summary is frozen at the moment the session ended; `Error` carries only `e.to_string()` |
-| `pub enum Side { Front, Back }` | out | `src/app/state.rs` | the reveal state of the card in `Screen::Review`; `back` is `None` until the first reveal, so `Side::Back` and `back: Some(_)` are set together in `reveal` |
-| `pub struct TypeAnswerState { pub field: String, pub expected: String, pub input: String, pub comparison: Option<TypeComparison>, pub unsupported: Option<String> }` | out | `src/app/state.rs` | `field` is the token's field name, `expected` the answer scraped from `card.fields`, `input` what has been typed, `comparison` `None` until `reveal` computes it. `unsupported: Some(note)` marks a card tanki cannot type-check — cloze with an unresolvable ordinal, or a field the note does not have; the note is shown and the card degrades to a plain reveal, with `expected` left empty |
+| `pub enum Screen` — `Picker { tree: DeckTree, selected: usize }`, `Review { card: CurrentCard, side: Side, front: RenderedSide, back: Option<RenderedSide>, type_answer: Option<TypeAnswerState> }`, `Done { reviewed: u32, elapsed: String, grades: [u32; 4] }`, `Error { message: String }` | out, to `ui`; written by `run` on `Err` | `src/app/state/mod.rs` | `Done` carries a *copy* of the summary rather than reading `App`, so the summary is frozen at the moment the session ended; `Error` carries only `e.to_string()` |
+| `pub enum Side { Front, Back }` | out | `src/app/state/mod.rs` | the reveal state of the card in `Screen::Review`; `back` is `None` until the first reveal, so `Side::Back` and `back: Some(_)` are set together in `reveal` |
+| `pub struct TypeAnswerState { pub field: String, pub expected: String, pub input: String, pub comparison: Option<TypeComparison>, pub unsupported: Option<String> }` | out | `src/app/state/mod.rs` | `field` is the token's field name, `expected` the answer scraped from `card.fields`, `input` what has been typed, `comparison` `None` until `reveal` computes it. `unsupported: Some(note)` marks a card tanki cannot type-check — cloze with an unresolvable ordinal, or a field the note does not have; the note is shown and the card degrades to a plain reveal, with `expected` left empty |
 | `pub struct CurrentCard { pub card_id: i64, pub question: String, pub answer: String, pub deck_name: String, pub buttons: Vec<u8>, pub next_reviews: Vec<String>, pub fields: BTreeMap<String, FieldValue>, pub model_name: String }` | in | [`src/anki/types.rs`](/walkthrough/anki/types) | both sides' HTML arrive together, which is why `reveal` renders the back from data in hand instead of re-querying. `buttons.len()` is this card's real grade-button count and bounds every ease |
 | `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String>, pub audio: Vec<String> }` | in | [`src/render/html.rs`](/walkthrough/render/html) | owned `'static` output, so `Screen::Review` can hold it across frames. `app` reads `images.first()` and `audio` and never inspects `text` |
 | `pub fn render_side(html: &str, theme: &Theme, hl: &Highlighter, classes: &ClassMap) -> RenderedSide` | out | `src/render/html.rs` | pure; `app` supplies the three long-lived tables it built in `App::new` |
@@ -276,7 +291,8 @@ costs at the process level. What this file adds:
   binding to `Keymap`/`action_for` in
   [`src/config.rs`](/walkthrough/config) (and document it in
   [Configuration](/guide/configuration)), then handle it: the global
-  arm of `handle`, or `handle_picker`, or `handle_review`. Both
+  arm of `handle` in `state/mod.rs`, or `handle_picker` in
+  `state/picker.rs`, or `handle_review` in `state/review.rs`. Both
   per-screen handlers `match` exhaustively, so `cargo check` names
   every site that needs it — see
   [data model & dispatch](/walkthrough/app/state). If it should be
@@ -299,13 +315,15 @@ costs at the process level. What this file adds:
   [review actions](/walkthrough/app/review-actions) and
   [Grade / suspend / undo](/flows/grade-suspend-undo).
 - **Change type-in behaviour.** `build_type_answer`, `is_typing` and
-  `type_key` here; the comparison itself is
-  [`render::typeans`](/walkthrough/render/typeans), and the whole path
-  is [Type answer](/flows/type-answer).
+  `type_key`, all three in `src/app/state/typing.rs`; the comparison
+  itself is [`render::typeans`](/walkthrough/render/typeans), and the
+  whole path is [Type answer](/flows/type-answer).
 
 ## Files in this module
 
-Per-file detail: [app/state.rs — data model & dispatch](/walkthrough/app/state),
-[app/state.rs — review actions](/walkthrough/app/review-actions),
+Per-file detail: [app/state/mod.rs — data model & dispatch](/walkthrough/app/state)
+(which also documents `state/picker.rs`),
+[app/state/review.rs — review actions](/walkthrough/app/review-actions)
+(which also documents `state/typing.rs`),
 [app/deck_tree.rs](/walkthrough/app/deck-tree),
 [app/fake.rs](/walkthrough/app/fake).

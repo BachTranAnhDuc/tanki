@@ -13,7 +13,7 @@ entry costs no extra AnkiConnect call to compute it.
 
 `selected` is an index into the *combined* list: row 0 is the synthetic
 `All due` entry and rows 1.. are `tree.visible_rows()`. `row_at` in
-`src/app/state.rs` is the one place that subtracts the offset, and its
+`src/app/state/picker.rs` is the one place that subtracts the offset, and its
 `None` is what means "All due".
 
 ## Sequence
@@ -84,7 +84,7 @@ on, and the answer for the card on screen is the one already in hand.
 
 `session_total` is a snapshot, not a countdown. It is written once, in
 `handle_picker`, and nothing in `grade` or `grade_advance` touches it.
-`progress_line` in `src/ui/draw.rs` renders `reviewed`/`session_total`
+`progress_line` in `src/ui/review/rows.rs` renders `reviewed`/`session_total`
 and drops the `/total` entirely when `session_total` is `0`, because
 `12/0` claims a total that was never known.
 
@@ -149,22 +149,26 @@ and drops the `/total` entirely when `session_total` is `0`, because
 
 ## Source anchors
 
-In call order, all in `src/app/state.rs` unless noted:
+In call order, all in `src/app/state/` unless noted:
 
-1. `App::handle` — global `Action::Quit`, then dispatch on `screen`
-2. `handle_picker` — the `Action::Reveal` arm: `saved_picker`,
-   `row_at`, the `roots()` sums, `session_total` / `queue_*`, and the
-   `queue.reverse()` that follows the borrow
+1. `App::handle` (`state/mod.rs`) — global `Action::Quit`, then
+   dispatch on `screen`
+2. `handle_picker` (`state/picker.rs`) — the `Action::Reveal` arm:
+   `saved_picker`, `row_at`, the `roots()` sums, `session_total` /
+   `queue_*`, and the `queue.reverse()` that follows the borrow
 3. `DeckTree::root_paths` in `src/app/deck_tree.rs`
-4. `advance_deck_or_finish` — the `while let Some(deck) =
-   self.deck_queue.pop()` walk
+4. `advance_deck_or_finish` (`state/picker.rs`) — the
+   `while let Some(deck) = self.deck_queue.pop()` walk
 5. `AnkiClient::gui_deck_review`, `wait_for_current_card` and
    `gui_current_card` in `src/anki/client.rs`; `poll_current_card` is
    the extracted, testable retry loop
-6. `enter_front` — `build_type_answer`, `render_side`, autoplay, image
-   protocol
-7. `reveal` — `gui_show_answer`, the back render, `Side::Back`
-8. `grade_advance` and `done_screen`
-9. `leave_card` and `return_to_picker` — the two ways out
-10. `draw_review`, `status_line`, `progress_line` and `compact_line` in
-    `src/ui/draw.rs`
+6. `enter_front` (`state/review.rs`) — `build_type_answer`
+   (`state/typing.rs`), `render_side`, autoplay, image protocol
+7. `reveal` (`state/review.rs`) — `gui_show_answer`, the back render,
+   `Side::Back`
+8. `grade_advance` (`state/review.rs`) and `done_screen`
+   (`state/mod.rs`)
+9. `leave_card` (`state/review.rs`) and `return_to_picker`
+   (`state/picker.rs`) — the two ways out
+10. `draw_review` in `src/ui/review/mod.rs`; `status_line`,
+    `progress_line` and `compact_line` in `src/ui/review/rows.rs`

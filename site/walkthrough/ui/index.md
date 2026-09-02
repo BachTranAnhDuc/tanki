@@ -1,6 +1,6 @@
 # `src/ui/mod.rs` + `draw()` (`src/ui/draw.rs`)
 
-The whole crate's terminal-rendering entry point: one function that looks at `App::screen` and hands the frame to whichever screen-drawing function owns that variant.
+The whole crate's terminal-rendering entry point: `mod.rs` wires the `ui` directory together, and `draw.rs` holds one function that looks at `App::screen` and hands the frame to whichever screen module owns that variant. Between them they are 35 lines; every row of every screen lives in a sibling module.
 
 ## Public surface
 
@@ -8,20 +8,34 @@ The whole crate's terminal-rendering entry point: one function that looks at `Ap
 |---|---|
 | `pub fn draw<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>)` | dispatch a frame to `draw_picker`/`draw_review`/`draw_done`/`draw_error` by `Screen` variant |
 
-`src/ui/mod.rs` itself declares no items beyond the module wiring:
+`src/ui/mod.rs` declares no items beyond the module wiring, and is the whole file:
 
 ```rust
+//! Terminal rendering.
 pub mod draw;
+
+mod chrome;
+mod done;
+mod error;
+mod picker;
+mod review;
+mod text;
+
+#[cfg(test)]
+mod testsupport;
+
 pub use draw::draw;
 ```
 
-Everything else `draw.rs` defines — `image_area_and_body`, `card_block`, `status_line`, `draw_picker`, `draw_review`, `draw_done`, `draw_error`, and the rest — is private (`fn`, not `pub fn`); they exist only to be called from within `draw()`'s call tree, and are covered on the sibling pages below.
+`draw` is the only `pub mod`, because `tests/live.rs` imports `tanki::ui::draw`. Every other module is a plain private `mod`, so `ui` exposes exactly one function to the rest of the crate.
+
+Inside that boundary the rule is `pub(super)`, not `pub`: the four screen entry points (`draw_picker`, `draw_review`, `draw_done`, `draw_error`) and the shared primitives (`framed` and `hint_line` in `chrome.rs`; `cell_width`, `cut_to_cells`, `clamp_spans` and `progress_cells` in `text.rs`) are `pub(super) fn`, which makes them visible throughout `ui` — including `ui::review`'s own children, since visibility extends to descendants — and visible nowhere outside it. Anything used only within its own file, such as `done.rs`'s `grade_bar_line` or `picker.rs`'s `count_cols`, stays a plain private `fn`. The sibling pages below cover them file by file.
 
 ## Internal walkthrough
 
-`mod.rs` is two lines: it declares `draw` as a submodule and re-exports its one public function, so callers write `tanki::ui::draw` rather than `tanki::ui::draw::draw`. There is no other logic in the directory's root — everything lives in `draw.rs`.
+`mod.rs` declares the six screen and helper modules plus the test-only `testsupport`, and re-exports `draw`'s one public function so callers write `tanki::ui::draw` rather than `tanki::ui::draw::draw`. It contains no logic.
 
-`draw()` is the run loop's per-frame call (see [Run loop](/walkthrough/run)): it reads `frame.area()` for the whole terminal's `Rect`, then matches `&app.screen` and forwards to exactly one of four private functions, threading the theme and area through:
+`draw.rs` is 21 lines: seven `use` statements and the dispatcher. It is the run loop's per-frame call (see [Run loop](/walkthrough/run)): it reads `frame.area()` for the whole terminal's `Rect`, then matches `&app.screen` and forwards to exactly one of the four screen modules, threading the theme and area through:
 
 ```rust
 pub fn draw<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>) {
@@ -39,7 +53,7 @@ pub fn draw<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>) {
 }
 ```
 
-There is no shared frame-level chrome (no persistent header/footer outside a screen) — each screen owns its entire area and lays out its own rows. `draw_picker` and `draw_review` take `app` itself (they read several fields: `app.image`, `app.reviewed`, `app.session_total`, `app.scroll`, `app.theme()`), while `draw_done` and `draw_error` only need the fields already destructured out of the `Screen::Done`/`Screen::Error` variant plus the theme — they never need `App` itself, which is why the match arms pass fields instead of `app` for those two cases. `draw_review` additionally takes `app: &mut App<C>` rather than `&App<C>`: it calls `app.image.as_mut()` to hand the mutable `StatefulProtocol` to ratatui's stateful image widget, which needs to mutate its internal cache across frames.
+There is no shared frame-level chrome (no persistent header/footer outside a screen) — each screen owns its entire area and lays out its own rows, and `draw.rs` itself holds no layout code at all. `draw_picker` (`picker.rs`) and `draw_review` (`review/mod.rs`) take `app` itself (they read several fields: `app.image`, `app.reviewed`, `app.session_total`, `app.scroll`, `app.theme()`), while `draw_done` (`done.rs`) and `draw_error` (`error.rs`) only need the fields already destructured out of the `Screen::Done`/`Screen::Error` variant plus the theme — they never need `App` itself, which is why the match arms pass fields instead of `app` for those two cases. `draw_review` additionally takes `app: &mut App<C>` rather than `&App<C>`: it calls `app.image.as_mut()` to hand the mutable `StatefulProtocol` to ratatui's stateful image widget, which needs to mutate its internal cache across frames.
 
 ## Key excerpt(s)
 
@@ -51,7 +65,7 @@ The dispatcher above is the entire non-trivial content of this page; everything 
 
 ## Tests
 
-`draw.rs`'s `#[cfg(test)]` module builds a full `App` and calls `draw()` directly (via a `TestBackend` terminal) for most of its tests, so the dispatcher itself is exercised by every test on the four sibling pages rather than having a test of its own — there is no test that pins the `match` arms in isolation from a screen's content.
+`draw.rs` has no test module of its own. Every screen module's `#[cfg(test)]` tests build a full `App` and call `draw()` (via a `TestBackend` terminal), so the dispatcher is exercised by every test on the four sibling pages rather than having a test that pins the `match` arms in isolation from a screen's content. The buffer readers those tests share — `buffer_text`, `buffer_row` — and the image-pane fixtures live in `src/ui/testsupport.rs`, a `#[cfg(test)] mod` of `ui` that carries no attribute of its own.
 
 ## See also
 

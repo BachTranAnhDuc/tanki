@@ -75,8 +75,8 @@ export default withMermaid(
             text: 'app/',
             items: [
               { text: 'mod.rs', link: '/walkthrough/app/index' },
-              { text: 'state.rs', link: '/walkthrough/app/state' },
-              { text: 'state.rs — review actions', link: '/walkthrough/app/review-actions' },
+              { text: 'state/mod.rs', link: '/walkthrough/app/state' },
+              { text: 'state/review.rs', link: '/walkthrough/app/review-actions' },
               { text: 'deck_tree.rs', link: '/walkthrough/app/deck-tree' },
               { text: 'fake.rs', link: '/walkthrough/app/fake' },
             ],

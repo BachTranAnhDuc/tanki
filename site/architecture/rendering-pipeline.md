@@ -30,9 +30,11 @@ Inbound, three modules name `render` and no others do. `app::state`
 drives it: `App::new` builds the three long-lived inputs
 (`Highlighter::new`, `Theme::default`, `ClassMap::new`), `enter_front`
 and `reveal` call `render_side` once per card side, and
-`build_type_answer` and `reveal` call into `typeans`. `ui::draw` only
-consumes — it imports `Theme`, `RULE_SENTINEL`, `DiffKind` and
-`DiffSpan`, reads a `RenderedSide`'s `text` out of `Screen::Review`,
+`build_type_answer` and `reveal` call into `typeans`. The `ui` module
+only consumes — `Theme` in `ui::chrome`, `ui::picker`, `ui::done`,
+`ui::error` and `ui::review`, `RULE_SENTINEL` in `ui::review`,
+`DiffKind` and `DiffSpan` in `ui::review::typing` — and it reads a
+`RenderedSide`'s `text` out of `Screen::Review`
 and never calls a `render` function that produces one. `config`
 imports `StyleOverride` as a field type and nothing else.
 
@@ -110,7 +112,7 @@ which callers reach as `typeans::…`.
   forgets `expand_rules` prints two control characters and the word
   `tanki-rule`), and the match is exact, so wrapping the sentinel in
   another span or appending to its line silently turns it back into
-  literal text. `ui::draw::draw_review` also emits one itself, under
+  literal text. `ui::review::draw_review` also emits one itself, under
   the back side's dim question recap, precisely so it goes through the
   same expansion. **This page is the only place on the site that
   explains the mechanism**;
@@ -190,7 +192,7 @@ which callers reach as `typeans::…`.
 | syntect's `highlight_line` returns `Err` | **swallowed** in `line_spans_or_fallback` | one unstyled `Span` carrying the raw line | that line keeps its text but loses its colour; `unwrap_or_default()` here would have dropped the content instead |
 | a `<tr>` whose children include no `<td>`/`<th>` | not a failure | skipped by `render_table` before `add_row` | that row is absent from the box drawing |
 | malformed or unbalanced card HTML | not a failure | html5ever error-corrects inside `Html::parse_fragment` | best-effort text; no error path exists to take |
-| an `[[type:…]]` token naming a field the note lacks, an unresolvable cloze ordinal, or no deletion at that ordinal | not a failure | `build_type_answer` in `src/app/state.rs` sets `unsupported: Some(note)` | a dim note in place of the input strip, and that one card falls back to a plain reveal — see [Type answer](/flows/type-answer) |
+| an `[[type:…]]` token naming a field the note lacks, an unresolvable cloze ordinal, or no deletion at that ordinal | not a failure | `build_type_answer` in `src/app/state/typing.rs` sets `unsupported: Some(note)` | a dim note in place of the input strip, and that one card falls back to a plain reveal — see [Type answer](/flows/type-answer) |
 
 `ClassMap::new` is the module's only fallible entry point, and it runs
 once at startup. That is the design: a bad colour is loud immediately
@@ -272,7 +274,7 @@ thread as the draw loop, at the redraw cadence described under
 - **Change answer-diff semantics.** `compare` and `CompareOpts` in
   [render/typeans.rs](/walkthrough/render/typeans) for the comparison
   itself; `diff_spans` and `type_strip_lines` in
-  [ui/review](/walkthrough/ui/review) for how the two span runs are
+  `src/ui/review/typing.rs` ([ui/review/](/walkthrough/ui/review)) for how the two span runs are
   drawn. The flow across both ends is [Type answer](/flows/type-answer).
 
 What happens to the `images` and `audio` filename lists after they

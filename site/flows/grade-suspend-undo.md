@@ -79,7 +79,7 @@ sequenceDiagram
 
 ## Step by step
 
-Every mutation below is a write in `src/app/state.rs`, in the order the
+Every mutation below is a write in `src/app/state/`, in the order the
 code performs it. `—` means "none".
 
 | Step | Trigger | AnkiConnect call | App mutation | Drawn |
@@ -168,21 +168,25 @@ session — counters, clock and saved shape all reset. See
 
 ## Source anchors
 
-In call order, all in `src/app/state.rs` unless noted:
+In call order, all in `src/app/state/` unless noted:
 
-1. `App::handle` — intercepts `Action::Quit`, then dispatches on the
-   current `Screen`.
-2. `App::handle_review` — the `Action::Grade`, `Action::Reveal`
-   (Good-on-back), `Action::Suspend` and `Action::Undo` arms.
-3. `App::grade` — the `Side::Back` and `buttons_len` guards,
-   `gui_answer_card`, `grades`, `last_ease`.
-4. `App::grade_advance` — `reviewed`, then `wait_for_current_card`.
-5. `App::advance_deck_or_finish` — the `deck_queue` pop loop over
-   `gui_deck_review` + `wait_for_current_card`.
-6. `App::enter_front` — `audio.stop`, `scroll`, `build_type_answer`,
-   `render_side`, `load_image`, the new `Screen::Review`.
-7. `App::done_screen` and `App::elapsed` / `format_elapsed` — the
-   terminal screen's frozen summary.
+1. `App::handle` (`state/mod.rs`) — intercepts `Action::Quit`, then
+   dispatches on the current `Screen`.
+2. `App::handle_review` (`state/review.rs`) — the `Action::Grade`,
+   `Action::Reveal` (Good-on-back), `Action::Suspend` and
+   `Action::Undo` arms.
+3. `App::grade` (`state/review.rs`) — the `Side::Back` and
+   `buttons_len` guards, `gui_answer_card`, `grades`, `last_ease`.
+4. `App::grade_advance` (`state/review.rs`) — `reviewed`, then
+   `wait_for_current_card`.
+5. `App::advance_deck_or_finish` (`state/picker.rs`) — the
+   `deck_queue` pop loop over `gui_deck_review` +
+   `wait_for_current_card`.
+6. `App::enter_front` (`state/review.rs`) — `audio.stop`, `scroll`,
+   `build_type_answer` (`state/typing.rs`), `render_side`,
+   `load_image`, the new `Screen::Review`.
+7. `App::done_screen` and `App::elapsed` / `format_elapsed`
+   (`state/mod.rs`) — the terminal screen's frozen summary.
 8. `AnkiClient::gui_answer_card`, `suspend`, `gui_undo`,
    `gui_current_card`, `wait_for_current_card`, `gui_deck_review` in
    `src/anki/client.rs` — see [Anki client](/architecture/anki-client).
@@ -190,7 +194,7 @@ In call order, all in `src/app/state.rs` unless noted:
    funnel these handlers rely on.
 
 Behaviour pinned by tests in the `#[cfg(test)]` module of
-`src/app/state.rs`: `reveal_then_grade_advances_and_counts`,
+`src/app/state/review.rs`: `reveal_then_grade_advances_and_counts`,
 `grading_tallies_by_ease_and_counts_reviewed`,
 `grading_last_card_goes_to_done`, `space_on_back_grades_good`,
 `space_on_back_grades_good_three_button`,

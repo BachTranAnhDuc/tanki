@@ -1,14 +1,14 @@
-# `src/ui/draw.rs` — picker screen
+# `src/ui/picker.rs`
 
-One part of `src/ui/draw.rs` (see [UI dispatch](/walkthrough/ui/index)): everything that draws `Screen::Picker` — the deck tree, its rail-marked selection, and the queue-count columns — built on the primitives in [Layout helpers](/walkthrough/ui/layout-helpers).
+Its own file within the `ui` module (see [UI dispatch](/walkthrough/ui/index)): everything that draws `Screen::Picker` — the deck tree, its rail-marked selection, and the queue-count columns — built on the primitives in [Layout helpers](/walkthrough/ui/layout-helpers).
 
 ## Public surface
 
-All private (`fn`, no `pub`) — internal to `draw.rs`.
+`draw_picker` is `pub(super)`, so `ui::draw`'s dispatcher can reach it and nothing outside `ui` can. Every row builder below it is a plain private `fn`, used only within this file, as are the three width constants `RAIL_W`, `COUNTS_W` and `TICK_W`.
 
 | Signature | Purpose |
 |---|---|
-| `fn draw_picker<C: AnkiClient>(frame: &mut Frame, app: &App<C>, area: Rect)` | draws the whole picker screen: summary, deck box, header, rows, hints |
+| `pub(super) fn draw_picker<C: AnkiClient>(frame: &mut Frame, app: &App<C>, area: Rect)` | draws the whole picker screen: summary, deck box, header, rows, hints |
 | `fn count_cols(counts: (u32, u32, u32), theme: &Theme) -> [Span<'static>; 3]` | the three right-aligned `new`/`lrn`/`due` number spans, dimmed at zero |
 | `fn picker_summary_line(counts: (u32, u32, u32), width: u16, theme: &Theme) -> Line<'static>` | top line: app name, screen purpose, collection-wide queue totals |
 | `fn picker_header_line(width: u16, theme: &Theme) -> Line<'static>` | column labels (`new  lrn  due`) aligned over the row counts |
@@ -73,7 +73,9 @@ Called only from [UI dispatch](/walkthrough/ui/index)'s `draw()` when `app.scree
 
 ## Tests
 
-`picker_lists_deck_names` and `picker_summary_row_sums_the_collection` check the tree renders and that the summary totals the whole collection rather than one root's numbers. `picker_rows_show_the_queue_split_in_columns` and `picker_marks_the_selected_row_with_a_rail` pin the count-column geometry and the rail-glyph selection cue (a regression guard: reverse-video alone was invisible on some terminals). `picker_lines_never_exceed_their_width` and `narrow_deck_row_keeps_the_name_over_the_counts` cover the narrow-width degradation path, and `cjk_deck_name_cannot_clip_the_counts` pins the CJK-width guard specifically on a deck name. `a_narrow_deck_box_keeps_its_title_and_drops_the_count` covers the `framed()` title-collision fix applied to the deck box's own frame.
+All but one are in this file's own `#[cfg(test)] mod tests`, which builds an `App<FakeClient>` with [app/fake.rs](/walkthrough/app/fake)'s `picker_app`/`app_with` and reads the rendered buffer back through `buffer_text`/`buffer_row` from `src/ui/testsupport.rs`. The exception is noted below.
+
+`picker_lists_deck_names` and `picker_summary_row_sums_the_collection` check the tree renders and that the summary totals the whole collection rather than one root's numbers. `picker_rows_show_the_queue_split_in_columns` and `picker_marks_the_selected_row_with_a_rail` pin the count-column geometry and the rail-glyph selection cue (a regression guard: reverse-video alone was invisible on some terminals). `picker_lines_never_exceed_their_width` and `narrow_deck_row_keeps_the_name_over_the_counts` cover the narrow-width degradation path, and `cjk_deck_name_cannot_clip_the_counts` pins the CJK-width guard specifically on a deck name. `a_narrow_deck_box_keeps_its_title_and_drops_the_count` covers the `framed()` title-collision fix applied to the deck box's own frame; it renders the picker but its claim is about `framed`, so it lives in `src/ui/chrome.rs`'s test module beside the function it defends.
 
 ## See also
 

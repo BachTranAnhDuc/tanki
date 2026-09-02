@@ -32,7 +32,7 @@ touching any of this: `due`/`new`/`learn`/`review` are AnkiConnect's
 own aggregates over subdecks, so a parent row's counts are already
 meaningful on their own — the tree does not need to sum children itself
 anywhere except when computing the "All due" synthetic row (that sum
-lives in `state.rs`, not here).
+lives in `state/picker.rs` and `ui/picker.rs`, not here).
 
 `DeckTree::build` is the entry point, and it's a three-pass pipeline:
 `insert` walks each `DeckStat`'s `::`-separated name into the tree,

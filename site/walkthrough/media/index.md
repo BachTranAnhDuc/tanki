@@ -23,7 +23,7 @@ filename it's handed into something playable or drawable. Discovery
 happens upstream, in `render::media_refs::extract_images` /
 `extract_audio`, which regex-scan card HTML for `<img src=…>`,
 `[sound:…]`, and Anki's replay-button markup and hand back plain
-filename strings. Those strings arrive at `App` (`app/state.rs`) as
+filename strings. Those strings arrive at `App` (`app/state/review.rs`) as
 `RenderedSide::images` / `RenderedSide::audio`, and `App` is the sole
 caller of this module's re-exports: `crate::media::load_image` for
 the first image on a side, `AudioPlayer::play_all` for its audio.

@@ -32,7 +32,7 @@ picking what `crate::render::X` names resolve to, so callers write
 `render::html::render_side` or `render::theme::Theme`. That flattening
 matters more than it looks: `render_side` (in `html.rs`) depends on
 `class_style::ClassMap`, `theme::Theme`, and `code::Highlighter` all at once,
-and every one of those types crosses back out to `app/state.rs` as a field on
+and every one of those types crosses back out to `app/state/mod.rs` as a field on
 `App` — the re-export list here is the actual contract between "the
 rendering module" and "everything that constructs or drives an `App`".
 

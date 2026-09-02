@@ -77,7 +77,7 @@ caller rather than being logged and dropped.
 | `HttpAnkiClient` | `run` → `app` | `src/anki/client.rs` | constructed here, moved into `App::new`; `run` holds no client afterwards |
 | `crossterm::event::KeyEvent` | terminal → `run` | crossterm | reaches `app` unresolved in the typing branch (`type_key(key)`), resolved in the action branch |
 | `Option<Action>` | `app` → `run` | `src/config.rs` | via `app.config_keymap_action(key)`, which forwards to `Config::keys.action_for`; `run` has no `Config` of its own by then |
-| `App<HttpAnkiClient>` | `run` owns it | `src/app/state.rs` | `event_loop` is monomorphised on the concrete client, unlike `App<C>` itself — the trait's purpose is `FakeClient` in `app`'s tests, not a second production client |
+| `App<HttpAnkiClient>` | `run` owns it | `src/app/state/mod.rs` | `event_loop` is monomorphised on the concrete client, unlike `App<C>` itself — the trait's purpose is `FakeClient` in `app`'s tests, not a second production client |
 | `Terminal<CrosstermBackend<Stdout>>` | `run` owns it | ratatui | passed to `draw` per frame; never escapes the module |
 | `Option<Picker>` | `run` → `app.picker` | ratatui-image | `None` when detection fails; images are then simply not rendered |
 | `Result<()>` | `run` → `main` | `src/error.rs` | the loop's result, returned *after* teardown |
@@ -172,9 +172,10 @@ facts:
   called before the poll with no dirty check. Idle, that is a repaint
   every 200 ms — about five a second. Ratatui diffs against the
   previous buffer, so an unchanged frame writes nothing to the
-  terminal; the cost is the widget-building work in `ui::draw`, which
-  re-lays out the current `Screen` from scratch each time. This is also
-  what makes the elapsed clock advance without a timer.
+  terminal; the cost is the widget-building work under `ui::draw`,
+  whose per-screen module (`ui::review`, `ui::picker`, `ui::done` or
+  `ui::error`) re-lays out the current `Screen` from scratch each time.
+  This is also what makes the elapsed clock advance without a timer.
 - **200 ms is the maximum input latency, not the frame time.**
   `event::poll` returns as soon as a key arrives, so a keypress is
   handled immediately; the timeout only bounds how long the loop waits

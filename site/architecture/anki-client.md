@@ -93,10 +93,10 @@ care that the call did not fail, not what it answered.
 | `answer: String` | `reveal`, rendered as the back side without a second fetch |
 | `card_id: i64` | `suspend`, `cards_info`, and `Screen`'s `Debug` impl |
 | `fields: BTreeMap<String, FieldValue>` | `build_type_answer`, to find the expected answer for a <code v-pre>{{type:Field}}</code> token |
-| `model_name: String` | `ui::draw`, lowercased into the review header's chip |
-| `deck_name: String` | `ui::draw`, the review status row |
-| `buttons: Vec<u8>` | `grade` (an out-of-range ease is ignored) and `ui::draw`'s grade hints |
-| `next_reviews: Vec<String>` | `ui::draw`, the per-button interval labels |
+| `model_name: String` | `draw_review` in `ui::review`, lowercased into the review header's chip |
+| `deck_name: String` | `draw_review` in `ui::review`, which hands it to `status_line`/`compact_line` in `ui::review::rows` for the status row |
+| `buttons: Vec<u8>` | `grade` (an out-of-range ease is ignored) and, as `buttons.len()`, `grade_row` in `ui::review::rows` for the grade hints |
+| `next_reviews: Vec<String>` | `grade_row` in `ui::review::rows`, the per-button interval labels |
 
 ## Invariants
 
@@ -220,8 +220,10 @@ Adding an AnkiConnect action means four edits, in this order:
 3. A `FakeClient` impl in [app/fake.rs](/walkthrough/app/fake). The
    trait has no default bodies, so the test build breaks until the fake
    answers too — that is the mechanism keeping the double honest.
-4. The caller, usually a branch of `handle_review` or `handle_picker` in
-   [app/state.rs](/walkthrough/app/state).
+4. The caller, usually a branch of `handle_review` in
+   [app/state/review.rs](/walkthrough/app/review-actions) or of
+   `handle_picker` in `src/app/state/picker.rs`, documented on
+   [app/state/mod.rs](/walkthrough/app/state).
 
 A new response shape needs a `Deserialize` struct in
 [anki/types.rs](/walkthrough/anki/types), re-exported from

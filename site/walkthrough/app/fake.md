@@ -15,6 +15,16 @@ Anki instance or AnkiConnect server.
 | `pub fn some_cloze_card(id: i64) -> Option<CurrentCard>` | a supported <code v-pre>{{type:cloze:Text}}</code> card |
 | `pub fn some_missing_field_card(id: i64) -> Option<CurrentCard>` | an unsupported type card (token names a field the note doesn't have) |
 | `impl AnkiClient for FakeClient` | every trait method, scripted or trivially successful |
+| `pub fn some_long_type_card(id: i64) -> Option<CurrentCard>` | a supported type card whose answer is too long to share the strip's one row |
+| `pub const LONG_ANSWER: &str` | that card's expected answer, so a render test can assert on it verbatim |
+| `pub fn deck(name: &str, review: u32) -> DeckStat` | a `DeckStat` with everything in the review queue — the shape almost every test wants |
+| `pub fn app_with(queue: Vec<Option<CurrentCard>>) -> App<FakeClient>` | the default app: one `Spanish` deck, three cards due, parked on the picker |
+| `pub fn app_with_decks(decks: Vec<DeckStat>, queue: Vec<Option<CurrentCard>>) -> App<FakeClient>` | an app started over an arbitrary deck list and card queue |
+| `pub fn app_with_config(queue: Vec<Option<CurrentCard>>, config: Config) -> App<FakeClient>` | `app_with` with an explicit `Config`, for tests whose claim is config-controlled geometry |
+| `pub fn picker_app(decks: Vec<DeckStat>) -> App<FakeClient>` | an app parked on the picker with no cards queued — for tests about the tree |
+| `pub fn picker_rows(app: &App<FakeClient>) -> Vec<DeckRow>` | the picker's currently visible rows; panics off the picker |
+| `pub fn press(c: char) -> KeyEvent` | a bare `KeyCode::Char` with no modifiers |
+| `pub fn enter_type_front(queue: Vec<Option<CurrentCard>>) -> App<FakeClient>` | drives the app to the front of a type-answer card in one call |
 
 Note: this whole module is only reachable under `#[cfg(test)]` — see
 below — so every item here is `pub` only within that build, never in a
@@ -52,12 +62,34 @@ a plain reveal instead of crashing the session; `ord` is the ordinal
 <code v-pre>{{c1::…}}</code>). `deck_browser_calls` just counts calls, so a test can
 assert that leaving a session also leaves Anki's own reviewer.
 
-The four `some_*_card` builders are fixtures, not client behavior:
-each returns a `CurrentCard` shaped to exercise one specific type-answer
-code path in `build_type_answer` (see [Review actions](/walkthrough/app/review-actions)) —
-plain reveal, a supported literal-field type card, a supported cloze
-type card mirroring a real "Word Skills" note, and an unsupported type
-card whose token names a field absent from `fields`.
+The five `some_*_card` builders are fixtures, not client behavior:
+each returns a `CurrentCard` shaped to exercise one specific code
+path (see [Review actions](/walkthrough/app/review-actions)) — plain
+reveal, a supported literal-field type card, a supported cloze type
+card mirroring a real "Word Skills" note, an unsupported type card
+whose token names a field absent from `fields`, and one whose answer
+(`LONG_ANSWER`) is deliberately too long for the type strip to fit on
+one row.
+
+The rest of the free functions are *app* builders rather than card
+fixtures, and they exist so no test repeats the four-line
+construct-and-start dance. `app_with_decks` is the base: build a
+`FakeClient` over the given decks and queue, wrap it in an `App` with
+`Config::default()`, call `start()`, and hand back an app parked on
+the picker. `app_with_config` is the same over one `Spanish` deck with
+an explicit `Config` — that is the entry point for any test whose
+claim is arithmetic about a config-controlled geometry, such as the
+image pane's width share, which must be pinned rather than move when
+the default is retuned. `app_with` is `app_with_config` with the
+default config, and `picker_app` is `app_with_decks` with an empty
+queue, for tests about the tree rather than about reviewing. `deck`
+builds the all-in-review `DeckStat` those two take. `picker_rows`
+reads the visible rows back off an app and panics if it is not on the
+picker, because a test that asked for rows and got another screen has
+already failed. `press` is a bare `KeyEvent`, and `enter_type_front`
+drives an app all the way to the front of a type-answer card — select
+the deck, then reveal-select it — which is the precondition every
+typing test starts from.
 
 `impl AnkiClient for FakeClient` mirrors the trait one method at a
 time: most just record the call and return `Ok(true)`/`Ok(6)`;
@@ -107,17 +139,25 @@ fn gui_current_card(&self) -> Result<Option<CurrentCard>> {
 
 ## Callers / callees
 
-Only [App state](/walkthrough/app/state) and
-[Review actions](/walkthrough/app/review-actions) use `FakeClient` —
-their `#[cfg(test)]` modules build `App<FakeClient>` against it. It
-implements the same [`AnkiClient`](/walkthrough/anki/client) trait
+Everything that drives an `App` under test uses `FakeClient`: the
+state tests on [App state](/walkthrough/app/state) and
+[Review actions](/walkthrough/app/review-actions), the render tests on
+the [`src/ui/`](/walkthrough/ui/index) pages (through
+`src/ui/testsupport.rs`, which wraps `app_with_config`), and
+[`run.rs`](/walkthrough/run)'s own tests. It implements the same
+[`AnkiClient`](/walkthrough/anki/client) trait
 `HttpAnkiClient` implements, and constructs
 [`CurrentCard`/`DeckStat`/`FieldValue`](/walkthrough/anki/types) values.
 
 ## Tests
 
 This file defines no `#[cfg(test)]` module of its own — it *is* test
-infrastructure, consumed by the test modules in `state.rs`.
+infrastructure. Its consumers are the `#[cfg(test)]` modules of
+`src/app/state/{mod,picker,review,typing}.rs`, of
+`src/ui/{chrome,done,error,picker}.rs` and
+`src/ui/review/{mod,typing}.rs`, plus `src/run.rs`'s, and
+`src/ui/testsupport.rs`, which builds its render fixtures on top of
+`app_with_config`.
 
 ## See also
 
