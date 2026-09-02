@@ -1169,6 +1169,7 @@ git commit -m "test: remove the temporary snapshot harness"
 - Modify: `site/walkthrough/app/{index,state,review-actions,fake}.md`
 - Modify: `site/walkthrough/ui/{index,layout-helpers,picker,review,done-and-error}.md`
 - Modify: `site/walkthrough/{index,config}.md`
+- Modify: `site/walkthrough/media/images.md`, `site/walkthrough/render/{html,index,theme,typeans}.md`, `site/walkthrough/app/deck-tree.md`
 - Modify: `site/architecture/{anki-client,overview}.md`
 - Modify: `site/.vitepress/config.ts:78-79`
 
@@ -1193,6 +1194,16 @@ pattern `src/ui/draw\.rs|src/app/state\.rs`, path `site`.
 Pass 2 — module paths and moved symbols:
 
 pattern `ui::draw|app::state|image_area_and_body|progress_cells|status_line|compact_line|breadcrumb|type_strip_lines|diff_spans|grade_bar_line|draw_review|draw_picker|draw_done|draw_error`, path `site`.
+
+Pass 3 — bare filenames with no `src/` prefix, which neither earlier pass matches:
+
+pattern `state\.rs|draw\.rs`, path `site`.
+
+Pass 3 is not redundant. Prose routinely writes `app/state.rs` or just `draw.rs` rather
+than the full `src/`-prefixed path, and pass 1's anchored pattern misses every one of
+them. Running only passes 1 and 2 leaves hits in `walkthrough/media/images.md`,
+`walkthrough/render/{html,index,theme,typeans}.md` and `walkthrough/app/deck-tree.md` —
+six files, five of which this task's own file list would otherwise omit.
 
 Pass 2 needs judgement that pass 1 does not, because `ui::draw` is still a real module
 and is still the dispatcher. Keep a reference that means *the dispatcher* — for example
@@ -1271,7 +1282,7 @@ Note the two `app/state/` modules with **no** walkthrough page: `picker.rs` and 
 - [ ] **Step 5: Build the site**
 
 ```bash
-cd site && pnpm install && pnpm build 2>&1 | tail -15
+cd site && pnpm install && pnpm docs:build 2>&1 | tail -15
 ```
 Expected: build completes, no dead-link errors. VitePress fails the build on a broken internal link, which is the check that the retitles did not break navigation.
 
