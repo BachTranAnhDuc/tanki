@@ -2,6 +2,9 @@
 pub mod draw;
 
 mod chrome;
+mod done;
+mod error;
+mod picker;
 mod text;
 
 #[cfg(test)]
