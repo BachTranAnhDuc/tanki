@@ -328,6 +328,14 @@ The 47 render tests assert on *fragments* of the terminal buffer. This harness d
 
 - [ ] **Step 1: Write the harness**
 
+The harness dumps **both** the glyph grid and the per-cell style grid. A glyph-only
+reference would diff clean through a lost or swapped `Style`, and in tanki the colours
+*are* the rendering: the question/answer state words, the three queue-count colours, the
+four grade colours, the dim chrome. Styles are run-length encoded per row, one entry per
+run, carrying foreground, background and the add-modifier set — the three things a bad
+theme-threading refactor corrupts. The authoritative source is the committed
+`src/ui/snapshot.rs` (commit db523c3); the block below is its symbol-dump core.
+
 ```rust
 // TEMPORARY scaffolding for docs/superpowers/plans/2026-09-02-module-split.md.
 // Dumps every cell of every screen at four terminal sizes so the module split
@@ -443,7 +451,7 @@ mod snapshot;
 TANKI_SNAPSHOT=/home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-before.txt cargo test --lib -- --ignored dump_screens --nocapture 2>&1 | tail -3
 wc -l /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-before.txt
 ```
-Expected: `1 passed`, and a file of **747** lines: 9 screens x 4 sizes = 36 section headers, plus 711 buffer rows (each screen contributes 24+19+24+12 = 79 rows). If the line count differs, the section list is wrong — fix it before continuing, because this file is the whole verification.
+Expected: `1 passed`, and a file of **1494** lines. Each of the 9 screens emits 4 sections, and each section is a symbol header + H symbol rows + a style header + H style rows: `4x2 + 2x79 = 166` lines per screen, `x9 = 1494` (36 symbol headers + 711 symbol rows + 36 style headers + 711 style rows). If the line count differs, the section list is wrong — fix it before continuing, because this file is the whole verification.
 
 - [ ] **Step 4: Confirm the normal run is unaffected**
 
