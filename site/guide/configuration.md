@@ -12,6 +12,13 @@ its default from `Config::default()` (`src/config.rs`).
 | `anki_url` | string | `http://127.0.0.1:8765` | AnkiConnect endpoint |
 | `autoplay` | bool | `true` | Play a card's audio automatically |
 | `default_code_language` | string | `"JavaScript"` | Fallback syntax-highlighting language for `<code>` blocks with no language hint |
+| `image_width_percent` | integer | `30` | Percent of the card row given to the image pane on a card with a picture; clamped to 10..=60 |
+
+A terminal with no graphics protocol — including a pane inside a
+multiplexer that does not forward one — falls back to half-blocks, whose
+"pixels" are terminal cells. The image pane's title says which protocol
+is in play (`halfblocks · 1024×1024`), and on that fallback a wider pane
+buys a blockier picture, not a more detailed one.
 
 ## `[keys]`
 

@@ -38,6 +38,13 @@ pub struct Config {
     pub keys: Keymap,
     #[serde(rename = "type")]
     pub type_cfg: TypeConfig,
+    /// Share of the card's width, in percent, given to the image pane.
+    /// Clamped to 10..=60 by `ui::draw::image_area_and_body`: a pane below
+    /// 10% cannot hold a framed picture, and above 60% the card text is the
+    /// thing that gets squeezed. Terminals without a graphics protocol draw
+    /// images as half-blocks, whose "pixels" are cells -- there a wide pane
+    /// buys blockier output, not more detail, so the default is modest.
+    pub image_width_percent: u16,
     /// `[styles."<class>"]` tables, retuning or extending the built-in
     /// class → terminal-style map used to render card HTML.
     pub styles: BTreeMap<String, StyleOverride>,
@@ -51,6 +58,7 @@ impl Default for Config {
             default_code_language: "JavaScript".to_string(),
             keys: Keymap::default(),
             type_cfg: TypeConfig::default(),
+            image_width_percent: 30,
             styles: BTreeMap::new(),
         }
     }

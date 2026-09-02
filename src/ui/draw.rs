@@ -6,14 +6,24 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Frame;
+use ratatui_image::FilterType;
 
 /// Splits a review body area into `(text_area, image_area)` when an image
-/// pane should be shown. Kept as a standalone helper so layout math is
-/// testable independent of `App` state.
-pub fn image_area_and_body(area: Rect) -> (Rect, Rect) {
+/// pane should be shown, giving the image `width_percent` of the width.
+/// Kept as a standalone helper so layout math is testable independent of
+/// `App` state.
+///
+/// `width_percent` is clamped to 10..=60: the caller's value comes from
+/// config, and neither a pane too narrow to frame a picture nor one that
+/// starves the card text is worth honouring literally.
+pub fn image_area_and_body(area: Rect, width_percent: u16) -> (Rect, Rect) {
+    let image = width_percent.clamp(10, 60);
     let split = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
+        .constraints([
+            Constraint::Percentage(100 - image),
+            Constraint::Percentage(image),
+        ])
         .split(area);
     (split[0], split[1])
 }
@@ -1182,7 +1192,7 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
 
     // Card: text on the left, image (if any) on the right.
     let (text_area, image_area) = if app.image.is_some() {
-        let (t, i) = image_area_and_body(chunks[card_i]);
+        let (t, i) = image_area_and_body(chunks[card_i], app.image_width_percent());
         (t, Some(i))
     } else {
         (chunks[card_i], None)
@@ -1239,7 +1249,17 @@ fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
         );
         let inner = block.inner(img_area);
         frame.render_widget(block, img_area);
-        frame.render_stateful_widget(ratatui_image::StatefulImage::new(), inner, proto);
+        // `StatefulImage::new()` defaults to `Resize::Fit(None)`, and `None`
+        // means nearest-neighbour -- which turns the pane-fitting downscale
+        // of a diagram into ragged strokes. Lanczos3 costs a few ms once per
+        // pane size (the protocol caches the encoded result until the area
+        // changes) and is the difference between a legible cube and a smear.
+        frame.render_stateful_widget(
+            ratatui_image::StatefulImage::new()
+                .resize(ratatui_image::Resize::Fit(Some(FilterType::Lanczos3))),
+            inner,
+            proto,
+        );
     }
 
     // Type-answer strip: input line (front) or provided/correct diff (back).
@@ -1344,6 +1364,17 @@ mod tests {
     }
 
     fn app(queue: Vec<Option<crate::anki::CurrentCard>>) -> App<FakeClient> {
+        app_with_config(queue, Config::default())
+    }
+
+    /// `app` with an explicit `Config`, for tests whose claim is arithmetic
+    /// about a geometry config controls -- the image pane's width share.
+    /// Those tests must pin it rather than move whenever the default is
+    /// retuned.
+    fn app_with_config(
+        queue: Vec<Option<crate::anki::CurrentCard>>,
+        config: Config,
+    ) -> App<FakeClient> {
         let decks = vec![DeckStat {
             deck_id: 0,
             name: "Spanish".into(),
@@ -1353,12 +1384,21 @@ mod tests {
         }];
         let mut a = App::new(
             FakeClient::new(decks, queue),
-            Config::default(),
+            config,
             std::path::PathBuf::from("/tmp"),
         )
         .expect("default config has no style overrides to reject");
         a.start().unwrap();
         a
+    }
+
+    /// A config whose image pane takes 45% of the card row, which is what the
+    /// title-arbitration tests below do their cell arithmetic against.
+    fn wide_pane_config() -> Config {
+        Config {
+            image_width_percent: 45,
+            ..Config::default()
+        }
     }
 
     #[test]
@@ -1399,7 +1439,11 @@ mod tests {
     /// Puts the app on a review card with an image pane, using halfblocks so
     /// the pane renders into a plain test buffer.
     fn app_with_image() -> App<FakeClient> {
-        let mut a = app(vec![some_card(1)]);
+        app_with_image_config(Config::default())
+    }
+
+    fn app_with_image_config(config: Config) -> App<FakeClient> {
+        let mut a = app_with_config(vec![some_card(1)], config);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         let picker = ratatui_image::picker::Picker::halfblocks();
@@ -1411,7 +1455,10 @@ mod tests {
 
     #[test]
     fn image_pane_is_framed_and_labelled() {
-        let mut a = app_with_image();
+        // A 45% pane at width 80 is 36 cells, which fits `image` and the
+        // label with room to spare -- the label's own fitting rule is the
+        // subject of the next test, not this one.
+        let mut a = app_with_image_config(wide_pane_config());
         let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
@@ -1487,13 +1534,14 @@ mod tests {
 
     #[test]
     fn an_image_card_drops_a_long_chip_rather_than_cutting_the_state_word() {
-        // 80x24 is the stock terminal, and an image pane leaves the card 44
-        // cells, i.e. 42 inside its border. A stock Anki model name plus the
-        // type-in marker wants 39 of them beside an 11-cell `─ question `,
-        // which does not fit, so the frame used to overwrite `question`.
+        // 80x24 is the stock terminal, and a 45% image pane -- pinned here,
+        // since the arithmetic is the test -- leaves the card 44 cells, i.e.
+        // 42 inside its border. A stock Anki model name plus the type-in
+        // marker wants 39 of them beside an 11-cell `─ question `, which does
+        // not fit, so the frame used to overwrite `question`.
         let mut card = some_type_card(1).unwrap();
         card.model_name = "Basic (type in the answer)".into();
-        let mut a = app(vec![Some(card)]);
+        let mut a = app_with_config(vec![Some(card)], wide_pane_config());
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
         let picker = ratatui_image::picker::Picker::halfblocks();
@@ -1862,6 +1910,20 @@ mod tests {
         assert_eq!(progress_cells(3, 0, 20), (0, 20));
         // More reviewed than the entry total (daily limits shift under us).
         assert_eq!(progress_cells(50, 40, 20), (20, 0));
+    }
+
+    #[test]
+    fn image_pane_takes_its_configured_share_of_the_width() {
+        let area = Rect::new(0, 0, 100, 20);
+        let (text, image) = image_area_and_body(area, 30);
+        assert_eq!((text.width, image.width), (70, 30));
+        assert_eq!(image.x, 70, "image pane sits to the right of the text");
+        // Config is a text file: absurd values must land on a usable pane
+        // rather than a 1-cell sliver or a card with no room for text.
+        let (text, image) = image_area_and_body(area, 0);
+        assert_eq!((text.width, image.width), (90, 10));
+        let (text, image) = image_area_and_body(area, 95);
+        assert_eq!((text.width, image.width), (40, 60));
     }
 
     #[test]

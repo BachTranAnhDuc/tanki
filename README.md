@@ -9,7 +9,12 @@ AnkiConnect add-on, so every grade syncs exactly as it would on desktop.
 - A terminal supporting the kitty graphics protocol (kitty, ghostty) for
   full-resolution inline images. Other terminals fall back to the
   built-in half-block protocol, which renders images at lower
-  resolution rather than as a text placeholder.
+  resolution rather than as a text placeholder. Detection is by querying
+  the terminal, so running inside a multiplexer that does not forward the
+  graphics protocol (tmux without passthrough, herdr without
+  `experimental.kitty_graphics`, …) also lands on half-blocks — the image
+  pane's title says which protocol is in play. `image_width_percent` in
+  the config sets how much of the card row the image takes (default 30%).
 
 ## Install
     cargo install --path .

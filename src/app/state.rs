@@ -167,6 +167,13 @@ impl<C: AnkiClient> App<C> {
         &self.theme
     }
 
+    /// Config's image-pane width share, for `ui::draw`'s horizontal split.
+    /// `draw` has no `Config`, and the clamp lives with the layout code that
+    /// knows what a usable pane is.
+    pub fn image_width_percent(&self) -> u16 {
+        self.config.image_width_percent
+    }
+
     pub fn config_keymap_action(&self, key: crossterm::event::KeyEvent) -> Option<Action> {
         self.config.keys.action_for(key)
     }
@@ -725,8 +732,11 @@ pub fn format_elapsed(secs: u64) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
-/// `"kitty · 480×320"`: the graphics protocol in play plus the image's true
-/// pixel size, measured before the protocol resizes it for the cell grid.
+/// `"kitty · 480×320"`: the graphics protocol in play plus the pixel size of
+/// the decoded image, measured before the protocol resizes it for the cell
+/// grid. For an SVG that is the size `media::images` rasterized it at, not
+/// the `width`/`height` the file declares -- a vector file has no pixels of
+/// its own, and the raster is what actually reaches the terminal.
 /// `ProtocolType` has no `Display`, so its `Debug` name is lowercased.
 fn image_pane_label(picker: &ratatui_image::picker::Picker, img: &image::DynamicImage) -> String {
     let protocol = format!("{:?}", picker.protocol_type()).to_lowercase();

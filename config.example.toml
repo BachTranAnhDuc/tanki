@@ -2,6 +2,12 @@
 anki_url = "http://127.0.0.1:8765"
 autoplay = true
 default_code_language = "JavaScript"
+# Percent of the card row the image pane takes on a card with a picture; the
+# rest is card text. Clamped to 10..=60. Terminals with no graphics protocol
+# (including panes inside a multiplexer that does not forward one) fall back
+# to half-blocks, whose "pixels" are terminal cells: there a wider pane means
+# a blockier picture, not a more detailed one.
+image_width_percent = 30
 
 [keys]
 reveal = ["space", "enter"]

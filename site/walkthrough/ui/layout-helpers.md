@@ -8,7 +8,7 @@ All twelve of these are private (`fn`, no `pub`) — internal to `draw.rs`, list
 
 | Signature | Purpose |
 |---|---|
-| `pub fn image_area_and_body(area: Rect) -> (Rect, Rect)` | split a review body into a 55/45 `(text, image)` pair (only `pub` item on this page — public so layout math is unit-testable independent of `App`) |
+| `pub fn image_area_and_body(area: Rect, width_percent: u16) -> (Rect, Rect)` | split a review body into a `(text, image)` pair, the image taking `width_percent` (clamped 10..=60) of the width (only `pub` item on this page — public so layout math is unit-testable independent of `App`) |
 | `fn state_label(side: &Side) -> &'static str` | `"question"`/`"answer"` for `Side::Front`/`Side::Back` |
 | `fn review_constraints(height: u16, strip_rows: u16) -> Vec<Constraint>` | vertical row plan for the review screen, roomy or compact |
 | `fn framed(left: Span<'static>, right: Option<Span<'static>>, width: u16, theme: &Theme) -> Block<'static>` | rounded bordered `Block` with a title on each top corner, dropping the right title if both can't fit |
@@ -23,7 +23,7 @@ All twelve of these are private (`fn`, no `pub`) — internal to `draw.rs`, list
 
 ## Internal walkthrough
 
-`image_area_and_body` is the simplest: a fixed 55/45 horizontal `Layout` split, factored out as its own function (rather than inlined in `draw_review`) purely so the split ratio is unit-testable without building an `App`.
+`image_area_and_body` is the simplest: one horizontal `Layout` split, `100 - width_percent` against `width_percent`, factored out as its own function (rather than inlined in `draw_review`) purely so the split ratio is unit-testable without building an `App`. The share comes from config (`Config::image_width_percent`, default 30, read through `App::image_width_percent()`) and is clamped here to 10..=60 rather than at load: config is a text file, and neither a pane too narrow to frame a picture nor one that starves the card text is worth honouring literally. The clamp lives with the layout code because that is what knows what a usable pane is.
 
 `state_label` and the `COMPACT_ROWS = 20` constant set up `review_constraints`, which is the vertical row plan for the whole review screen. Below 20 rows tall the screen goes "compact": it drops both gap rows and merges the status and progress rows into one (`compact_line` on [Review screen](/walkthrough/ui/review) draws that merged row). The doc comment on `COMPACT_ROWS` spells out the arithmetic that picked 20: seven rows of chrome plus a frame still leave an 11-row card worth framing at exactly the threshold, so below it the frame itself is what the body needs back — `review_constraints` and `card_body`'s `framed: bool` argument both key off the same compact/roomy split.
 

@@ -11,7 +11,7 @@ parser that connects the two.
 |---|---|---|
 | `Action` | `pub enum Action { Reveal, Grade(u8), Replay, Undo, Suspend, Quit, ScrollUp, ScrollDown, Expand, Collapse, Back }` | Every user-triggerable command, independent of which key produced it |
 | `TypeConfig` | `pub struct TypeConfig { pub ignore_case: bool, pub ignore_whitespace: bool }` | Type-in-the-answer matching leniency |
-| `Config` | `pub struct Config { pub anki_url: String, pub autoplay: bool, pub default_code_language: String, pub keys: Keymap, pub type_cfg: TypeConfig, pub styles: BTreeMap<String, StyleOverride> }` | The full deserialized `config.toml` (`type_cfg` renamed to `type` on the wire) |
+| `Config` | `pub struct Config { pub anki_url: String, pub autoplay: bool, pub default_code_language: String, pub keys: Keymap, pub type_cfg: TypeConfig, pub image_width_percent: u16, pub styles: BTreeMap<String, StyleOverride> }` | The full deserialized `config.toml` (`type_cfg` renamed to `type` on the wire) |
 | `Config::load` | `pub fn load() -> Result<Config>` | Reads `config.toml` from the OS config dir, falling back to defaults |
 | `KeyBinding` | `pub struct KeyBinding(String)` (`#[serde(transparent)]`) | One key spec as written in TOML, e.g. `"ctrl-z"` |
 | `Keymap` | `pub struct Keymap { pub reveal, again, hard, good, easy, replay, undo, suspend, quit, scroll_up, scroll_down, expand, collapse, back: Vec<KeyBinding> }` | Every configurable action's bound keys |
@@ -41,7 +41,10 @@ built-in CSS-class → terminal-style map without touching source — see
 `Config::default()` hard-codes the out-of-the-box experience:
 AnkiConnect's default URL and port (`http://127.0.0.1:8765`), autoplay
 on, `default_code_language` of `"JavaScript"` (used when a `<code>`
-block gives no language hint), and empty `styles`.
+block gives no language hint), an `image_width_percent` of 30, and empty
+`styles`. The image share is deliberately not validated here —
+[`ui::draw::image_area_and_body`](/walkthrough/ui/layout-helpers) clamps
+it to 10..=60, next to the layout code that knows what a usable pane is.
 
 `Config::load()` is the merge logic: it resolves
 `~/.config/tanki/config.toml` via `directories::BaseDirs`, and

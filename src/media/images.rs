@@ -20,6 +20,20 @@ fn shared_fontdb() -> Arc<usvg::fontdb::Database> {
         .clone()
 }
 
+/// Long side, in pixels, that `rasterize_svg` aims for.
+///
+/// Vector art carries no resolution of its own, so the rasterizer has to pick
+/// one, and the SVG's declared `width`/`height` is the wrong pick: Anki's
+/// rubik diagrams declare 200x200, and `ratatui_image::Resize::Fit` never
+/// *enlarges* an image (`min(area, image)`), so a 200px raster lands as a
+/// 16x8-cell stamp in an image pane several times that size -- and what pane
+/// rounding it does get is nearest-neighbour, which smears a diagram's thin
+/// strokes. 1024 covers the largest pane a review screen can offer (a
+/// 240-column terminal at 13x27px cells gives a ~1400x1080px pane, and these
+/// images are wider than they are tall on that grid, so height binds), which
+/// keeps every resize a *downscale* -- the direction that stays sharp.
+const SVG_TARGET_LONG_SIDE: f32 = 1024.0;
+
 /// Load a media image by filename, resolved against `media_dir`.
 ///
 /// `.svg` files are rasterized via resvg; other formats are decoded with the
@@ -51,10 +65,22 @@ fn rasterize_svg(path: &Path) -> Result<DynamicImage> {
     };
     let tree =
         usvg::Tree::from_data(&data, &opt).map_err(|e| Error::Media(format!("svg parse: {e}")))?;
-    let size = tree.size().to_int_size();
+    // Never below 1.0: an SVG that already declares more pixels than we ask
+    // for keeps its own resolution rather than being pre-shrunk here, where
+    // the pane size is unknown.
+    let intrinsic = tree.size();
+    let scale = (SVG_TARGET_LONG_SIDE / intrinsic.width().max(intrinsic.height())).max(1.0);
+    let size = intrinsic
+        .to_int_size()
+        .scale_by(scale)
+        .ok_or_else(|| Error::Media("zero-sized svg".into()))?;
     let mut pixmap = tiny_skia::Pixmap::new(size.width(), size.height())
         .ok_or_else(|| Error::Media("zero-sized svg".into()))?;
-    resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
     let rgba = image::RgbaImage::from_raw(pixmap.width(), pixmap.height(), pixmap.data().to_vec())
         .ok_or_else(|| Error::Media("pixmap to image".into()))?;
     Ok(DynamicImage::ImageRgba8(rgba))
@@ -66,16 +92,22 @@ mod tests {
     use std::io::Write;
 
     #[test]
-    fn rasterizes_svg_to_nonempty_image() {
+    fn rasterizes_svg_scaled_up_to_the_target_long_side() {
         let dir = std::env::temp_dir().join(format!("tanki-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="red"/></svg>"#;
         let mut f = std::fs::File::create(dir.join("box.svg")).unwrap();
         f.write_all(svg.as_bytes()).unwrap();
 
+        // A 20x10 declaration is a hint, not a resolution: the raster has to
+        // out-measure the image pane or `Resize::Fit` renders a stamp.
         let img = load_image(&dir, "box.svg").unwrap();
-        assert_eq!(img.width(), 20);
-        assert_eq!(img.height(), 10);
+        assert_eq!((img.width(), img.height()), (1024, 512));
+        // The enlarged pixmap must actually be *painted* at the new scale --
+        // enlarging it without scaling the transform leaves everything past
+        // the intrinsic 20x10 corner transparent.
+        let rgba = img.to_rgba8();
+        assert_eq!(rgba.get_pixel(1000, 500).0, [255, 0, 0, 255]);
 
         // Fix C: rasterize a second time (and a second file) to confirm the
         // shared, cached fontdb (populated on the call above) still
@@ -84,8 +116,24 @@ mod tests {
         let mut f2 = std::fs::File::create(dir.join("box2.svg")).unwrap();
         f2.write_all(svg2.as_bytes()).unwrap();
         let img2 = load_image(&dir, "box2.svg").unwrap();
-        assert_eq!(img2.width(), 8);
-        assert_eq!(img2.height(), 4);
+        assert_eq!((img2.width(), img2.height()), (1024, 512));
+        assert_eq!(img2.to_rgba8().get_pixel(1000, 500).0, [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn svg_larger_than_the_target_keeps_its_own_resolution() {
+        let dir = std::env::temp_dir().join(format!("tanki-test-big-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1000"><rect width="2000" height="1000" fill="green"/></svg>"#;
+        std::fs::File::create(dir.join("big.svg"))
+            .unwrap()
+            .write_all(svg.as_bytes())
+            .unwrap();
+
+        // Shrinking here would throw away detail the pane might have room
+        // for; downscaling is the resize step's job, which knows the pane.
+        let img = load_image(&dir, "big.svg").unwrap();
+        assert_eq!((img.width(), img.height()), (2000, 1000));
     }
 
     #[test]
