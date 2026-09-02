@@ -1,6 +1,6 @@
 // TEMPORARY scaffolding for docs/superpowers/plans/2026-09-02-module-split.md.
 // Dumps every cell of every screen at four terminal sizes so the module split
-// can be proven byte-identical. Deleted in Task 8.
+// can be proven byte-identical. Deleted in Task 7.
 use crate::app::fake::{
     app_with, app_with_decks, deck, enter_type_front, press, some_card, some_type_card,
     FakeClient,
@@ -53,9 +53,12 @@ fn style_row(t: &Terminal<TestBackend>, y: u16) -> String {
 fn dump(out: &mut String, name: &str, mut a: App<FakeClient>) {
     for (w, h) in SIZES {
         let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
-        // The status row carries a live clock. Reset it immediately before
-        // each draw so every dump reads 0:00 rather than racing a second
-        // boundary between the two runs.
+        // The review status rows read the clock at draw time
+        // (`draw.rs`: `let elapsed = app.elapsed();`), so resetting `started`
+        // immediately before each draw pins them at 0:00 instead of racing a
+        // second boundary between runs. It does NOT reach `Screen::Done`,
+        // which bakes its clock into a `String` when the session ends, long
+        // before `dump` is entered; that one is pinned at its call site.
         a.started = std::time::Instant::now();
         t.draw(|f| draw(f, &mut a)).unwrap();
         writeln!(out, "=== {name} {w}x{h} ===").unwrap();
@@ -117,6 +120,20 @@ fn dump_screens() {
     done.handle(Action::Reveal).unwrap();
     done.handle(Action::Reveal).unwrap();
     done.handle(Action::Grade(3)).unwrap();
+    // `Screen::Done` carries `elapsed` as a `String` baked by `done_screen()`
+    // the moment the session ended -- inside the grade call above, before
+    // `dump` is ever entered -- so the reset in `dump` cannot reach it, and
+    // `average_secs` derives the `avg Ns / card` figure from that same
+    // string. Left alone, a run that crossed a second inside the window
+    // between `start()` and the grade would read `0:01 · avg 1s`, and the
+    // later tasks would diff it as a rendering change. Re-pin it through the
+    // production formatter rather than a literal, so a change to the clock
+    // format still shows up here.
+    done.started = std::time::Instant::now();
+    let pinned = done.elapsed();
+    if let Screen::Done { elapsed, .. } = &mut done.screen {
+        *elapsed = pinned;
+    }
     dump(&mut out, "done", done);
 
     let mut error = app_with(vec![some_card(1)]);
@@ -124,6 +141,19 @@ fn dump_screens() {
         message: "Anki did not answer".into(),
     };
     dump(&mut out, "error", error);
+
+    // Appended last so the nine sections above keep their byte offsets.
+    // `draw_review` renders the card body at `.scroll((app.scroll, 0))`, and
+    // every state above leaves `scroll == 0` -- `ScrollDown` is only ever
+    // issued on the picker, where it moves the selection. No render test
+    // reads it either, so an extraction that dropped that call or threaded a
+    // literal `0` would leave both the suite and this reference green.
+    let mut scrolled = app_with(vec![some_card(1)]);
+    scrolled.handle(Action::ScrollDown).unwrap();
+    scrolled.handle(Action::Reveal).unwrap();
+    scrolled.handle(Action::Reveal).unwrap();
+    scrolled.scroll = 1;
+    dump(&mut out, "review-back-scrolled", scrolled);
 
     let path = std::env::var("TANKI_SNAPSHOT")
         .unwrap_or_else(|_| "/home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-fallback.txt".to_string());
