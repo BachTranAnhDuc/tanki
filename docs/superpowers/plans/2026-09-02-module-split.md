@@ -570,6 +570,20 @@ diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-0
 ```
 Expected: `190 passed; 0 failed; 1 ignored` and `NAMES IDENTICAL`.
 
+Then the buffer check. The reference exists from Task 2 onward, so run it after
+*every* extraction rather than waiting for Task 5 — a diff here names the task that
+caused it instead of leaving four tasks to bisect:
+
+```bash
+TANKI_SNAPSHOT=/home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-t3.txt \
+  cargo test --lib -- --ignored dump_screens 2>&1 | tail -1
+diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-before.txt \
+     /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/screens-t3.txt && echo "BUFFERS IDENTICAL"
+```
+Expected: `BUFFERS IDENTICAL`. Treat any difference as a regression in *this* task's
+extraction and find it before committing — clock cells included, for the reason given
+in Task 5 Step 7.
+
 - [ ] **Step 6: Commit**
 
 ```bash
@@ -675,7 +689,7 @@ use crate::ui::picker::draw_picker;
 
 - [ ] **Step 6: Gate**
 
-Same two commands as Task 3 Step 5. Expected: `190 passed; 0 failed; 1 ignored`, `NAMES IDENTICAL`.
+Same three checks as Task 3 Step 5 — tests, name list, and the buffer diff — with the dump written to `screens-t4.txt` instead of `screens-t3.txt`. Expected: `190 passed; 0 failed; 1 ignored`, `NAMES IDENTICAL`, `BUFFERS IDENTICAL`.
 
 - [ ] **Step 7: Commit**
 
