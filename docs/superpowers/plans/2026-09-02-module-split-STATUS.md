@@ -1,58 +1,82 @@
-# Module split — execution status
+# Module split — execution record
 
-**Paused 2026-09-02 by user request. Resume from here.**
+**Complete.** All eight tasks executed, each reviewed; final whole-branch review
+returned *merge after named fixes*, and those fixes are applied.
 
 Plan: `docs/superpowers/plans/2026-09-02-module-split.md`
 Spec: `docs/plans/2026-09-02-module-split-design.md`
-Method: superpowers:subagent-driven-development (fresh implementer per task, task
-review after each, broad review at the end).
+Method: superpowers:subagent-driven-development — fresh implementer per task, task
+review after each, one whole-branch review at the end.
 
 Worktree: `/home/ducbach/code/tanki/.worktrees/module-split`, branch `module-split`
 Branch point: `f97ca65` on `main`
-Branch tip: `b69d65a`
-Working tree: clean
 
 Detailed ledger, briefs, reports and review packages:
-`.superpowers/sdd/2026-09-02-module-split/` — git-ignored, so it survives normal
-work but **`git clean -fdx` would destroy it**. This file plus `git log` are the
-durable record; the ledger is the detail.
+`.superpowers/sdd/2026-09-02-module-split/` — git-ignored, so it survives normal work
+but **`git clean -fdx` would destroy it**. This file plus `git log` are the durable
+record.
 
-## Progress
+## What it did
 
-| Task | State | Commits |
+| | before | after |
 |---|---|---|
-| 1 — consolidate test support | **complete**, review clean | `1083b6e..0b4cf67` |
-| 2 — snapshot harness + reference | **complete**, review clean after 2 fix rounds | `6f24b16..b7969a4` |
-| 3 — extract `ui/text.rs` + `ui/chrome.rs` | **complete**, review clean after 1 fix round | `144668b..b73290f` |
-| 4 — extract `picker.rs`, `done.rs`, `error.rs` | implemented and gate-verified; review in flight | `b69d65a` |
-| 5 — extract `ui/review/` tree | not started | — |
-| 6 — split `app/state.rs` into `app/state/` | not started | — |
-| 7 — verify buffers, remove harness | not started | — |
-| 8 — update the 19 doc files | not started | — |
+| `src/ui/draw.rs` | 1322 code lines (2493 total) — four screens, two layers of shared primitives, the review screen's geometry | **21 lines**: the `draw()` dispatcher alone |
+| `src/app/state.rs` | 745 code lines (1688 total) — a 558-line `impl App` with three screen handlers inside | split into `state/{mod,picker,review,typing}.rs`, 260/147/275/101 code lines |
+| largest file in `src/` | 1322 code lines | **310** — `render/html.rs`, a pre-existing file the design deliberately left alone |
 
-## Resume here
+`src/ui/draw.rs`'s screens became `ui/{picker,done,error}.rs` and
+`ui/review/{mod,layout,rows,typing}.rs`; its shared primitives became `ui/text.rs`
+(`cell_width`, `cut_to_cells`, `clamp_spans`, `progress_cells`) and `ui/chrome.rs`
+(`framed`, `hint_line`). Every new file lands below the largest pre-existing one, so
+the bimodal distribution the spec set out to fix is gone.
 
-Task 3's implementation is committed and all four gates pass, verified by the
-controller independently of the implementer. Its **task review was dispatched and
-then cancelled mid-flight** when work paused, so Task 3 is not complete: it is
-mid-loop at the review step. Do not re-dispatch the Task 3 *implementer* — the
-work is done. Re-dispatch the Task 3 *reviewer*.
+`src/app/state/` uses **child** modules, not siblings under `app/`, specifically so
+`App`'s 11 private fields stay private while three handler files mutate them. Verified:
+an ordered (visibility, name) diff of the struct's fields before and after is empty.
 
-The review package is already built and needs no regeneration:
-`.superpowers/sdd/2026-09-02-module-split/review-package-task3-202653.md`
-(range `144668b..340060b`, one commit). The reviewer also needs
-`task-3-brief.md` and `task-3-report.md` from the same directory.
+## How it was verified
 
-The review should specifically test one assertion the brief makes and the next
-two tasks inherit: that exactly five items are shared across screens
-(`cell_width`, `cut_to_cells`, `clamp_spans`, `framed`, `hint_line`) and that
-`image_area_and_body`, `review_constraints`, `card_body`, `card_block`,
-`COMPACT_ROWS`, `state_label` and `expand_rules` are review-only and were
-correctly left in `draw.rs` for Task 5. If any of those seven is in fact called
-from `draw_picker`, `draw_done` or `draw_error`, the boundary is wrong and Tasks
-4 and 5 inherit the error.
+- **190 tests, identical names.** The sorted list of test leaf-names is byte-identical
+  to the branch point throughout. 38 tests changed module path; none changed name.
+- **Whole-buffer rendering proof.** A temporary fixture pinned every cell of ten app
+  states at four terminal sizes — glyphs *and* per-cell styles (fg, bg, add-modifier),
+  run-length encoded — and came back byte-identical across every extraction. It was
+  deleted in Task 7 as planned scaffolding; see "Coverage retired by Task 7".
+- **`cargo clippy --all-targets --features live -- -D warnings`** clean. The feature is
+  load-bearing: without it clippy compiles `tests/live.rs` to an empty crate and
+  type-checks none of the public paths.
+- **4 live integration tests** against a real Anki collection: builds the deck tree from
+  real decks, expands a real subtree, enters review on a real cloze card, resolves the
+  expected answer through `cardsInfo.ord`, types it and diffs exact.
+- **Render smoke test**: the real binary reached the deck picker on the real collection,
+  masthead agreeing with Anki's own deck-browser numbers.
+- **`cargo fmt --check`** clean; **`pnpm docs:build`** clean, no dead links.
 
-After the review closes, continue with Tasks 4-8 as written.
+## Recommended follow-ups (not merge blockers)
+
+The final review named two, in priority order. Both change an interface, which this
+branch's own no-behaviour-change rule forbids, so both belong to a separate change.
+
+1. **Make the review screen's row order a single-file invariant.**
+   `review_constraints` (`src/ui/review/layout.rs:52-69`) owns the row order;
+   `draw_review` consumes it purely positionally (`src/ui/review/mod.rs:66-74`) and
+   mixes two anchoring schemes — `card_i = if compact {1} else {3}` counts from the
+   front while `keys_i = len-1`, `rule_i = len-2`, `strip_i = len-3` count from the
+   back. Someone adding a review row edits `review_constraints`, because it reads as
+   "the row list", and stops; nothing fails to compile and nothing panics — a band just
+   renders the wrong content. `compact` is also derived twice (`layout.rs:53`,
+   `mod.rs:66`). Fix: have `review_constraints` return a struct carrying the constraint
+   list *and* the named indices, filled in the same pass. ~25 lines in `layout.rs`, ~10
+   in `mod.rs`; deletes every `len - n` expression. This removes the failure mode rather
+   than detecting it.
+2. **Re-add a trimmed, permanent style fixture.** Pin styles only — glyphs are already
+   covered by the 47 render tests — and only where colour is load-bearing: review front
+   and back (state word, state rail, the three queue counts, the four grade colours) and
+   the done screen's grade bars. Three states at two sizes (80x24 and 80x19 compact) is
+   roughly 250-300 lines. `427dc8f~1:src/ui/snapshot.rs`'s `style_row` is directly
+   reusable. Commit the reference in a **tracked** path this time; the old one lived only
+   in the git-ignored workspace. Add one ordinary five-line test that scrolls the review
+   back before rendering, to reinstate the `app.scroll` exercise.
 
 ## Gate commands (run all four after every task)
 
