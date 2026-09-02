@@ -1057,14 +1057,52 @@ diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-0
 ```
 Expected: `BUFFERS IDENTICAL END-TO-END`. **Do not proceed past any diff, clock cells included** — see Task 5 Step 8 on why a clock difference is not a flake. Bisect with the per-task commits to find which extraction changed output.
 
-- [ ] **Step 2: Smoke-test the real binary**
+- [ ] **Step 2: End-to-end verification against real Anki**
 
-The tests all run against `TestBackend`. Confirm the actual program still starts, probes the terminal, and reaches its first screen. With no Anki running it must land on the error screen rather than panic:
+Every gate so far runs against `TestBackend` and `FakeClient`. Two checks exercise the
+real thing. AnkiConnect was confirmed reachable (`version` -> 6) when this step was
+written; if it is not reachable when you run it, say so and skip to the fallback below.
+
+**2a. The live integration tests.** `tests/live.rs` is `#![cfg(feature = "live")]` and is
+the only end-to-end coverage in the repo. It exercises exactly the public paths this
+refactor touched — `tanki::run::preflight`, `tanki::ui::draw`, and
+`tanki::app::{App, Screen, Side}`:
 
 ```bash
-cargo run 2>&1 | head -20
+cargo test --features live --test live -- --test-threads=1
 ```
-Expected: either the deck picker (Anki running) or the framed `error` screen carrying a connection message. A panic, a blank screen, or a garbled frame is a failure.
+Expected: `4 passed`. Serialise with `--test-threads=1`: all four tests drive the same
+Anki instance, and parallel `guiDeckReview` calls race each other.
+
+These tests are **non-mutating by design** — `tests/live.rs:95-96` states they never
+grade, so real scheduling cannot change. They do navigate Anki's own window (entering
+its reviewer, then returning it to the deck browser), which is the documented purpose of
+the file. They do not suspend, undo, or answer anything.
+
+**2b. Render smoke test.** Launch the actual binary in a PTY and confirm it reaches a
+correct first frame. `cargo run` from a captured, non-TTY shell is not a valid test:
+`Picker::from_query_stdio()` needs a terminal and `enable_raw_mode()` needs a TTY.
+
+Expected with Anki reachable: the deck picker, showing the real collection's top-level
+decks, the three queue-count columns, the selection rail on the `All due` row, and the
+hint row `j/k move  space review  l/h open/close  q quit`. Cross-check the masthead
+totals against Anki's own deck-browser numbers — they must agree, since both come from
+`getDeckStats`.
+
+Note what this step does and does not prove. It proves startup, preflight, the real
+AnkiConnect round-trip, deck-tree construction from real data, and one full render of
+the picker. It does **not** prove interactive input: driving keys into a PTY from an
+automated harness is unreliable (characters can be echoed rather than consumed as key
+events). Do not claim input verification from it. Input handling is covered by the 190
+unit tests and, more strongly, by 2a, which drives `ScrollDown`/`Expand`/`Reveal`/`Back`
+through the real client and asserts the resulting `Screen`.
+
+**Fallback if Anki is unreachable.** The process must exit non-zero with the
+AnkiConnect/unreachable message on stderr and the terminal restored — no alternate
+screen left behind, no panic. Note that it does *not* draw the error screen:
+`event_loop` opens with `app.start()?` (`src/run.rs:78`), so a startup failure
+propagates out through `run()`, which restores the terminal and returns the error. The
+`Screen::Error` funnel only catches failures from `app.handle` inside the loop.
 
 - [ ] **Step 3: Delete the harness**
 
