@@ -1,6 +1,9 @@
 //! Terminal rendering.
 pub mod draw;
 
+mod chrome;
+mod text;
+
 #[cfg(test)]
 mod testsupport;
 
