@@ -316,7 +316,7 @@ git commit -m "test: consolidate the two parallel App-builder sets into fake.rs"
 
 ### Task 2: Whole-buffer snapshot harness
 
-The 47 render tests assert on *fragments* of the terminal buffer. This harness dumps every cell of every screen at four terminal sizes, so the refactor can be proven byte-identical including the regions no test looks at. It is scaffolding and gets deleted in Task 8.
+The 47 render tests assert on *fragments* of the terminal buffer. This harness dumps every cell of every screen at four terminal sizes, so the refactor can be proven byte-identical including the regions no test looks at. It is scaffolding and gets deleted in Task 7.
 
 **Files:**
 - Create: `src/ui/snapshot.rs`
@@ -544,9 +544,9 @@ mod chrome;
 mod text;
 
 #[cfg(test)]
-mod snapshot;
-#[cfg(test)]
 mod testsupport;
+#[cfg(test)]
+mod snapshot;
 
 pub use draw::draw;
 ```
@@ -1058,6 +1058,11 @@ cargo test 2>&1 | tail -6
 cargo clippy --all-targets --features live -- -D warnings 2>&1 | tail -5
 cargo test --lib -- --list 2>/dev/null | sed -n 's/^\(.*\): test$/\1/p' | sed 's/.*:://' | sort > /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-final.txt
 diff /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/test-names-baseline.txt /home/ducbach/code/tanki/.worktrees/module-split/.superpowers/sdd/2026-09-02-module-split/names-final.txt && echo "NAMES IDENTICAL"
+```
+Note the deliberate absence of a `grep -v '^dump_screens$'` filter here, unlike
+every earlier gate: at this point the harness is gone, so an unfiltered list is
+what proves it. A surviving `dump_screens` must fail this check.
+```bash
 ```
 Expected: `190 passed; 0 failed; 0 ignored` (the ignored harness is gone), clippy clean, `NAMES IDENTICAL`.
 
