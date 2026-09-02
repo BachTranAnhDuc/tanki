@@ -114,9 +114,34 @@ These cost real time to discover; do not rediscover them.
    once caused an implementer's `git commit --amend` to rewrite a controller
    commit into an orphan. It was detected and fully recovered, but the rule now
    is: plan edits happen before a dispatch or after its report, never during.
-6. **`cargo fmt --check` is dirty at HEAD** on pre-existing code
-   (`src/app/state.rs`'s hand-wrapped `use` block, and `src/ui/snapshot.rs:2`).
-   No gate runs fmt. Do not "fix" it — it would reformat untouched code.
+6. **`cargo fmt --check` is clean as of `427dc8f`** — but it was not for most of this
+   project, and no gate runs it. Two offenders existed at the branch point:
+   `src/app/state.rs`'s hand-wrapped `use` block, cleared by Task 6's split, and
+   `src/ui/snapshot.rs:2`, deleted with the harness in Task 7. Verified: exit 0, zero
+   output. Task 7's report and an earlier version of this list both asserted the tree
+   was still dirty, citing a stale note rather than re-running a one-second check — a
+   reminder that a recorded fact decays and that re-checking beats citing.
+
+## Coverage retired by Task 7
+
+Deleting `src/ui/snapshot.rs` was planned from the start and is not a defect, but it
+permanently retires two things nothing else replaces. Both were only ever scaffolding,
+and both are worth knowing before the next change to rendering:
+
+- **Per-cell style coverage.** `style_row` was the only code in the repo that read
+  `Cell::style()`'s fg/bg/add-modifier. The 190 surviving tests assert exclusively on
+  symbols, via `testsupport::buffer_text`/`buffer_row`. So from `427dc8f` onward, a lost
+  or swapped `Style` — `theme.dim` where `theme.key` belonged — renders identical glyphs
+  and diffs clean everywhere. That is precisely the failure mode the harness was
+  strengthened to catch, and it caught a real instance (a truecolour `Rgb(250, 179, 135)`
+  on the `hard` grade that no test sees).
+- **The non-zero `app.scroll` exercise.** `src/ui/review/mod.rs:160` threads
+  `.scroll((app.scroll, 0))`, and the `review-back-scrolled` fixture state was the only
+  thing anywhere that rendered a non-zero value. A future change that threads a literal
+  `0` there would now leave all 190 tests green.
+
+If rendering changes again, re-adding a style-aware whole-buffer fixture is cheap — the
+harness is recoverable from git history at `427dc8f~1:src/ui/snapshot.rs`.
 
 ## Rulings made so far
 
