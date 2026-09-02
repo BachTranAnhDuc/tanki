@@ -68,3 +68,31 @@ pub(super) fn clamp_spans(spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'
     }
     out
 }
+
+/// Splits a progress track into `(filled, remaining)` cells. `total == 0`
+/// means the session total is unknown, which shows as an empty track rather
+/// than a full or panicking one.
+pub(super) fn progress_cells(done: u32, total: u32, width: u16) -> (u16, u16) {
+    if total == 0 {
+        return (0, width);
+    }
+    let done = done.min(total) as u64;
+    let filled = ((done * width as u64) / total as u64) as u16;
+    (filled, width - filled)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progress_cells_split_the_track() {
+        assert_eq!(progress_cells(0, 40, 20), (0, 20));
+        assert_eq!(progress_cells(40, 40, 20), (20, 0));
+        assert_eq!(progress_cells(12, 40, 20), (6, 14));
+        // Unknown total must not divide by zero, and must not claim progress.
+        assert_eq!(progress_cells(3, 0, 20), (0, 20));
+        // More reviewed than the entry total (daily limits shift under us).
+        assert_eq!(progress_cells(50, 40, 20), (20, 0));
+    }
+}
