@@ -33,11 +33,12 @@ The module doc comment states the directory's role: `app` is tanki's
 state machine, not its rendering or networking. `deck_tree` and `state`
 are the two real submodules — `deck_tree` builds the nested picker tree
 from AnkiConnect's flat deck list, `state` is a directory of four files
-(`mod.rs` plus one per screen's handlers) that owns `App<C>` itself, the
-`Screen` enum it drives, and every action handler. `fake` is gated
-`#[cfg(test)]` and `pub(crate)` rather than `pub`: it's a test double
-for `AnkiClient`, so it has no business being reachable — or even
-compiled — from a release build or another crate.
+(`mod.rs` plus the handler files `picker.rs`, `review.rs` and
+`typing.rs`) that owns `App<C>` itself, the `Screen` enum it drives,
+and every action handler. `fake` is gated `#[cfg(test)]` and
+`pub(crate)` rather than `pub`: it's a test double for `AnkiClient`, so
+it has no business being reachable — or even compiled — from a release
+build or another crate.
 
 The re-exports flatten both submodules' public types up to `crate::app::*`,
 which is what callers outside this directory (`run.rs`, `ui/`) actually

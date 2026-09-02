@@ -172,9 +172,10 @@ facts:
   called before the poll with no dirty check. Idle, that is a repaint
   every 200 ms — about five a second. Ratatui diffs against the
   previous buffer, so an unchanged frame writes nothing to the
-  terminal; the cost is the widget-building work under `ui::draw`,
-  whose per-screen module (`ui::review`, `ui::picker`, `ui::done` or
-  `ui::error`) re-lays out the current `Screen` from scratch each time.
+  terminal; the cost is the widget-building work dispatched from
+  `ui::draw`: the per-screen module under `ui` (`ui::review`,
+  `ui::picker`, `ui::done` or `ui::error`) re-lays out the current
+  `Screen` from scratch each time.
   This is also what makes the elapsed clock advance without a timer.
 - **200 ms is the maximum input latency, not the frame time.**
   `event::poll` returns as soon as a key arrives, so a keypress is

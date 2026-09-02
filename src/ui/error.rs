@@ -1,5 +1,5 @@
-//! The failure screen: `Screen::Error`. The message is Anki's own words and
-//! is reproduced verbatim, so the colour goes on the title instead.
+//! The failure screen: `Screen::Error`. A titled frame holding the message
+//! Anki sent, with the way out of it below.
 
 use crate::render::Theme;
 use crate::ui::chrome::{framed, hint_line};

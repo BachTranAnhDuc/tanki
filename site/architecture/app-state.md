@@ -244,9 +244,9 @@ leaves `App::handle` is somebody else's problem by design — see
 
 ## Cost & blocking
 
-Every call in this file runs on the single thread that also draws; see
+Every call in this module runs on the single thread that also draws; see
 [Blocking model](/architecture/overview#blocking-model) for what that
-costs at the process level. What this file adds:
+costs at the process level. What this module adds:
 
 - **Per card side, synchronously between the keypress and the frame.**
   `enter_front` and `reveal` each call `render_side` and then

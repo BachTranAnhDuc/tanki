@@ -1,5 +1,5 @@
-//! The session summary: `Screen::Done`. Every number here was tallied
-//! locally as the grades were pressed, so the screen costs no call to Anki.
+//! The session summary: `Screen::Done`. A count of what was answered and
+//! how long it took, over one bar per grade.
 
 use crate::render::Theme;
 use crate::ui::chrome::{framed, hint_line};

@@ -1,3 +1,13 @@
+//! The reviewer's state: the data model (`Side`, `TypeAnswerState`,
+//! `Screen`, `App`), its construction, and the `handle` dispatch that sends
+//! an action to the screen currently showing.
+//!
+//! The three handler files are children of this module rather than siblings
+//! under `app/` because Rust visibility extends to descendants: `App`'s 11
+//! private fields stay private to `state` while `picker`, `review` and
+//! `typing` mutate them freely. As siblings they would have had to open
+//! those fields to `deck_tree` and `fake` as well.
+
 use crate::anki::{AnkiClient, CurrentCard};
 use crate::app::deck_tree::DeckTree;
 use crate::config::{Action, Config};
