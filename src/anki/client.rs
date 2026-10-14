@@ -105,7 +105,21 @@ impl AnkiClient for HttpAnkiClient {
         let names: BTreeMap<String, i64> = self.invoke("deckNamesAndIds", json!({}))?;
         let qualified_by_id: BTreeMap<i64, &String> =
             names.iter().map(|(name, id)| (*id, name)).collect();
-        let deck_names: Vec<&String> = names.keys().collect();
+        // Anki's due tree hides the built-in "Default" deck while it is
+        // empty, and AnkiConnect fails the whole `getDeckStats` call with
+        // "Deck counts unavailable." if asked about a deck missing from it.
+        let default_in_use = match names.get("Default") {
+            Some(_) => {
+                let cards: Vec<i64> =
+                    self.invoke("findCards", json!({ "query": "deck:Default" }))?;
+                !cards.is_empty()
+            }
+            None => false,
+        };
+        let deck_names: Vec<&String> = names
+            .keys()
+            .filter(|name| default_in_use || name.as_str() != "Default")
+            .collect();
         // getDeckStats returns a map keyed by deck id -> stat object.
         let stats: BTreeMap<String, DeckStat> =
             self.invoke("getDeckStats", json!({ "decks": deck_names }))?;
