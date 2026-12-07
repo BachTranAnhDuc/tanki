@@ -23,9 +23,9 @@ pub(super) fn type_strip_lines(
     match side {
         Side::Front => vec![Line::from(vec![
             Span::raw("   "),
-            Span::styled("\u{276f} ", theme.cloze),
+            Span::styled("\u{276f} ", theme.key),
             Span::raw(ta.input.clone()),
-            Span::styled("\u{258f}", theme.bold),
+            Span::styled("\u{258c}", theme.accent),
         ])],
         Side::Back => match &ta.comparison {
             Some(cmp) => {
@@ -86,7 +86,11 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
-        assert!(text.contains("enter check"));
+        // The keycap is ` enter ` and its word follows after a space.
+        assert!(
+            text.contains(" enter  check"),
+            "no enter-check hint:\n{text}"
+        );
         assert!(!text.contains("[[type:"));
     }
 
@@ -98,7 +102,10 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(80, 18)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
-        assert!(!text.contains("enter check"));
+        assert!(
+            !text.contains(" enter "),
+            "enter keycap on a card that cannot check:\n{text}"
+        );
     }
 
     #[test]
@@ -136,7 +143,7 @@ mod tests {
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
         assert!(
-            text.contains("\u{276f} algo\u{258f}"),
+            text.contains("\u{276f} algo\u{258c}"),
             "no prompt+input+thin cursor:\n{text}"
         );
         assert!(

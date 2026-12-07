@@ -58,7 +58,8 @@ pub mod ui;
 - [`class_style.rs`](/walkthrough/render/class-style) — the CSS-class →
   terminal-style table.
 - [`theme.rs`](/walkthrough/render/theme) — the interface's own
-  colours (queue counts, grades, question/answer states).
+  colours (queue counts, grades, question/answer states, panel tints),
+  truecolor or snapped to 256 colours.
 - [`typeans.rs`](/walkthrough/render/typeans) — expected-answer
   extraction and the type-in-the-answer diff.
 - [`media_refs.rs`](/walkthrough/render/media-refs) — extracting image
@@ -79,14 +80,15 @@ pub mod ui;
   dispatcher in `draw.rs`.
 - [Layout helpers](/walkthrough/ui/layout-helpers) — the three files
   every screen builds on: `text.rs` (cell measurement, clamping and
-  the progress-bar split), `chrome.rs` (the two-title frame and the
-  hint row), and `review/layout.rs` (the review screen's own
+  the progress-bar split), `chrome.rs` (the centred column, tinted
+  panels, micro-labels, chips, keycap hint row and the image pane's
+  frame), and `review/layout.rs` (the review screen's own
   geometry). Breadcrumbs are *not* here — they belong to the review
   rows, on the Review screen page.
 - [Picker screen](/walkthrough/ui/picker) — `picker.rs`: `draw_picker`
   and its row functions.
 - [Review screen](/walkthrough/ui/review) — the `review/` directory:
-  `draw_review` and its status/progress/grade/type-strip functions.
+  `draw_review` and its header/hairline/footer/pill/type-strip functions.
 - [Done & error screens](/walkthrough/ui/done-and-error) — `done.rs`'s
   `draw_done` and `error.rs`'s `draw_error`.
 

@@ -57,7 +57,7 @@ sequenceDiagram
 | `Picker::from_query_stdio().ok()` detects the terminal's graphics protocol | — | — | no `App` yet; the result is held as a local | — |
 | `enable_raw_mode()`, `EnterAlternateScreen`, `Terminal::new(backend)` | — | — | no `App` yet | the alternate screen, still blank |
 | `std::panic::take_hook()` + `set_hook` | — | — | no `App` yet | — |
-| `App::new(client, config, media_dir)` builds `Highlighter`, `Theme::default()`, `ClassMap::new(&theme, &config.styles)?` and `AudioPlayer::new()` | — | — | the whole struct: `screen` is a placeholder `Screen::Done { reviewed: 0, elapsed: "", grades: [0; 4] }`, `started = Instant::now()`, `picker = None`, `image = None` | — |
+| `App::new(client, config, media_dir)` builds `Highlighter`, `Theme::detect()` (truecolor or 256-colour, from `COLORTERM`), `ClassMap::new(&theme, &config.styles)?` and `AudioPlayer::new()` | — | — | the whole struct: `screen` is a placeholder `Screen::Done { reviewed: 0, elapsed: "", grades: [0; 4] }`, `started = Instant::now()`, `picker = None`, `image = None` | — |
 | `app.picker = picker` | — | — | `picker: Option<Picker>` | — |
 | `event_loop` calls `app.start()?` | — | `deckNamesAndIds` + `getDeckStats` | `screen = Screen::Picker { tree, selected: 0 }`, or `done_screen()` when the tree is empty | — |
 | `terminal.draw` renders one frame through `ui::draw` | — | — | none — `ui::draw` reads `App` and never mutates it | the first frame: the picker, or the summary |

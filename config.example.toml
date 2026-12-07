@@ -60,6 +60,8 @@ ignore_whitespace = false  # true = trim and collapse whitespace before comparin
 # prefix = "("
 # suffix = ") "
 
-# The interface's own colours — the `question` / `answer` state, the queue
+# The interface's own colours — the `QUESTION` / `ANSWER` state, the queue
 # counts, the four grades — are compiled defaults and are not configurable.
+# They are a dark palette: truecolor when COLORTERM advertises it, otherwise
+# snapped to the nearest of the 256 xterm colours.
 # `[styles."<class>"]` reaches card HTML classes only.

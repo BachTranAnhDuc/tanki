@@ -29,12 +29,14 @@ compiler finds every call site a new variant needs. Steps, in order:
    variant to `draw` in `src/ui/draw.rs` — that file is the dispatcher
    and nothing else, so the arm is one line. Then create
    `src/ui/<screen>.rs` holding `draw_<screen>` as `pub(super)`, and
-   declare it as `mod <screen>;` in `src/ui/mod.rs`. Reuse `framed()`
-   and `hint_line()` from `src/ui/chrome.rs` for a bordered panel and
-   its keymap row, and the measurement helpers (`cell_width`,
-   `cut_to_cells`, `clamp_spans`, `progress_cells`) from
+   declare it as `mod <screen>;` in `src/ui/mod.rs`. Reuse the chrome
+   in `src/ui/chrome.rs` — `column`/`centred_block` to place it,
+   `panel` for a tinted panel with a rail, `label_fit` for its
+   letter-spaced title, `split_row`/`chip` for two-ended rows, and
+   `hint_line()` for its keymap row — and the measurement helpers
+   (`cell_width`, `cut_to_cells`, `clamp_spans`, `progress_cells`) from
    `src/ui/text.rs` — don't re-derive cell arithmetic. If the screen
-   shares review's shape, `review_constraints` and
+   shares review's shape, `review_rows`, `card_regions` and
    `image_area_and_body` live in `src/ui/review/layout.rs`; a screen
    that needs them is a sign it belongs under `src/ui/review/` rather
    than beside it, so move it there instead of widening their

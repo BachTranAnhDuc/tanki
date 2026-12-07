@@ -134,7 +134,7 @@ impl<C: AnkiClient> App<C> {
     /// silently ignored on every card.
     pub fn new(client: C, config: Config, media_dir: PathBuf) -> Result<App<C>> {
         let highlighter = Highlighter::new(&config.default_code_language);
-        let theme = Theme::default();
+        let theme = Theme::detect();
         let classes = ClassMap::new(&theme, &config.styles)?;
         Ok(App {
             client,

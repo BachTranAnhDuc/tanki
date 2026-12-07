@@ -84,9 +84,10 @@ on, and the answer for the card on screen is the one already in hand.
 
 `session_total` is a snapshot, not a countdown. It is written once, in
 `handle_picker`, and nothing in `grade` or `grade_advance` touches it.
-`progress_line` in `src/ui/review/rows.rs` renders `reviewed`/`session_total`
-and drops the `/total` entirely when `session_total` is `0`, because
-`12/0` claims a total that was never known.
+`card_footer_line` in `src/ui/review/rows.rs` renders `reviewed`/`session_total`
+in the card panel's footer and drops the `/total` entirely when
+`session_total` is `0`, because `12/0` claims a total that was never
+known; `hairline` draws an empty track for the same case.
 
 ## Error branches
 
@@ -114,7 +115,7 @@ and drops the `/total` entirely when `session_total` is `0`, because
 - **A parent deck.** `guiDeckReview` recurses into subdecks itself, so
   one qualified path covers the whole subtree and the queue stays one
   entry long. The consequence shows up on screen: the entry snapshot
-  belongs to the *subtree*, while `status_line`'s breadcrumb is
+  belongs to the *subtree*, while `header_line`'s breadcrumb is
   `card.deck_name` — the card's own deck, usually a leaf below the one
   that was picked. Counts and breadcrumb disagreeing is correct here.
 - **A queued deck that yields no card.** A deck whose due cards are all
@@ -138,13 +139,15 @@ and drops the `/total` entirely when `session_total` is `0`, because
   reset — the next `space` resets them.
 - **The entry snapshot does not tick down.** `queue_new`,
   `queue_learn` and `queue_review` are written once and read on every
-  redraw. Ten cards into a session the status row still shows the split
-  the session started from; only the progress row moves.
-- **A terminal under 20 rows.** `draw_review` switches to the compact
-  layout below `COMPACT_ROWS`, merging the status and progress rows
-  into one `compact_line`. The queue split is what that row cannot also
-  hold, so `queue_new`/`queue_learn`/`queue_review` stop being drawn
-  while `reviewed`/`session_total` survives — see
+  redraw. Ten cards into a session the header's `NEW`/`LRN`/`DUE` chips
+  still show the split the session started from; only the progress
+  hairline and the card footer's count move.
+- **A terminal under 22 rows.** `draw_review` switches to the compact
+  layout below `COMPACT_ROWS`, dropping the card panel, the gaps and
+  the pills and merging the header, the progress and the card's state
+  word and type chip into one `compact_line`. The queue split is what
+  that row cannot also hold, so `queue_new`/`queue_learn`/`queue_review`
+  stop being drawn while `reviewed`/`session_total` survives — see
   [Review screen](/walkthrough/ui/review).
 
 ## Source anchors
@@ -170,5 +173,6 @@ In call order, all in `src/app/state/` unless noted:
    (`state/mod.rs`)
 9. `leave_card` (`state/review.rs`) and `return_to_picker`
    (`state/picker.rs`) — the two ways out
-10. `draw_review` in `src/ui/review/mod.rs`; `status_line`,
-    `progress_line` and `compact_line` in `src/ui/review/rows.rs`
+10. `draw_review` in `src/ui/review/mod.rs`; `header_line`,
+    `hairline`, `card_footer_line` and `compact_line` in
+    `src/ui/review/rows.rs`

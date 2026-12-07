@@ -66,13 +66,13 @@ sequenceDiagram
 | 1. detect the token | `enter_front` calls `build_type_answer(&card, ord_closure)` | — | none yet; `parse_type_field` returns `TypeField { name, cloze }` plus the question HTML with the *first* matching token cut out | — |
 | 2. resolve the ordinal (cloze only) | the `ord` closure `build_type_answer` was handed, evaluated only when `tf.cloze` | `cardsInfo` with `{ "cards": [card_id] }`, reading `CardInfo::ord` off the first result | none | — |
 | 3. build the expected text | `cloze_expected(&fv.value, ord)` for a cloze token, `expected_answer(&fv.value)` otherwise, against `card.fields[&tf.name]` | — | `TypeAnswerState { field, expected, input: String::new(), comparison: None, unsupported: None }` moves into `Screen::Review::type_answer` | — |
-| 4. render the front | `render_side` on the *stripped* HTML from step 1 | — | `Screen::Review { side: Side::Front, front, back: None, type_answer }`; `scroll` reset to 0, `image`/`image_label` refreshed from `front.images` | question body with no raw token; card title chip gains `· type-in`; input strip `❯ ` plus a `▏` cursor; hint row leads with `enter check` rather than `space reveal` |
+| 4. render the front | `render_side` on the *stripped* HTML from step 1 | — | `Screen::Review { side: Side::Front, front, back: None, type_answer }`; `scroll` reset to 0, `image`/`image_label` refreshed from `front.images` | question body with no raw token; the card's type chip gains `· type-in` (shown uppercased in the panel header); input strip is a raised tinted field with an accent `❯ ` prompt and an accent `▌` cursor; the reveal pill reads `ENTER  CHECK ANSWER` rather than `SPACE  SHOW ANSWER`, and without pills the hint row leads with `enter check` rather than `space reveal` |
 | 5. a printable key | `type_key`, `KeyCode::Char(c)` | — | `ta.input.push(c)` — including `' '`, which is why space does not reveal here | the strip's input run grows |
 | 6. backspace | `type_key`, `KeyCode::Backspace` | — | `ta.input.pop()` | one character shorter |
 | 7. scroll while typing | `type_key`, `KeyCode::Up` / `Down` | — | `self.scroll` saturating ∓1 | the card body scrolls; the strip does not move |
 | 8. `enter` | `type_key`, `KeyCode::Enter` → `reveal()` | `guiShowAnswer` | `ta.comparison = Some(typeans::compare(&ta.input, &ta.expected, opts))` with `opts` read from `config.type_cfg`; then `side = Side::Back`, `back = Some(render_side(answer_html, …))`, `image`/`image_label` recomputed from `back.images`, `scroll` back to 0, and any audio the back adds over the front autoplayed | dim recap of the question, a rule, the answer body, and the diff strip |
 | 9. strip the token from the answer | still inside `reveal`, `parse_type_field(&answer_html)` run purely for its stripped output | — | none — the second `TypeField` is discarded | the back never shows a raw `[[type:…]]` either |
-| 10. lay out the diff | `type_strip_lines(ta, Side::Back, theme, area.width)` during the draw, then `clamp_spans` per row | — | none; `ui` reads `App` and does not mutate it | `you` and `ans` runs — `Good` green, `Bad` red, `Missed` yellow underlined |
+| 10. lay out the diff | `type_strip_lines(ta, Side::Back, theme, width)` during the draw, then `clamp_spans` per row | — | none; `ui` reads `App` and does not mutate it | `you` and `ans` runs — `Good` green, `Bad` red, `Missed` amber underlined |
 
 Step 2 is the reason `build_type_answer` takes
 `ord: impl FnOnce() -> Option<u32>` instead of a `u32`: the closure
@@ -87,7 +87,7 @@ with its label plus two spaces (`"you  "`, `"ans  "`), so a row costs
 3 cells of indent plus the label-and-content run. If
 `3 + width(you) + 5 + width(ans)` fits the pane width, both runs share
 one row separated by five spaces; otherwise each gets its own row
-behind the same 3-cell indent, and `review_constraints` is told the
+behind the same 3-cell indent, and `review_rows` is told the
 strip is two rows tall. A sentence-length cloze answer is exactly the
 text the reviewer came for, so stacking beats truncating.
 
@@ -106,7 +106,7 @@ pane width less its 3-cell indent and 5-cell label loses its tail.
 | 2 | `cards_info` succeeds but returns an empty array | same `None` via `.and_then(|v| v.first()…)`, same `"cloze ordinal unavailable"` note; review continues |
 | 3 | the token names a field the note does not carry (`card.fields.get(&tf.name)` is `None`) | `unsupported: Some("type field 'X' not found")`, on the already-stripped HTML; review continues |
 | 3 | no cloze deletion in the field carries this card's ordinal, or every matching deletion reduces to empty text | `cloze_expected` returns `None` → `unsupported: Some("no cN deletion in 'X'")`; review continues |
-| 4–8 | any `unsupported` state | `is_typing()` is false, so `run::event_loop` routes keys through the normal keymap and the card reveals with `space` like any other; `type_strip_lines` draws the note dim in place of the input row, and the hint row keeps `space reveal` |
+| 4–8 | any `unsupported` state | `is_typing()` is false, so `run::event_loop` routes keys through the normal keymap and the card reveals with `space` like any other; `type_strip_lines` draws the note dim in place of the input field (no raised tint), and the reveal pill and hint row keep `space` |
 | 8 | `gui_show_answer` fails | the `?` in `reveal` propagates an `Err` out of `App::handle`, and `run::event_loop` converts it to `Screen::Error` — see [Error funnel](/architecture/overview#error-funnel). The comparison is computed *after* this call, so a failure here leaves `comparison: None` and the front intact |
 
 Every branch in the first four rows degrades one card, never the
@@ -145,10 +145,11 @@ returning a note string rather than an `Error`.
   `.text()`, then `trim` — so `[sound:…]`, tags and HTML entities never
   reach the comparison. `cloze_expected` funnels its joined string
   through the same function.
-- **Terminal under 20 rows.** `review_constraints` switches to the
-  compact layout — the status and progress rows merge into one, the
-  card loses its frame and both gap rows — but the strip keeps its
-  row, or its two. The type strip is card business, not chrome.
+- **Terminal under 22 rows.** `review_rows` switches to the compact
+  layout — the header, progress and card title merge into one row, the
+  card loses its panel, the gap rows and the pills go — but the strip
+  keeps its row, or its two. The type strip is card business, not
+  chrome.
 - **`esc` while typing.** `type_key` maps it to `return_to_picker`,
   because with every printable key captured as text there is no key
   left to bind. That stops audio, drops `image`/`image_label`, clears
@@ -162,7 +163,7 @@ returning a note string rather than an `Error`.
   universal exit would not work on a type card.
 - **Cards that are not type cards.** `parse_type_field` returns `None`,
   `build_type_answer` hands back `card.question` unchanged with
-  `type_answer: None`, `review_constraints` is told the strip is zero
+  `type_answer: None`, `review_rows` is told the strip is zero
   rows, and none of the above runs — see
   [Review session](/flows/review-session).
 
@@ -184,7 +185,7 @@ In call order:
 - `compare`, `push_span`, `CompareOpts`, `TypeComparison`, `DiffSpan`,
   `DiffKind` in `src/render/typeans.rs`
 - `draw_review` in `src/ui/review/mod.rs`; `type_strip_lines` and
-  `diff_spans` in `src/ui/review/typing.rs`; `review_constraints` in
+  `diff_spans` in `src/ui/review/typing.rs`; `review_rows` in
   `src/ui/review/layout.rs`; `clamp_spans` and `cut_to_cells` in
   `src/ui/text.rs`
 - `TypeConfig` in `src/config.rs` — the `[type]` table behind

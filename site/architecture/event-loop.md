@@ -147,7 +147,7 @@ caller rather than being logged and dropped.
 | Graphics protocol detection fails | swallowed by `.ok()` | `run` | no image pane; nothing is reported |
 | Unparseable `[styles.*]` colour | `Error::Config` from `ClassMap::new` | `App::new(...)?` returns from `run` directly, after the alt screen has been entered and before the teardown block | nothing, and the alt screen is not restored; exit 1 |
 | `app.start()` fails (initial `getDeckStats`) | any `Error` | `app.start()?` **propagates** — it is above the funnel | no error screen at all; teardown restores the shell, nothing is printed, exit 1 (2 for `Unreachable`) |
-| Any action error under `handle`/`type_key` | any `Error` | `event_loop`'s funnel: `app.screen = Screen::Error { message }` | the framed error screen, loop continues |
+| Any action error under `handle`/`type_key` | any `Error` | `event_loop`'s funnel: `app.screen = Screen::Error { message }` | the error panel, loop continues |
 | `terminal.draw`, `event::poll` or `event::read` fails | `Error::Io` via `?` | propagates out of `event_loop`, ends the loop | teardown runs, nothing is printed, exit 1 |
 | Panic anywhere | not an `Error` | the panic hook restores the terminal, then the default hook prints | the normal Rust panic message on a usable shell |
 

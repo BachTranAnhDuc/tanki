@@ -54,8 +54,8 @@ flowchart TD
 | 5 | `media::load_image(&self.media_dir, file)` (`src/media/images.rs`) | — | none — `media` keeps no state | blocks this frame: `.svg` is rasterized with the long side scaled up to `SVG_TARGET_LONG_SIDE` = 1024 px (a 20×10 declaration becomes 1024×512; a 2000×1000 one stays 2000×1000, because the scale is clamped at 1.0), anything else is decoded at the file's own pixel size |
 | 6 | `image_pane_label(picker, &img)` (`src/app/state/review.rs`) | — | builds the label string from `picker.protocol_type()` (`Debug`-formatted and lowercased, since `ProtocolType` has no `Display`) and `img.width()`/`img.height()` — `"kitty · 480×320"` | this is the *decoded* size, measured before any pane fitting: for an SVG it is what the rasterizer produced, not the `width`/`height` in the file |
 | 7 | `picker.new_resize_protocol(img)` | — | `image = Some(StatefulProtocol)`, `image_label = Some(label)` — the label is computed one line earlier so the two are assigned together | — |
-| 8 | the next `draw` (`src/ui/draw.rs`) dispatches to `draw_review` (`src/ui/review/mod.rs`), which sees `app.image.is_some()` | — | none; `ui` only reads `App` | `image_area_and_body(card_chunk, app.image_width_percent())` from `src/ui/review/layout.rs` splits the card row horizontally, the image taking its configured share clamped to `10..=60` |
-| 9 | `framed(…)` builds the pane's block | — | none | rounded grey border, `image` as the left title, the protocol/size label as the right title — dropped if both cannot share the edge |
+| 8 | the next `draw` (`src/ui/draw.rs`) dispatches to `draw_review` (`src/ui/review/mod.rs`), which sees `app.image.is_some()` | — | none; `ui` only reads `App` | `column_cap` widens the centred review column past `COLUMN_MAX` so the picture's share comes on top of the reading width; then `image_area_and_body(r.card, app.image_width_percent())` from `src/ui/review/layout.rs` splits the card row horizontally, the image taking its configured share clamped to `10..=60` |
+| 9 | `framed(…)` builds the pane's block | — | none | thin rounded `theme.rule` border — the only framed thing on the review screen — with `IMAGE` as the left title, the protocol/size label as the right title — dropped if both cannot share the edge |
 | 10 | `render_stateful_widget` with `StatefulImage::new().resize(Resize::Fit(Some(FilterType::Lanczos3)))` | — | the protocol re-encodes when the requested size differs from its `last_encoding_area`; otherwise it replays the cached encoding | the 1024-px raster downscaled into the pane's inner area with Lanczos3 rather than the crate's nearest-neighbour default, transmitted using the detected protocol |
 
 ## Error branches
@@ -70,7 +70,7 @@ flowchart TD
 | 4 | `App::picker` is `None`, because `from_query_stdio` returned an error that `.ok()` discarded at startup | no pane for the whole session; the card text simply gets the full width |
 | — | the terminal has no graphics protocol | **not an error**: `from_query_stdio` returns a picker with `ProtocolType::Halfblocks`, the pane draws in half-block cells, and the label reads `halfblocks · …` |
 | 8 | the configured pane share is absurd (`0`, `95`) | clamped to `10`/`60` by `image_area_and_body`; no error, and the card keeps a usable text column |
-| 9 | the pane is too narrow for both titles | `framed` drops the label and keeps the `image` word; the picture still renders into whatever cells remain |
+| 9 | the pane is too narrow for both titles | `framed` drops the label and keeps the `IMAGE` word; the picture still renders into whatever cells remain |
 
 ## Edge cases
 
@@ -92,11 +92,11 @@ flowchart TD
   other redraw replays the cached encoding — and there are many, since
   the loop repaints unconditionally, see
   [Blocking model](/architecture/overview#blocking-model).
-- **A terminal under 20 rows.** `COMPACT_ROWS = 20` puts the review
-  screen in compact mode, which drops the *card's* frame and merges
-  the status and progress rows — but the image pane keeps its own
-  frame and label, because it is a pane of its own rather than card
-  chrome. See [Review screen](/walkthrough/ui/review).
+- **A terminal under 22 rows.** `COMPACT_ROWS = 22` puts the review
+  screen in compact mode, which drops the *card's* tinted panel and
+  merges the header and progress rows — but the image pane keeps its
+  own frame and label, because it is a pane of its own rather than
+  card chrome. See [Review screen](/walkthrough/ui/review).
 - **Half-blocks.** Under the half-block fallback a "pixel" is a
   terminal cell, so widening `image_width_percent` buys a blockier
   picture, not a more detailed one — see
@@ -123,9 +123,9 @@ In call order:
 - `load_image`, `rasterize_svg`, `shared_fontdb` and
   `SVG_TARGET_LONG_SIDE` in `src/media/images.rs`
 - `image_pane_label` in `src/app/state/review.rs`
-- `draw_review` in `src/ui/review/mod.rs`; `image_area_and_body` and
-  `COMPACT_ROWS` in `src/ui/review/layout.rs`; `framed` in
-  `src/ui/chrome.rs`
+- `draw_review` in `src/ui/review/mod.rs`; `column_cap`,
+  `image_area_and_body` and `COMPACT_ROWS` in
+  `src/ui/review/layout.rs`; `framed` in `src/ui/chrome.rs`
 
 Module-level context: [Media](/architecture/media) for what crosses
 the `media` boundary, [Rendering pipeline](/architecture/rendering-pipeline)

@@ -272,7 +272,7 @@ costs at the process level. What this module adds:
   `Vec<DeckRow>`; `Collapse`'s parent re-anchor flattens a second time
   because the indices shifted. Nothing is cached — the tree is tens of
   rows, and a stale row list would be a correctness bug.
-- **Once per process.** `Highlighter::new`, `Theme::default` and
+- **Once per process.** `Highlighter::new`, `Theme::detect` and
   `ClassMap::new` are built in `App::new` and reused for every
   `render_side` call for the rest of the run; `picker` is probed once
   in `run` before raw mode. The `cardsInfo` round-trip is the one call

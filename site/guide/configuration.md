@@ -44,5 +44,7 @@ through — see [Rendering pipeline](/architecture/rendering-pipeline).
 Per class: `fg` (colour name or `#rrggbb`), `bold`/`italic`/`dim`/
 `underline`, `uppercase`, `prefix`/`suffix` (literal text around the
 content), `hidden` (drop the element and its contents). This table
-covers card HTML only — the interface's own colours (`question`/
-`answer` states, queue counts, grades) are compiled defaults.
+covers card HTML only — the interface's own colours (`QUESTION`/
+`ANSWER` states, queue counts, grades) are compiled defaults: one dark
+palette, truecolor when `COLORTERM` advertises it and snapped to the
+256-colour cube otherwise.

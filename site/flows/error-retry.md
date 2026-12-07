@@ -59,7 +59,7 @@ sequenceDiagram
 | 2. the call fails | `HttpAnkiClient::invoke` in `src/anki/client.rs` | whatever the action needed — `guiShowAnswer`, `guiAnswerCard`, `guiDeckReview`, `guiCurrentCard`, `deckNamesAndIds`, `getDeckStats` | none — the mutation the action wanted never runs | — |
 | 3. `Err` unwinds | `?` in `grade` / `reveal` / `advance_deck_or_finish` / `return_to_picker`, then out of `App::handle` | — | **none.** `App` has no `Screen::Error` assignment anywhere in `src/app/state/` | — |
 | 4. the funnel | `if let Err(e) = result` in `run::event_loop` | — | `app.screen = Screen::Error { message: e.to_string() }` — the `thiserror` `Display` string, so `Error::AnkiConnect` contributes `"AnkiConnect returned an error: …"` | — |
-| 5. redraw | top of the next loop iteration, unconditional | — | — | `draw_error` in `src/ui/error.rs`: a framed `error` title in `theme.type_bad`, the message indented three columns and wrapped (`Wrap { trim: false }`), and a hint row |
+| 5. redraw | top of the next loop iteration, unconditional | — | — | `draw_error` in `src/ui/error.rs`: a tinted panel centred in a 72-cell column with a red `theme.type_bad` rail and the letter-spaced title `E R R O R`, the message verbatim and wrapped (`Wrap { trim: false }`) with the panel sized to fit it, and a keycap hint row |
 | 6. `q` | `Action::Quit`, intercepted in `App::handle` before screen dispatch | — | `quit = true` and nothing else — no `leave_card`, so Anki stays parked in its own reviewer | last frame; `should_quit` breaks the loop and `run` restores the terminal |
 | 7. `esc` | `Action::Back` → `return_to_picker` | `guiDeckBrowser` (swallowed), then `deckNamesAndIds` + `getDeckStats` | `audio.stop()`, `image = None`, `image_label = None`, `scroll = 0`, `deck_queue.clear()`, then the tree is rebuilt and `saved_picker.take()`'s expanded paths and selection are reapplied. `reviewed`, `grades`, `last_ease`, `started`, `session_total` and the `queue_*` split all **survive** | `draw_picker` — or `draw_done` if the rebuilt tree is empty, still reporting the abandoned session's counts and its running clock |
 | 8. `r` (retry) | `Action::Replay` → `leave_card`, then `start` | same two: `guiDeckBrowser` (swallowed), then `deckNamesAndIds` + `getDeckStats` via `App::start` | the same `leave_card` teardown, plus `reviewed = 0`, `grades = [0; 4]`, `last_ease = None`, `started = Instant::now()`, `saved_picker = None`. `session_total` and the `queue_*` split are left stale until the next session starts and `handle_picker` overwrites them | `draw_picker`, or `draw_done` with a zeroed summary and a `0:00` clock when nothing is due |
@@ -81,7 +81,7 @@ meanings, selected by the screen — see
 [`handle`](/walkthrough/app/state).
 
 `esc` works on this screen but the hint row only offers `r` and `q`. The
-title is the literal word `error`, not a guess at a cause: this screen
+title is the literal word `ERROR`, not a guess at a cause: this screen
 catches every action failure, so naming one the message might contradict
 would be worse than naming none.
 

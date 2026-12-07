@@ -108,7 +108,7 @@ itself; nothing else in the program holds state between iterations.
 | `client: C` | the `ureq::Agent` and the AnkiConnect URL | one agent per process; connection reuse across the session |
 | `config: Config` | the parsed `config.toml`, including `keys` | read-only after `App::new`; there is no reload path |
 | `media_dir: PathBuf` | Anki's media directory, from `getMediaDirPath` during preflight | every image and audio filename in card HTML is resolved against it |
-| `theme: Theme` | the base style table | `Theme::default()`, built once |
+| `theme: Theme` | the base style table | `Theme::detect()`, built once — RGB on a truecolor terminal, the same palette snapped to 256 colours otherwise |
 | `highlighter: Highlighter` | syntect's `SyntaxSet::load_defaults_newlines()` and `ThemeSet::load_defaults()` | loaded once per process, not per card — everything else `App::new` builds is a struct literal or a small map, so this is the bulk of its cost |
 | `classes: ClassMap` | the resolved `[styles.*]` class rules | built once from `config.styles` |
 | `audio: AudioPlayer` | the `mpv` child, if any | **dropping it stops playback** — `Drop` calls `stop`, which kills and reaps the child |

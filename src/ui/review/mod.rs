@@ -6,20 +6,92 @@ mod typing;
 
 use crate::anki::AnkiClient;
 use crate::app::{App, Screen, Side};
-use crate::render::RULE_SENTINEL;
-use crate::ui::chrome::{framed, hint_line};
+use crate::render::{Theme, RULE_SENTINEL};
+use crate::ui::chrome::{column, framed, hint_line, label_fit, paint, panel, split_row};
 use crate::ui::text::clamp_spans;
 use layout::{
-    card_block, card_body, expand_rules, image_area_and_body, review_constraints, state_label,
-    COMPACT_ROWS,
+    card_body, card_regions, column_cap, expand_rules, image_area_and_body, review_rows,
+    state_label,
 };
-use ratatui::layout::{Direction, Layout, Rect};
+use ratatui::layout::Rect;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::Frame;
 use ratatui_image::FilterType;
-use rows::{compact_line, grade_row, progress_line, recap_line, status_line};
+use rows::{
+    card_footer_line, compact_line, grade_pills, grade_row, hairline, header_line, recap_line,
+    reveal_pill,
+};
 use typing::type_strip_lines;
+
+/// The keys row under the pills (roomy) or in place of them (compact and
+/// narrow). With pills the grades are already on screen, so this row is only
+/// the keys that are not the main action; without them it carries the main
+/// action itself.
+fn keys_line(
+    side: &Side,
+    type_front: bool,
+    pills: bool,
+    buttons: usize,
+    intervals: &[String],
+    width: u16,
+    theme: &Theme,
+) -> Line<'static> {
+    match (side, pills) {
+        (Side::Front, true) => hint_line(
+            &[
+                ("r", "replay"),
+                ("s", "suspend"),
+                ("esc", "decks"),
+                ("q", "quit"),
+            ],
+            width,
+            theme,
+        ),
+        (Side::Back, true) => hint_line(
+            &[
+                ("r", "replay"),
+                ("u", "undo"),
+                ("s", "suspend"),
+                ("esc", "decks"),
+                ("q", "quit"),
+            ],
+            width,
+            theme,
+        ),
+        (Side::Back, false) => {
+            let mut spans = grade_row(buttons, intervals, theme).spans;
+            let used: usize = spans.iter().map(|s| s.width()).sum();
+            // The tail is a convenience, not a fact about the card: it goes on
+            // only when the grades leave room for it.
+            let tail = hint_line(&[("esc", "decks"), ("u", "undo")], u16::MAX, theme);
+            let tail_w = tail.width();
+            if used + tail_w + 4 <= width as usize {
+                spans.push(Span::raw(" ".repeat(width as usize - used - tail_w)));
+                spans.extend(tail.spans);
+            }
+            Line::from(clamp_spans(spans, width as usize))
+        }
+        (Side::Front, false) => {
+            let lead = if type_front {
+                ("enter", "check")
+            } else {
+                ("space", "reveal")
+            };
+            hint_line(
+                &[
+                    lead,
+                    ("r", "replay"),
+                    ("s", "suspend"),
+                    ("esc", "decks"),
+                    ("q", "quit"),
+                ],
+                width,
+                theme,
+            )
+        }
+    }
+}
 
 pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
     // Only a *supported* type-answer front is actually in typing mode
@@ -30,6 +102,8 @@ pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, ar
     let theme = app.theme().clone();
     let elapsed = app.elapsed();
     let queue = (app.queue_new, app.queue_learn, app.queue_review);
+    let has_image = app.image.is_some();
+    let col = column(area, column_cap(has_image, app.image_width_percent()));
 
     let Screen::Review {
         card,
@@ -58,92 +132,89 @@ pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, ar
     // Measured before the split: a diff that cannot share one row takes two,
     // and that decides the strip's constraint.
     let strip = match type_answer {
-        Some(ta) => type_strip_lines(ta, side, &theme, area.width),
+        Some(ta) => type_strip_lines(ta, side, &theme, col.width),
         None => Vec::new(),
     };
+    // The front's input is a field; the unsupported-card note and the back's
+    // diff are plain text.
+    let field = *side == Side::Front
+        && type_answer
+            .as_ref()
+            .is_some_and(|ta| ta.unsupported.is_none());
     let side = side.clone();
-
-    let compact = area.height < COMPACT_ROWS;
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints(review_constraints(area.height, strip.len() as u16))
-        .split(area);
-    let card_i = if compact { 1 } else { 3 };
-    let keys_i = chunks.len() - 1;
-    let rule_i = chunks.len() - 2;
-    let strip_i = if strip.is_empty() {
-        None
-    } else {
-        Some(chunks.len() - 3)
+    let rail = match side {
+        Side::Front => theme.state_front,
+        Side::Back => theme.state_back,
     };
 
-    if compact {
-        // The card has no frame to carry the state word or the card type, and
+    let r = review_rows(col, strip.len() as u16);
+    let (reviewed, total) = (app.reviewed, app.session_total);
+
+    if r.compact {
+        // The card has no panel to carry the state word or the card type, and
         // no second row to carry the progress, so one merged row carries all
         // of it. The queue split is what that row cannot also hold; the
         // session's own progress outranks a snapshot of the queue it started
         // from.
-        let state = Span::styled(
-            state_label(&side),
-            match side {
-                Side::Front => theme.state_front,
-                Side::Back => theme.state_back,
-            },
-        );
+        let state = Span::styled(state_label(&side).to_uppercase(), rail);
         frame.render_widget(
             Paragraph::new(compact_line(
                 state,
                 &deck_name,
                 &chip,
-                (app.reviewed, app.session_total),
+                (reviewed, total),
                 &elapsed,
-                chunks[0].width,
+                r.header.width,
                 &theme,
             )),
-            chunks[0],
+            r.header,
         );
     } else {
         frame.render_widget(
-            Paragraph::new(status_line(&deck_name, queue, chunks[0].width, &theme)),
-            chunks[0],
+            Paragraph::new(header_line(&deck_name, queue, r.header.width, &theme)),
+            r.header,
         );
-        frame.render_widget(
-            Paragraph::new(progress_line(
-                app.reviewed,
-                app.session_total,
-                &elapsed,
-                chunks[1].width,
-                &theme,
-            )),
-            chunks[1],
-        );
+        if let Some(bar) = r.progress {
+            frame.render_widget(
+                Paragraph::new(hairline(reviewed, total, bar.width, &theme)),
+                bar,
+            );
+        }
     }
 
     // Card: text on the left, image (if any) on the right.
-    let (text_area, image_area) = if app.image.is_some() {
-        let (t, i) = image_area_and_body(chunks[card_i], app.image_width_percent());
+    let (text_area, image_area) = if has_image {
+        let (t, i) = image_area_and_body(r.card, app.image_width_percent());
         (t, Some(i))
     } else {
-        (chunks[card_i], None)
+        (r.card, None)
     };
-    let body = if compact {
-        card_body(text_area, false)
+    let body = if r.compact {
+        card_body(text_area)
     } else {
-        let block = card_block(&side, &chip, text_area.width, &theme);
-        let inner = block.inner(text_area);
-        frame.render_widget(block, text_area);
-        // The rail is the state cue repeated down the card's left edge. A
-        // coloured column, unlike a filled background, stays legible beside
-        // kitty graphics.
-        if inner.width > 0 && inner.height > 0 {
-            let style = match side {
-                Side::Front => theme.state_front,
-                Side::Back => theme.state_back,
-            };
-            let rail = vec![Line::from(Span::styled("\u{258f}", style)); inner.height as usize];
-            frame.render_widget(Paragraph::new(rail), Rect { width: 1, ..inner });
-        }
-        card_body(inner, true)
+        let inner = panel(frame, text_area, Some(rail), &theme);
+        let regions = card_regions(inner);
+        // The state word is the one title the card must keep, so the card
+        // type is what yields when the two cannot share the row.
+        frame.render_widget(
+            Paragraph::new(split_row(
+                vec![label_fit(state_label(&side), rail, regions.header.width)],
+                vec![Span::styled(chip.to_uppercase(), theme.dim)],
+                regions.header.width,
+            )),
+            regions.header,
+        );
+        frame.render_widget(
+            Paragraph::new(card_footer_line(
+                reviewed,
+                total,
+                &elapsed,
+                regions.footer.width,
+                &theme,
+            )),
+            regions.footer,
+        );
+        regions.body
     };
 
     let mut lines = Vec::with_capacity(body_text.lines.len() + 2);
@@ -161,15 +232,15 @@ pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, ar
         body,
     );
 
-    // The image is a pane of its own, not card chrome, so it keeps its frame
-    // even in the compact layout where the card has none. Grey border, grey
-    // label; the picture supplies all the colour this region needs.
+    // The image is a pane of its own, not card chrome, so it keeps a thin
+    // frame even where the card has none. Grey border, grey label; the
+    // picture supplies all the colour this region needs.
     if let (Some(img_area), Some(proto)) = (image_area, app.image.as_mut()) {
         // Two titles on one edge: the protocol/size label is dropped rather
         // than left to collide with `image` on a narrow pane -- `framed`
         // measures both before attaching either.
         let block = framed(
-            Span::styled("image", theme.dim),
+            Span::styled("IMAGE", theme.dim),
             app.image_label
                 .as_deref()
                 .map(|label| Span::styled(label.to_string(), theme.dim)),
@@ -191,62 +262,56 @@ pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, ar
         );
     }
 
-    // Type-answer strip: input line (front) or provided/correct diff (back).
-    if let Some(i) = strip_i {
-        let width = chunks[i].width as usize;
+    // Type-answer strip: input field (front) or provided/correct diff (back).
+    if let Some(strip_area) = r.strip {
+        if field {
+            paint(frame, strip_area, theme.raised);
+        }
+        let width = strip_area.width as usize;
         let lines: Vec<Line<'static>> = strip
             .into_iter()
             .map(|l| Line::from(clamp_spans(l.spans, width)))
             .collect();
-        frame.render_widget(Paragraph::new(lines), chunks[i]);
+        frame.render_widget(Paragraph::new(lines), strip_area);
     }
 
-    // Hairline separating the card's business from the keymap.
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::raw(" "),
-            Span::styled(
-                "\u{2500}".repeat(chunks[rule_i].width.saturating_sub(2) as usize),
-                theme.rule,
-            ),
-        ])),
-        chunks[rule_i],
-    );
+    // Compact only: a hairline separating the card's business from the keys.
+    if let Some(rule) = r.rule {
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::raw(" "),
+                Span::styled(
+                    "\u{2500}".repeat(rule.width.saturating_sub(2) as usize),
+                    theme.rule,
+                ),
+            ])),
+            rule,
+        );
+    }
 
-    let keys_w = chunks[keys_i].width;
-    let keys = if side == Side::Back {
-        let mut spans = grade_row(buttons, &intervals, &theme).spans;
-        let used: usize = spans.iter().map(|s| s.width()).sum();
-        // The tail is a convenience, not a fact about the card: it goes on
-        // only when the grades leave room for it.
-        const TAIL: usize = 18; // "esc decks   u undo"
-        if used + TAIL + 8 <= keys_w as usize {
-            spans.push(Span::raw(" ".repeat(keys_w as usize - used - TAIL - 2)));
-            spans.push(Span::styled("esc", theme.key));
-            spans.push(Span::styled(" decks   ", theme.dim));
-            spans.push(Span::styled("u", theme.key));
-            spans.push(Span::styled(" undo", theme.dim));
-        }
-        Line::from(clamp_spans(spans, keys_w as usize))
-    } else {
-        let lead = if type_front {
-            ("enter", "check")
-        } else {
-            ("space", "reveal")
+    // Pills: the grades on the back, the one key that turns the card over on
+    // the front.
+    if let Some(pills) = r.pills {
+        let rows = match side {
+            Side::Back => grade_pills(buttons, &intervals, pills.width, &theme),
+            Side::Front if type_front => reveal_pill("enter", "check answer", pills.width, &theme),
+            Side::Front => reveal_pill("space", "show answer", pills.width, &theme),
         };
-        hint_line(
-            &[
-                lead,
-                ("r", "replay"),
-                ("s", "suspend"),
-                ("esc", "decks"),
-                ("q", "quit"),
-            ],
-            keys_w,
+        frame.render_widget(Paragraph::new(rows), pills);
+    }
+
+    frame.render_widget(
+        Paragraph::new(keys_line(
+            &side,
+            type_front,
+            r.pills.is_some(),
+            buttons,
+            &intervals,
+            r.keys.width,
             &theme,
-        )
-    };
-    frame.render_widget(Paragraph::new(keys), chunks[keys_i]);
+        )),
+        r.keys,
+    );
 }
 
 #[cfg(test)]
@@ -282,7 +347,7 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
-        for label in ["again", "hard", "good", "easy"] {
+        for label in ["AGAIN", "HARD", "GOOD", "EASY"] {
             assert!(text.contains(label), "missing {label}:\n{text}");
         }
     }
@@ -295,9 +360,9 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
-        assert!(text.contains("question"), "no state title:\n{text}");
+        assert!(text.contains("Q U E S T I O N"), "no state title:\n{text}");
         assert!(
-            !text.contains("answer"),
+            !text.contains("A N S W E R"),
             "front must not say answer:\n{text}"
         );
     }
@@ -311,7 +376,7 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
-        assert!(text.contains("answer"), "no state title:\n{text}");
+        assert!(text.contains("A N S W E R"), "no state title:\n{text}");
         // `fake::card` renders question "<p>Q1</p>" and answer "<p>A1</p>", so the
         // recap is what proves the question survived the reveal.
         assert!(text.contains("Q1"), "question recap lost:\n{text}");
@@ -345,7 +410,7 @@ mod tests {
         // The chip was built and then only consumed in the framed branch, so
         // the card type -- and with it the `type-in` marker that says why the
         // input row is there -- vanished on every terminal short enough to
-        // lose the frame.
+        // lose the panel.
         let mut a = app_with(vec![some_type_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap();
@@ -356,7 +421,7 @@ mod tests {
         // row.
         assert_eq!(
             buffer_row(&term, 0),
-            " question  Deck  \u{b7}  typing \u{b7} type-in  \u{b7}  0/3  \
+            " QUESTION  Deck  \u{b7}  typing \u{b7} type-in  \u{b7}  0/3  \
              \u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}                     0:00 "
         );
         assert!(

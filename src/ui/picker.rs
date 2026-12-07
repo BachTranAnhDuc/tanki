@@ -5,10 +5,12 @@
 use crate::anki::AnkiClient;
 use crate::app::{App, DeckRow, Screen};
 use crate::render::Theme;
-use crate::ui::chrome::{framed, hint_line};
-use crate::ui::text::{cell_width, clamp_spans};
+use crate::ui::chrome::{
+    column, hint_line, label, label_fit, paint, queue_chips, split_row, COLUMN_MAX, RAIL,
+};
+use crate::ui::text::clamp_spans;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use ratatui::Frame;
@@ -34,30 +36,17 @@ fn count_cols(counts: (u32, u32, u32), theme: &Theme) -> [Span<'static>; 3] {
     ]
 }
 
-/// Collection summary above the deck box: the app's name, what the screen is
-/// for, and the whole collection's queue split right-aligned. The counts are
-/// all or nothing for the same reason the review status row's are — a clamped
-/// count run renders a wrong number.
+/// Collection summary above the deck panel: the app's wordmark, what the
+/// screen is for, and the whole collection's queue split right-aligned as
+/// chips. The counts are all or nothing for the same reason the review
+/// header's are — a clamped count run renders a wrong number.
 fn picker_summary_line(counts: (u32, u32, u32), width: u16, theme: &Theme) -> Line<'static> {
-    let (new, learn, review) = counts;
-    let tail_len = cell_width(&format!("new {new} \u{b7} lrn {learn} \u{b7} due {review}"));
-    let width = width as usize;
-    let mut spans = vec![
-        Span::raw("  "),
-        Span::styled("tanki", theme.bold),
-        Span::styled("   pick a deck", theme.dim),
+    let left = vec![
+        Span::raw("   "),
+        label("tanki", theme.key),
+        Span::styled("   PICK A DECK", theme.dim),
     ];
-    let used: usize = spans.iter().map(|s| s.width()).sum();
-    if width >= used + tail_len + 2 {
-        spans.push(Span::raw(" ".repeat(width - used - tail_len - 2)));
-        spans.push(Span::styled("new ", theme.dim));
-        spans.push(Span::styled(new.to_string(), theme.queue_new));
-        spans.push(Span::styled(" \u{b7} lrn ", theme.dim));
-        spans.push(Span::styled(learn.to_string(), theme.queue_learn));
-        spans.push(Span::styled(" \u{b7} due ", theme.dim));
-        spans.push(Span::styled(review.to_string(), theme.queue_review));
-    }
-    Line::from(clamp_spans(spans, width))
+    split_row(left, queue_chips(counts, theme), width)
 }
 
 /// Names the count columns, right-aligned by the same geometry the rows use
@@ -104,7 +93,7 @@ fn picker_row_line(
     let mut spans = vec![
         Span::raw(" "),
         if selected {
-            Span::styled("\u{258f}", theme.state_back)
+            Span::styled(RAIL, theme.state_front)
         } else {
             Span::raw(" ")
         },
@@ -141,7 +130,12 @@ fn picker_row_line(
             Span::raw("    ")
         });
     }
-    Line::from(clamp_spans(spans, width))
+    let line = Line::from(clamp_spans(spans, width));
+    if selected {
+        line.style(theme.raised)
+    } else {
+        line
+    }
 }
 
 /// A deck's row: two cells of indent per level, an expand marker, the leaf
@@ -193,12 +187,13 @@ pub(super) fn draw_picker<C: AnkiClient>(frame: &mut Frame, app: &App<C>, area: 
     );
     let total_due: u32 = roots().map(|r| r.due).sum();
 
+    let area = column(area, COLUMN_MAX);
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1), // collection summary
             Constraint::Length(1), // gap
-            Constraint::Min(3),    // deck box
+            Constraint::Min(3),    // deck panel
             Constraint::Length(1), // gap
             Constraint::Length(1), // keymap
         ])
@@ -209,35 +204,50 @@ pub(super) fn draw_picker<C: AnkiClient>(frame: &mut Frame, app: &App<C>, area: 
         chunks[0],
     );
 
+    // The panel is a tint under rows that carry their own margins, so unlike
+    // the review card it is not inset.
+    let panel = chunks[2];
+    paint(frame, panel, theme.surface);
     let count = match rows.len() {
         1 => "1 deck".to_string(),
         n => format!("{n} decks"),
     };
-    let block = framed(
-        Span::styled("decks", theme.dim),
-        // The keymap used to live here; with it moved to the hint row the
-        // title can name the tree's own size instead.
-        Some(Span::styled(count, theme.dim)),
-        chunks[2].width,
-        theme,
-    );
-    let inner = block.inner(chunks[2]);
-    frame.render_widget(block, chunks[2]);
-
     let body = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
+            Constraint::Length(1), // panel title
             Constraint::Length(1), // column header
             Constraint::Length(1), // gap
             Constraint::Min(0),    // rows
         ])
-        .split(inner);
+        .split(Rect {
+            y: panel.y + 1,
+            height: panel.height.saturating_sub(1),
+            ..panel
+        });
+    // The word naming the panel outranks its size: the count is dropped when
+    // the two cannot share the row.
     frame.render_widget(
-        Paragraph::new(picker_header_line(body[0].width, theme)),
+        Paragraph::new(split_row(
+            vec![
+                Span::raw("   "),
+                label_fit(
+                    "decks",
+                    theme.dim.add_modifier(Modifier::BOLD),
+                    body[0].width.saturating_sub(3),
+                ),
+            ],
+            vec![Span::styled(count, theme.dim), Span::raw("  ")],
+            body[0].width,
+        )),
         body[0],
     );
+    frame.render_widget(
+        Paragraph::new(picker_header_line(body[1].width, theme)),
+        body[1],
+    );
 
-    let w = body[2].width;
+    let w = body[3].width;
     // One item, two lines: the blank keeps "All due" clear of the tree
     // without costing the list an index, so `selected` still maps straight
     // onto the item list.
@@ -267,12 +277,13 @@ pub(super) fn draw_picker<C: AnkiClient>(frame: &mut Frame, app: &App<C>, area: 
             theme,
         )));
     }
-    // Selection is painted into the rows themselves — a rail plus a bold name
-    // — because reverse-video alone renders invisibly on some terminals.
-    // `ListState` stays for the scrolling it owns on a large collection.
+    // Selection is painted into the rows themselves — a rail, a raised tint
+    // and a bold name — because reverse-video alone renders invisibly on some
+    // terminals. `ListState` stays for the scrolling it owns on a large
+    // collection.
     let mut state = ListState::default();
     state.select(Some(*selected));
-    frame.render_stateful_widget(List::new(items), body[2], &mut state);
+    frame.render_stateful_widget(List::new(items), body[3], &mut state);
 
     frame.render_widget(
         Paragraph::new(hint_line(
@@ -319,18 +330,18 @@ mod tests {
         let mut a = app_with(vec![]);
         let mut term = Terminal::new(TestBackend::new(80, 14)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
-        // Inside the deck box: header, gap, then "All due", a blank, and the
-        // one deck row.
-        let header = buffer_row(&term, 3);
-        let all_due = buffer_row(&term, 5);
-        let spanish = buffer_row(&term, 7);
+        // Inside the deck panel: a padding row, the title, then the column
+        // header, a gap, "All due", a blank, and the one deck row.
+        let header = buffer_row(&term, 4);
+        let all_due = buffer_row(&term, 6);
+        let spanish = buffer_row(&term, 8);
         // 0 new, 0 learning, 3 review, and 3 still due so the four-cell tick
         // slot stays blank. The two tails are the same 20 cells, so matching
         // both against the end of rows of equal width *is* the alignment
         // claim: `due` sits over the review column rather than merely
         // somewhere to the right of it.
-        let labels = "  new  lrn  due    \u{2502}";
-        let counts = "    0    0    3    \u{2502}";
+        let labels = "  new  lrn  due    ";
+        let counts = "    0    0    3    ";
         assert_eq!(
             labels.chars().count(),
             counts.chars().count(),
@@ -364,16 +375,16 @@ mod tests {
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
         assert!(
-            text.contains("\u{258f} All due"),
+            text.contains("\u{258e} All due"),
             "rail should mark All due:\n{text}"
         );
 
         a.handle(Action::ScrollDown).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
-        assert!(text.contains("\u{258f}"), "rail lost after moving:\n{text}");
+        assert!(text.contains("\u{258e}"), "rail lost after moving:\n{text}");
         assert!(
-            !text.contains("\u{258f} All due"),
+            !text.contains("\u{258e} All due"),
             "rail did not move:\n{text}"
         );
     }
@@ -382,7 +393,7 @@ mod tests {
     fn picker_lines_never_exceed_their_width() {
         // The rows the columns can break: a deep indent, a long leaf, and
         // counts wide enough to crowd the name out entirely. Every width, not
-        // just the roomy one — the review status row overflowed exactly here.
+        // just the roomy one — the review header overflowed exactly here.
         let theme = Theme::default();
         let row = DeckRow {
             path: "Word Skills::02 - SENSES::2.2 - Taste and Smell".into(),
@@ -521,7 +532,7 @@ mod tests {
         term.draw(|f| draw(f, &mut a)).unwrap();
         let text = buffer_text(&term);
         assert!(
-            text.contains("new 5 \u{b7} lrn 7 \u{b7} due 9"),
+            text.contains("NEW 5") && text.contains("LRN 7") && text.contains("DUE 9"),
             "collection totals missing:\n{text}"
         );
     }

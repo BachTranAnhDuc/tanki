@@ -28,7 +28,7 @@ flowchart LR
 
 Inbound, three modules name `render` and no others do. `app::state`
 drives it: `App::new` builds the three long-lived inputs
-(`Highlighter::new`, `Theme::default`, `ClassMap::new`), `enter_front`
+(`Highlighter::new`, `Theme::detect`, `ClassMap::new`), `enter_front`
 and `reveal` call `render_side` once per card side, and
 `build_type_answer` and `reveal` call into `typeans`. The `ui` module
 only consumes — `Theme` in `ui::chrome`, `ui::picker`, `ui::done`,
@@ -80,7 +80,7 @@ tests call `parse_type_field` / `cloze_expected` / `compare` on plain
 | `pub struct StyleOverride { fg, bold, italic, dim, underline, uppercase, prefix, suffix, hidden, block, inline }` | in | `src/render/class_style.rs` | every field `Option`; `#[serde(default, deny_unknown_fields)]` |
 | `pub fn Highlighter::new(default_language: &str) -> Highlighter` | in | `src/render/code.rs` | fed `Config::default_code_language`, `"JavaScript"` by default |
 | `pub fn Highlighter::highlight(&self, code: &str, language: Option<&str>) -> Vec<Line<'static>>` | within | `src/render/code.rs` | `<pre>` only |
-| `pub struct Theme { … }` with `impl Default` | in | `src/render/theme.rs` | one flat struct of `Style` fields; no runtime theme selection |
+| `pub struct Theme { … }`, `Theme::new(truecolor)`, `Theme::detect()`, `Theme::quantise`, `impl Default` | in | `src/render/theme.rs` | one flat struct of `Style` fields; one fixed palette, chosen at startup only between RGB and its xterm-256 quantisation (`Default` is truecolor); `ui::draw` calls `quantise` per frame to snap RGB the palette does not own (syntect, `#rrggbb` overrides) on a 256-colour terminal |
 | `pub fn extract_images(html: &str) -> Vec<String>` / `pub fn extract_audio(html: &str) -> Vec<String>` | within | `src/render/media_refs.rs` | `render_side` is the only caller in `src`; both are re-exported from `render` |
 | `pub fn parse_type_field(html: &str) -> Option<(TypeField, String)>` | in | `src/render/typeans.rs` | returns the field plus the HTML with the first `[[type:…]]` token removed |
 | `pub struct TypeField { pub name: String, pub cloze: bool }` | out | `src/render/typeans.rs` | `cloze` is set by the optional `cloze:` capture group |
@@ -223,7 +223,7 @@ never has to rebuild its DFA per card.
 
 Constructed once, in `App::new`: `Highlighter::new` loads syntect's
 `SyntaxSet::load_defaults_newlines()` and `ThemeSet::load_defaults()`;
-`Theme::default()` builds its flat struct of `Style`s; `ClassMap::new`
+`Theme::detect()` reads `COLORTERM` and builds its flat struct of `Style`s; `ClassMap::new`
 builds a `Vec` pre-sized for 32 entries and applies the config
 overrides. These are the only caches in the module, and they are keyed
 on nothing — there is no memo of rendered sides, so re-entering a card
@@ -268,7 +268,7 @@ thread as the draw loop, at the redraw cadence described under
   [render/code.rs](/walkthrough/render/code) hardcodes
   `base16-ocean.dark`; the default *language* is already configurable,
   the theme is not.
-- **Add a theme slot.** A field on `Theme` plus its `Default` value in
+- **Add a theme slot.** A field on `Theme` plus its value in `Theme::new` in
   [render/theme.rs](/walkthrough/render/theme), then a `builtin` rule
   or a `walk` arm that reaches for it.
 - **Change answer-diff semantics.** `compare` and `CompareOpts` in

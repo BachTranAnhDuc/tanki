@@ -30,7 +30,7 @@ flowchart TD
     empty -->|yes| done["done_screen() → Screen#58;#58;Done"]
     empty -->|no| screen["Screen#58;#58;Picker with tree and selected"]
     screen --> rows["DeckTree#58;#58;visible_rows() — pre-order,<br/>descending only into expanded nodes"]
-    rows --> draw["draw_picker#58; collection summary, column header,<br/>All due row, one row per DeckRow, hint row"]
+    rows --> draw["draw_picker#58; wordmark and count chips, DECKS panel,<br/>column header, All due row, one row per DeckRow, hint row"]
 ```
 
 ## Step by step
@@ -44,14 +44,14 @@ flowchart TD
 | Prune and sort | inside `build` | — | `prune` retains a node when `due > 0 \|\| !children.is_empty()`, children first; `sort_level` orders siblings by `leaf` with plain `String::cmp` | — |
 | Short-circuit or install | `App::start` | — | `tree.is_empty()` → `screen = self.done_screen()`; otherwise `screen = Screen::Picker { tree, selected: 0 }` | either the session summary or the picker |
 | Flatten | `draw_picker`, every redraw | — | none — `ui` reads `App` and never mutates it | `visible_rows()` in pre-order, descending only into `expanded` nodes, so a fresh tree shows roots alone |
-| Collection summary | `picker_summary_line` | — | none | `tanki   pick a deck` on the left, `new N · lrn N · due N` right-aligned — summed over the rows with `depth == 0`, and since a pruned branch had nothing to contribute that sum is the whole collection |
-| Deck box | `framed` | — | none | title `decks`, right title `1 deck` or `N decks` where `N` is `rows.len()` — the *visible* rows, so it changes as subtrees open |
+| Collection summary | `picker_summary_line` | — | none | the `T A N K I` wordmark and `PICK A DECK` on the left, `NEW N` `LRN N` `DUE N` chips right-aligned via `split_row` (dropped whole when they can't fit) — summed over the rows with `depth == 0`, and since a pruned branch had nothing to contribute that sum is the whole collection |
+| Deck panel | `paint` with `theme.surface`, then `split_row` | — | none | a borderless tinted panel inside the centred 88-cell column; after a padding row, the title row `D E C K S` with `1 deck` or `N decks` right-aligned, where `N` is `rows.len()` — the *visible* rows, so it changes as subtrees open; the count is dropped when both cannot fit |
 | Column header | `picker_header_line` | — | none | `  new  lrn  due`, right-aligned on the same geometry the rows use; blank below `RAIL_W + COUNTS_W + TICK_W` cells, where the rows print no columns either |
 | `All due` row | `draw_picker` | — | none | list item 0: the label `All due`, the three root-summed columns, then a blank line — one item, two lines, so `selected` still maps straight onto the item index |
 | Deck rows | `deck_row_line` per `DeckRow` | — | none | two cells of indent per `depth`, then `·` for a leaf, `▾` when `expanded`, `▸` when it has children and is closed; the leaf name goes bold when selected |
 | Count columns | `count_cols` inside `picker_row_line` | — | none | `new`, `learn`, `review` each formatted `{n:>5}` and coloured by queue, dimmed when zero; then a four-cell tick column carrying `✓` when the row's `due` is `0` |
-| Selection | `ListState::select(Some(selected))` | — | none | the `▏` rail on the selected row; `ListState` exists for the scrolling it owns on a large collection, not for the highlight |
-| Hints | `hint_line` | — | none | `j/k move`, `space review`, `l/h open/close`, `q quit` |
+| Selection | `ListState::select(Some(selected))` | — | none | the selected row gets an accent `▎` rail, a `theme.raised` tint across the line and a bold name; `ListState` exists for the scrolling it owns on a large collection, not for the highlight |
+| Hints | `hint_line` | — | none | keycaps for `j/k move`, `space review`, `l/h open/close`, `q quit`; a hint that doesn't fit is dropped whole |
 
 ### Why two round-trips
 

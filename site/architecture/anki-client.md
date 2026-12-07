@@ -93,10 +93,10 @@ care that the call did not fail, not what it answered.
 | `answer: String` | `reveal`, rendered as the back side without a second fetch |
 | `card_id: i64` | `suspend`, `cards_info`, and `Screen`'s `Debug` impl |
 | `fields: BTreeMap<String, FieldValue>` | `build_type_answer`, to find the expected answer for a <code v-pre>{{type:Field}}</code> token |
-| `model_name: String` | `draw_review` in `ui::review`, lowercased into the review header's chip |
-| `deck_name: String` | `draw_review` in `ui::review`, which hands it to `status_line`/`compact_line` in `ui::review::rows` for the status row |
-| `buttons: Vec<u8>` | `grade` (an out-of-range ease is ignored) and, as `buttons.len()`, `grade_row` in `ui::review::rows` for the grade hints |
-| `next_reviews: Vec<String>` | `grade_row` in `ui::review::rows`, the per-button interval labels |
+| `model_name: String` | `draw_review` in `ui::review`, lowercased into the card-type chip (uppercased in the card panel's header, as-is in the compact row) |
+| `deck_name: String` | `draw_review` in `ui::review`, which hands it to `header_line`/`compact_line` in `ui::review::rows` for the breadcrumb |
+| `buttons: Vec<u8>` | `grade` (an out-of-range ease is ignored) and, as `buttons.len()`, `grade_pills`/`grade_row` in `ui::review::rows` for the grade pills or one-row grade list |
+| `next_reviews: Vec<String>` | `grade_pills`/`grade_row` in `ui::review::rows`, the per-button interval labels |
 
 ## Invariants
 
