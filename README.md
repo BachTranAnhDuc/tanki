@@ -12,13 +12,15 @@ AnkiConnect add-on, so every grade syncs exactly as it would on desktop.
   resolution rather than as a text placeholder. Detection is by querying
   the terminal, so running inside a multiplexer that does not forward the
   graphics protocol (tmux without passthrough, herdr without
-  `experimental.kitty_graphics`, …) also lands on half-blocks — the image
-  pane's title says which protocol is in play. `image_width_percent` in
+  `kitty_graphics = true`, …) also lands on half-blocks — the image
+  pane's title says which protocol is in play. In herdr, add
+  `kitty_graphics = true` under `[terminal]` in
+  `~/.config/herdr/config.toml` and restart the herdr server. `image_width_percent` in
   the config sets how much of the card row the image takes (default 30%).
 - A truecolor terminal (`COLORTERM=truecolor` or `24bit`) for the intended
   palette. Without it tanki snaps its colours to the nearest of the 256
-  xterm colours, so tmux and older terminals stay readable. The palette is
-  tuned for dark backgrounds.
+  xterm colours, so tmux and older terminals stay readable. See
+  [Themes](#themes).
 
 ## Install
     cargo install --path .
@@ -106,6 +108,23 @@ to terminal styles — labels uppercased, chips bracketed and dim, `<hr>` and
 subtrees dropped rather than dumped as text. Retune or extend it per class
 under `[styles."<class>"]` in your config. That table covers card HTML only;
 the interface's own colours — the `QUESTION` / `ANSWER` states, the queue
-counts, the grades — are compiled defaults: one dark slate palette with a
-single indigo accent, whose card-content defaults (cloze, code, labels,
-links) are tuned to match.
+counts, the grades — come from the theme below, and so do the card-content
+defaults (cloze, code, labels, links).
+
+## Themes
+
+`theme = "…"` in `config.toml` picks one built-in palette:
+
+| theme | look | background |
+| --- | --- | --- |
+| `catppuccin` (default) | Catppuccin Mocha, mauve accent | inherits your terminal's |
+| `tokyo-night` | Tokyo Night, blue accent | inherits your terminal's |
+| `paper` | warm ink on cream, rust accent; the one light theme | paints its own |
+
+The dark themes only tint the card, deck list, pills and selected row, so a
+translucent terminal and kitty graphics keep working. `paper` fills the whole
+screen, so it ignores terminal opacity. Code blocks are highlighted with a
+syntax theme chosen to stay readable on the active palette. An unknown name
+stops tanki at startup and lists the valid ones. The base colours of each
+palette follow the anki-awesome card stylesheets, so tanki and the cards
+read as one set; semantic colours are adjusted for contrast.

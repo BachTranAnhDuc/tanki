@@ -14,7 +14,7 @@ use crate::config::{Action, Config};
 use crate::error::Result;
 use crate::media::AudioPlayer;
 use crate::render::typeans::TypeComparison;
-use crate::render::{ClassMap, Highlighter, RenderedSide, Theme};
+use crate::render::{supports_truecolor, ClassMap, Highlighter, RenderedSide, Theme};
 use std::path::PathBuf;
 
 mod picker;
@@ -129,12 +129,13 @@ pub struct App<C: AnkiClient> {
 }
 
 impl<C: AnkiClient> App<C> {
-    /// Fails when `[styles.*]` in the config names a colour that cannot be
-    /// parsed: a mis-typed theme colour must be loud at startup rather than
-    /// silently ignored on every card.
+    /// Fails when `theme` names no built-in theme, or when `[styles.*]` in the
+    /// config names a colour that cannot be parsed: a mis-typed theme or
+    /// colour must be loud at startup rather than silently ignored on every
+    /// card.
     pub fn new(client: C, config: Config, media_dir: PathBuf) -> Result<App<C>> {
-        let highlighter = Highlighter::new(&config.default_code_language);
-        let theme = Theme::detect();
+        let theme = Theme::named(&config.theme, supports_truecolor())?;
+        let highlighter = Highlighter::new(&config.default_code_language, theme.syntax_theme);
         let classes = ClassMap::new(&theme, &config.styles)?;
         Ok(App {
             client,
@@ -284,6 +285,23 @@ mod tests {
         assert_eq!(rows[0].leaf, "Spanish");
         assert_eq!(rows[0].depth, 0);
         assert!(!rows[0].has_children);
+    }
+
+    #[test]
+    fn a_misspelled_theme_aborts_startup_and_names_the_valid_ones() {
+        let config = Config {
+            theme: "solarised".into(),
+            ..Config::default()
+        };
+        let client = FakeClient::new(vec![], vec![]);
+        let err = match App::new(client, config, PathBuf::new()) {
+            Ok(_) => panic!("a bad theme must not start the app"),
+            Err(e) => e.to_string(),
+        };
+        assert!(
+            err.contains("solarised") && err.contains("catppuccin"),
+            "{err}"
+        );
     }
 
     #[test]

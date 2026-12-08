@@ -1,14 +1,13 @@
+use crate::error::{Error, Result};
 use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier, Style};
 
-/// Every colour the interface and the card renderer draw with. One fixed dark
-/// palette: slate neutrals, a single indigo accent, and desaturated semantic
-/// colours that appear only where they mean something (grades, queue counts,
-/// type-answer diffs).
-///
-/// Backgrounds are `surface` / `raised` tints laid over whatever background the
-/// terminal already has, never a full-screen fill, so a transparent terminal
-/// and kitty graphics both keep working.
+/// Every colour the interface and the card renderer draw with, resolved from
+/// one named [`Palette`]. Dark themes lay `surface` / `raised` / `selected`
+/// tints over whatever background the terminal already has, never a
+/// full-screen fill, so a transparent terminal and kitty graphics both keep
+/// working. The light theme is the exception: ink on a dark terminal would be
+/// unreadable, so it carries a `canvas` that `ui::draw` paints first.
 #[derive(Debug, Clone)]
 pub struct Theme {
     pub cloze: Style,
@@ -19,9 +18,9 @@ pub struct Theme {
     pub type_good: Style,
     pub type_bad: Style,
     pub type_missed: Style,
-    /// Peach; section and inline labels (`section-label`, `term-label`, …).
+    /// Section and inline labels (`section-label`, `term-label`, …).
     pub label: Style,
-    /// Pink; `tip-label`, so tips read differently from ordinary sections.
+    /// `tip-label`, so tips read differently from ordinary sections.
     pub tip: Style,
     pub dim: Style,
     pub chip: Style,
@@ -44,13 +43,135 @@ pub struct Theme {
     pub keycap: Style,
     /// Background-only: panels (the card, the deck list, the summary).
     pub surface: Style,
-    /// Background-only: anything sitting on a panel (selected row, pills,
-    /// the type-in field, count chips).
+    /// Background-only: anything sitting on a panel (pills, the type-in
+    /// field, count chips).
     pub raised: Style,
+    /// Background-only: the selected picker row, one step above `raised`.
+    pub selected: Style,
+    /// Ink on paper for the whole screen, for themes that cannot rely on the
+    /// terminal's own colours. `None` leaves the terminal background alone.
+    pub canvas: Option<Style>,
+    /// Name of the built-in syntect theme that highlights code blocks on this
+    /// palette's panels.
+    pub syntax_theme: &'static str,
     /// Whether this palette is true RGB. Colours that do not come from the
     /// palette (syntax highlighting, `#rrggbb` style overrides, half-block
     /// images) are snapped by [`Theme::quantise`] when it is not.
     pub truecolor: bool,
+}
+
+type Rgb = (u8, u8, u8);
+
+/// One theme's colours as plain RGB. The roles are the ones the interface
+/// uses, so a theme is a table of values and the logic lives in one place.
+struct Palette {
+    /// `(background, ink)` when the theme paints the whole screen.
+    canvas: Option<(Rgb, Rgb)>,
+    /// Built-in syntect theme for code blocks; dark inks for a light canvas.
+    syntax_theme: &'static str,
+    surface: Rgb,
+    raised: Rgb,
+    selected: Rgb,
+    rule: Rgb,
+    dim: Rgb,
+    accent: Rgb,
+    /// The answer side's colour.
+    back: Rgb,
+    red: Rgb,
+    amber: Rgb,
+    green: Rgb,
+    /// The cool semantic colour: easy, and new cards in the queue counts.
+    blue: Rgb,
+    cloze: Rgb,
+    code: Rgb,
+    link: Rgb,
+    label: Rgb,
+    tip: Rgb,
+}
+
+/// Catppuccin Mocha. `surface` sits between base `#1e1e2e` and surface0,
+/// `raised` is surface0 and `selected` surface1.
+const CATPPUCCIN: Palette = Palette {
+    canvas: None,
+    syntax_theme: "base16-mocha.dark",
+    surface: (39, 40, 57),
+    raised: (49, 50, 68),
+    selected: (69, 71, 90),
+    rule: (69, 71, 90),
+    dim: (127, 132, 156),
+    accent: (203, 166, 247),
+    back: (148, 226, 213),
+    red: (243, 139, 168),
+    amber: (250, 179, 135),
+    green: (166, 227, 161),
+    blue: (137, 180, 250),
+    cloze: (137, 220, 235),
+    code: (249, 226, 175),
+    link: (180, 190, 254),
+    label: (250, 179, 135),
+    tip: (245, 194, 231),
+};
+
+/// Tokyo Night. Backgrounds and accents are the `--bg-*` and `--accent-*`
+/// tokens of the `word-skills/focused` card stylesheet; `dim`, `selected` and
+/// `label` are derived for legibility or have no token.
+const TOKYO_NIGHT: Palette = Palette {
+    canvas: None,
+    syntax_theme: "base16-ocean.dark",
+    surface: (36, 40, 59),
+    raised: (45, 51, 80),
+    selected: (59, 66, 97),
+    rule: (59, 66, 97),
+    dim: (115, 122, 162),
+    accent: (122, 162, 247),
+    back: (158, 206, 106),
+    red: (247, 118, 142),
+    amber: (224, 175, 104),
+    green: (158, 206, 106),
+    blue: (125, 207, 255),
+    cloze: (125, 207, 255),
+    code: (224, 175, 104),
+    link: (122, 162, 247),
+    label: (255, 158, 100),
+    tip: (187, 154, 247),
+};
+
+/// Paper. Canvas, ink, accent and blue are the `--paper-*` tokens of the
+/// `paper.css` card stylesheet (cream, warm ink, rust); the semantic colours
+/// (grades, queue counts, `dim`, `rule`) are darkened for contrast on cream
+/// and are not tokens. The one light theme.
+const PAPER: Palette = Palette {
+    canvas: Some(((251, 247, 240), (42, 39, 36))),
+    syntax_theme: "InspiredGitHub",
+    surface: (245, 239, 228),
+    raised: (230, 223, 206),
+    selected: (216, 207, 190),
+    rule: (207, 197, 176),
+    dim: (122, 113, 98),
+    accent: (138, 58, 44),
+    back: (44, 79, 110),
+    red: (168, 66, 58),
+    amber: (176, 118, 47),
+    green: (79, 122, 63),
+    blue: (47, 110, 150),
+    cloze: (44, 79, 110),
+    code: (122, 92, 30),
+    link: (44, 79, 110),
+    label: (164, 98, 79),
+    tip: (107, 77, 142),
+};
+
+/// Every built-in theme, the default first. `theme = "…"` accepts exactly
+/// these names, so a theme is one palette const and one row here.
+const THEMES: [(&str, &Palette); 3] = [
+    ("catppuccin", &CATPPUCCIN),
+    ("tokyo-night", &TOKYO_NIGHT),
+    ("paper", &PAPER),
+];
+
+/// The names `theme = "…"` accepts, the default first.
+pub fn theme_names() -> impl Iterator<Item = &'static str> {
+    THEMES.iter().map(|(name, _)| *name)
 }
 
 /// Nearest xterm-256 palette index for an RGB colour: the 6x6x6 cube or the
@@ -111,68 +232,73 @@ impl Theme {
         }
     }
 
-    /// The palette for this terminal: truecolor when it is advertised,
-    /// otherwise the same colours snapped to the 256-colour cube.
-    pub fn detect() -> Theme {
-        Theme::new(supports_truecolor())
+    /// The theme `name` (one of [`theme_names`]) for this terminal: true RGB
+    /// when `truecolor`, otherwise the same colours snapped to the 256-colour
+    /// cube. An unknown name is a config error that lists the valid ones.
+    pub fn named(name: &str, truecolor: bool) -> Result<Theme> {
+        let (_, palette) = THEMES
+            .iter()
+            .find(|(known, _)| *known == name)
+            .ok_or_else(|| {
+                Error::Config(format!(
+                    "unknown theme {name:?} (expected one of: {})",
+                    theme_names().collect::<Vec<_>>().join(", ")
+                ))
+            })?;
+        Ok(Theme::build(palette, truecolor))
     }
 
-    pub fn new(truecolor: bool) -> Theme {
-        let tone = |r: u8, g: u8, b: u8| -> Color {
+    fn build(p: &Palette, truecolor: bool) -> Theme {
+        let tone = |(r, g, b): Rgb| -> Color {
             if truecolor {
                 Color::Rgb(r, g, b)
             } else {
                 Color::Indexed(rgb_to_256(r, g, b))
             }
         };
-        let fg = |c: Color| Style::default().fg(c);
-
-        let surface = tone(28, 33, 48);
-        let raised = tone(40, 47, 66);
-        let rule = tone(58, 66, 88);
-        let dim = tone(122, 131, 152);
-        let accent = tone(124, 140, 248);
-        let teal = tone(95, 194, 180);
-        let red = tone(224, 122, 133);
-        let amber = tone(217, 163, 95);
-        let green = tone(111, 191, 142);
-        let blue = tone(107, 167, 224);
+        let fg = |c: Rgb| Style::default().fg(tone(c));
+        let bg = |c: Rgb| Style::default().bg(tone(c));
+        let bold = Modifier::BOLD;
 
         Theme {
-            cloze: fg(tone(127, 209, 224)).add_modifier(Modifier::BOLD),
-            code: fg(tone(217, 201, 143)),
-            link: fg(tone(126, 166, 240)).add_modifier(Modifier::UNDERLINED),
-            bold: Style::default().add_modifier(Modifier::BOLD),
+            cloze: fg(p.cloze).add_modifier(bold),
+            code: fg(p.code),
+            link: fg(p.link).add_modifier(Modifier::UNDERLINED),
+            bold: Style::default().add_modifier(bold),
             italic: Style::default().add_modifier(Modifier::ITALIC),
-            type_good: fg(green),
-            type_bad: fg(red),
-            type_missed: fg(amber).add_modifier(Modifier::UNDERLINED),
-            label: fg(tone(224, 169, 125)).add_modifier(Modifier::BOLD),
-            tip: fg(tone(217, 154, 196)).add_modifier(Modifier::BOLD),
-            dim: fg(dim),
-            chip: fg(dim),
-            rule: fg(rule),
-            accent: fg(accent),
-            state_front: fg(accent).add_modifier(Modifier::BOLD),
-            state_back: fg(teal).add_modifier(Modifier::BOLD),
-            grades: [fg(red), fg(amber), fg(green), fg(blue)],
-            queue_new: fg(blue),
-            queue_learn: fg(red),
-            queue_review: fg(green),
-            key: fg(accent).add_modifier(Modifier::BOLD),
-            keycap: fg(accent).bg(raised).add_modifier(Modifier::BOLD),
-            surface: Style::default().bg(surface),
-            raised: Style::default().bg(raised),
+            type_good: fg(p.green),
+            type_bad: fg(p.red),
+            type_missed: fg(p.amber).add_modifier(Modifier::UNDERLINED),
+            label: fg(p.label).add_modifier(bold),
+            tip: fg(p.tip).add_modifier(bold),
+            dim: fg(p.dim),
+            chip: fg(p.dim),
+            rule: fg(p.rule),
+            accent: fg(p.accent),
+            state_front: fg(p.accent).add_modifier(bold),
+            state_back: fg(p.back).add_modifier(bold),
+            grades: [fg(p.red), fg(p.amber), fg(p.green), fg(p.blue)],
+            queue_new: fg(p.blue),
+            queue_learn: fg(p.red),
+            queue_review: fg(p.green),
+            key: fg(p.accent).add_modifier(bold),
+            keycap: fg(p.accent).patch(bg(p.raised)).add_modifier(bold),
+            surface: bg(p.surface),
+            raised: bg(p.raised),
+            selected: bg(p.selected),
+            canvas: p.canvas.map(|(paper, ink)| fg(ink).patch(bg(paper))),
+            syntax_theme: p.syntax_theme,
             truecolor,
         }
     }
 }
 
 impl Default for Theme {
-    /// Truecolor, so anything built without an environment (tests, tools) is
-    /// deterministic. The app itself builds its theme with [`Theme::detect`].
+    /// Catppuccin Mocha in truecolor, so anything built without an
+    /// environment (tests, tools) is deterministic. The app builds its theme
+    /// with [`Theme::named`] from the config.
     fn default() -> Self {
-        Theme::new(true)
+        Theme::build(&CATPPUCCIN, true)
     }
 }
 
@@ -192,10 +318,8 @@ mod tests {
         assert_eq!(rgb_to_256(128, 128, 128), 244);
     }
 
-    #[test]
-    fn without_truecolor_no_palette_colour_is_rgb() {
-        let t = Theme::new(false);
-        let styles = [
+    fn palette_styles(t: &Theme) -> Vec<Style> {
+        let mut styles = vec![
             t.cloze,
             t.code,
             t.link,
@@ -217,16 +341,98 @@ mod tests {
             t.keycap,
             t.surface,
             t.raised,
-        ]
-        .into_iter()
-        .chain(t.grades);
-        for style in styles {
-            for c in [style.fg, style.bg].into_iter().flatten() {
-                assert!(
-                    matches!(c, Color::Indexed(_)),
-                    "{c:?} would be mis-rendered on a 256-colour terminal"
-                );
+            t.selected,
+        ];
+        styles.extend(t.grades);
+        styles.extend(t.canvas);
+        styles
+    }
+
+    #[test]
+    fn every_named_theme_builds_and_is_distinct() {
+        let accents: Vec<_> = theme_names()
+            .map(|name| {
+                let t = Theme::named(name, true).unwrap_or_else(|e| panic!("{name}: {e}"));
+                // A role left at `Style::default()` would silently inherit the
+                // terminal's colour: wrong on a themed canvas.
+                for (role, style) in [
+                    ("accent", t.accent),
+                    ("dim", t.dim),
+                    ("rule", t.rule),
+                    ("surface", t.surface),
+                    ("raised", t.raised),
+                    ("selected", t.selected),
+                ] {
+                    assert!(
+                        style.fg.is_some() || style.bg.is_some(),
+                        "{name}: {role} is unset"
+                    );
+                }
+                t.accent.fg
+            })
+            .collect();
+        let mut unique = accents.clone();
+        unique.dedup();
+        assert_eq!(unique.len(), accents.len(), "two themes share an accent");
+    }
+
+    #[test]
+    fn the_default_theme_is_catppuccin_mocha_with_a_mauve_accent() {
+        assert_eq!(Theme::default().accent.fg, Some(Color::Rgb(203, 166, 247)));
+        assert_eq!(
+            Theme::named("catppuccin", true).unwrap().accent,
+            Theme::default().accent
+        );
+    }
+
+    #[test]
+    fn an_unknown_theme_names_the_valid_ones() {
+        let err = Theme::named("solarized", true).unwrap_err().to_string();
+        assert!(err.contains("solarized"), "{err}");
+        for name in theme_names() {
+            assert!(err.contains(name), "{name} missing from: {err}");
+        }
+    }
+
+    #[test]
+    fn only_the_light_theme_paints_a_canvas() {
+        for name in theme_names() {
+            let t = Theme::named(name, true).unwrap();
+            assert_eq!(t.canvas.is_some(), name == "paper", "{name}");
+        }
+        // The canvas carries the ink colour too: text drawn without a colour
+        // of its own must be readable on it.
+        let canvas = Theme::named("paper", true).unwrap().canvas.unwrap();
+        assert!(canvas.fg.is_some() && canvas.bg.is_some());
+    }
+
+    #[test]
+    fn without_truecolor_no_palette_colour_is_rgb_in_any_theme() {
+        for name in theme_names() {
+            let t = Theme::named(name, false).unwrap();
+            for style in palette_styles(&t) {
+                for c in [style.fg, style.bg].into_iter().flatten() {
+                    assert!(
+                        matches!(c, Color::Indexed(_)),
+                        "{name}: {c:?} would be mis-rendered on a 256-colour terminal"
+                    );
+                }
             }
+        }
+    }
+
+    #[test]
+    fn every_theme_names_a_syntax_theme_that_exists() {
+        // `Highlighter` falls back to a default for an unknown name, which
+        // would hide a typo here: the code would just look like another
+        // theme's.
+        let known = syntect::highlighting::ThemeSet::load_defaults().themes;
+        for name in theme_names() {
+            let syntax = Theme::named(name, true).unwrap().syntax_theme;
+            assert!(
+                known.contains_key(syntax),
+                "{name}: no syntect theme {syntax:?}"
+            );
         }
     }
 
@@ -241,13 +447,15 @@ mod tests {
             buf
         };
         let mut buf = paint();
-        Theme::new(false).quantise(&mut buf);
+        Theme::named("catppuccin", false)
+            .unwrap()
+            .quantise(&mut buf);
         assert_eq!(buf[(0, 0)].fg, Color::Indexed(196));
         assert_eq!(buf[(0, 0)].bg, Color::Indexed(16));
         assert_eq!(buf[(1, 0)].fg, Color::Green, "named colours are not RGB");
 
         let mut buf = paint();
-        Theme::new(true).quantise(&mut buf);
+        Theme::named("catppuccin", true).unwrap().quantise(&mut buf);
         assert_eq!(buf[(0, 0)].fg, Color::Rgb(255, 0, 0));
     }
 }

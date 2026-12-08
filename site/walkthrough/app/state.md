@@ -19,7 +19,7 @@ covered separately in
 | `pub struct TypeAnswerState { field, expected, input, comparison, unsupported }` | per-card type-in-the-answer state |
 | `pub enum Screen { Picker { tree, selected }, Review { card, side, front, back, type_answer }, Done { reviewed, elapsed, grades }, Error { message } }` | the four top-level UI states |
 | `pub struct App<C: AnkiClient> { .. }` | the whole application; most fields private, several `pub` (see below) |
-| `pub fn App::new(client: C, config: Config, media_dir: PathBuf) -> Result<App<C>>` | constructs the app, builds the theme/class map from config |
+| `pub fn App::new(client: C, config: Config, media_dir: PathBuf) -> Result<App<C>>` | constructs the app, builds the theme, highlighter and class map from config |
 | `pub fn App::should_quit(&self) -> bool` | whether the event loop should exit |
 | `pub fn App::theme(&self) -> &Theme` | accessor for the resolved theme |
 | `pub fn App::config_keymap_action(&self, key: crossterm::event::KeyEvent) -> Option<Action>` | maps a raw key through the loaded keymap |
@@ -100,7 +100,9 @@ non-obvious invariants:
   root every time they back out of a card with `esc`.
 
 `App::new` is the one fallible constructor path: it builds the
-`Highlighter` and `ClassMap` from config up front, so a mistyped
+`Theme` first with `Theme::named(&config.theme, supports_truecolor())?`,
+then the `Highlighter` (with the theme's `syntax_theme`) and `ClassMap`
+from config up front, so a misspelled `theme` name or a mistyped
 `[styles.*]` colour in the user's TOML fails loudly at startup instead
 of silently doing nothing on every card drawn afterward. `screen` is
 initialized to a dummy `Screen::Done` — the comment `// replaced by
@@ -267,7 +269,10 @@ session clock and tree shape
 (`replay_on_the_error_screen_restarts`,
 `replay_tears_down_the_abandoned_card`,
 `retry_resets_the_session_clock_and_counters`,
-`retry_drops_the_abandoned_session_tree_shape`).
+`retry_drops_the_abandoned_session_tree_shape`). Construction itself has
+one: `a_misspelled_theme_aborts_startup_and_names_the_valid_ones` builds
+an `App` with `theme = "solarised"` and checks `App::new` fails with an
+error naming both the bad value and `catppuccin`.
 
 ## See also
 

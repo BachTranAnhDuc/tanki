@@ -28,7 +28,7 @@ flowchart LR
 
 Inbound, three modules name `render` and no others do. `app::state`
 drives it: `App::new` builds the three long-lived inputs
-(`Highlighter::new`, `Theme::detect`, `ClassMap::new`), `enter_front`
+(`Theme::named`, `Highlighter::new`, `ClassMap::new`), `enter_front`
 and `reveal` call `render_side` once per card side, and
 `build_type_answer` and `reveal` call into `typeans`. The `ui` module
 only consumes — `Theme` in `ui::chrome`, `ui::picker`, `ui::done`,
@@ -63,7 +63,7 @@ absence is the whole reason `RULE_SENTINEL` exists — see
 
 The payoff is testability. `render_side`'s own `#[cfg(test)]` module
 renders raw HTML fragments against a `Theme::default()`, an empty-override
-`ClassMap`, and a `Highlighter::new("JavaScript")`, and the `typeans`
+`ClassMap`, and a `Highlighter::new("JavaScript", "base16-ocean.dark")`, and the `typeans`
 tests call `parse_type_field` / `cloze_expected` / `compare` on plain
 `&str` — no `App`, no fake client, no AnkiConnect.
 
@@ -74,13 +74,13 @@ tests call `parse_type_field` / `cloze_expected` / `compare` on plain
 | `pub fn render_side(html: &str, theme: &Theme, hl: &crate::render::code::Highlighter, classes: &ClassMap) -> RenderedSide` | in | `src/render/html.rs` | the whole rendering entry point; infallible |
 | `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String>, pub audio: Vec<String> }` | out | `src/render/html.rs` | fully owned, so it can be parked in `Screen::Review` |
 | `pub const RULE_SENTINEL: &str = "\u{1}tanki-rule\u{1}"` | out | `src/render/class_style.rs` | two U+0001 bytes around a literal name — card text cannot collide with it |
-| `pub fn ClassMap::new(theme: &Theme, overrides: &BTreeMap<String, StyleOverride>) -> Result<ClassMap>` | in | `src/render/class_style.rs` | the module's only fallible entry point |
+| `pub fn ClassMap::new(theme: &Theme, overrides: &BTreeMap<String, StyleOverride>) -> Result<ClassMap>` | in | `src/render/class_style.rs` | fallible, like `Theme::named`; both run once at startup |
 | `pub fn ClassMap::rule_for(&self, class_attr: &str) -> Option<&ClassRule>` | within | `src/render/class_style.rs` | `walk` in `html.rs` is the only caller |
 | `pub struct ClassRule { pub hidden: bool, pub block: bool, pub rule: bool, pub inline: bool, pub uppercase: bool, pub style: Style, pub prefix: String, pub suffix: String }` | within | `src/render/class_style.rs` | `hidden` drops a subtree, `rule` emits `RULE_SENTINEL`, `inline` cancels a block-level tag's break |
 | `pub struct StyleOverride { fg, bold, italic, dim, underline, uppercase, prefix, suffix, hidden, block, inline }` | in | `src/render/class_style.rs` | every field `Option`; `#[serde(default, deny_unknown_fields)]` |
-| `pub fn Highlighter::new(default_language: &str) -> Highlighter` | in | `src/render/code.rs` | fed `Config::default_code_language`, `"JavaScript"` by default |
+| `pub fn Highlighter::new(default_language: &str, syntax_theme: &str) -> Highlighter` | in | `src/render/code.rs` | fed `Config::default_code_language` (`"JavaScript"` by default) and the active theme's `syntax_theme` |
 | `pub fn Highlighter::highlight(&self, code: &str, language: Option<&str>) -> Vec<Line<'static>>` | within | `src/render/code.rs` | `<pre>` only |
-| `pub struct Theme { … }`, `Theme::new(truecolor)`, `Theme::detect()`, `Theme::quantise`, `impl Default` | in | `src/render/theme.rs` | one flat struct of `Style` fields; one fixed palette, chosen at startup only between RGB and its xterm-256 quantisation (`Default` is truecolor); `ui::draw` calls `quantise` per frame to snap RGB the palette does not own (syntect, `#rrggbb` overrides) on a 256-colour terminal |
+| `pub struct Theme { … }`, `Theme::named(name, truecolor)`, `theme_names()`, `Theme::quantise`, `impl Default` | in | `src/render/theme.rs` | one flat struct of `Style` fields built from one of three compiled palettes (`catppuccin`, `tokyo-night`, `paper`), picked by `Config::theme` at startup and rendered either as RGB or its xterm-256 quantisation; `named` looks the name up in the private `THEMES` table and is fallible — an unknown name is `Error::Config`. `theme_names()` yields the accepted names, the default first. `Default` is Catppuccin Mocha in truecolor. `ui::draw` paints the theme's `canvas` (paper only) before each frame and calls `quantise` after it to snap RGB the palette does not own (syntect, `#rrggbb` overrides) on a 256-colour terminal |
 | `pub fn extract_images(html: &str) -> Vec<String>` / `pub fn extract_audio(html: &str) -> Vec<String>` | within | `src/render/media_refs.rs` | `render_side` is the only caller in `src`; both are re-exported from `render` |
 | `pub fn parse_type_field(html: &str) -> Option<(TypeField, String)>` | in | `src/render/typeans.rs` | returns the field plus the HTML with the first `[[type:…]]` token removed |
 | `pub struct TypeField { pub name: String, pub cloze: bool }` | out | `src/render/typeans.rs` | `cloze` is set by the optional `cloze:` capture group |
@@ -185,6 +185,7 @@ which callers reach as `typeans::…`.
 | Failure | Raised as | Handled where | User sees |
 |---|---|---|---|
 | `[styles."x"].fg` is neither a ratatui colour name nor `#rrggbb` | `Error::Config` from `StyleOverride::apply`, via `parse_color` returning `None` | propagates out of `ClassMap::new` → `App::new` → the `?` in `run::run` | tanki exits with status 1 before any screen is drawn; `main` prints nothing for it, unlike the preflight failures `run::run` reports itself — see [Startup](/flows/startup) |
+| `theme = "x"` names no built-in theme | `Error::Config` from `Theme::named`, listing `theme_names()` | propagates out of `App::new` → the `?` in `run::run` | tanki exits with status 1 before any screen is drawn, same path as a bad `[styles]` colour |
 | `[styles."x"]` carries an unknown key | serde error at `Config::load`, from `deny_unknown_fields` | earlier still — before `render` is involved at all | config load fails; see [Configuration](/guide/configuration) |
 | `[styles."x"]` names a class no template emits | not a failure | `ClassMap::new` appends a fresh `ClassRule` | nothing; the rule simply never matches |
 | an element's `class` matches no table entry | not a failure | `rule_for` → `None` | theme defaults; blocking decided by tag name alone |
@@ -194,8 +195,9 @@ which callers reach as `typeans::…`.
 | malformed or unbalanced card HTML | not a failure | html5ever error-corrects inside `Html::parse_fragment` | best-effort text; no error path exists to take |
 | an `[[type:…]]` token naming a field the note lacks, an unresolvable cloze ordinal, or no deletion at that ordinal | not a failure | `build_type_answer` in `src/app/state/typing.rs` sets `unsupported: Some(note)` | a dim note in place of the input strip, and that one card falls back to a plain reveal — see [Type answer](/flows/type-answer) |
 
-`ClassMap::new` is the module's only fallible entry point, and it runs
-once at startup. That is the design: a bad colour is loud immediately
+`Theme::named` and `ClassMap::new` are the module's only fallible entry
+points, and both run once at startup. That is the design: a bad theme name
+or colour is loud immediately
 rather than degrading one card in the middle of a session. Everything
 else in `render` degrades, because there is no useful way to report a
 per-card rendering surprise to someone mid-review. The general error
@@ -221,9 +223,11 @@ place in `render` that does not use a `LazyLock` static, unlike
 `CLOZE_RE` deliberately matching every ordinal so a per-ordinal pattern
 never has to rebuild its DFA per card.
 
-Constructed once, in `App::new`: `Highlighter::new` loads syntect's
-`SyntaxSet::load_defaults_newlines()` and `ThemeSet::load_defaults()`;
-`Theme::detect()` reads `COLORTERM` and builds its flat struct of `Style`s; `ClassMap::new`
+Constructed once, in `App::new`: `Theme::named` picks the configured
+palette, takes `supports_truecolor()` (which reads `COLORTERM`) and builds
+its flat struct of `Style`s; `Highlighter::new` loads syntect's
+`SyntaxSet::load_defaults_newlines()` and `ThemeSet::load_defaults()` and
+records the theme's `syntax_theme`; `ClassMap::new`
 builds a `Vec` pre-sized for 32 entries and applies the config
 overrides. These are the only caches in the module, and they are keyed
 on nothing — there is no memo of rendered sides, so re-entering a card
@@ -264,13 +268,21 @@ thread as the draw loop, at the redraw cadence described under
   position *is* precedence; put a specific class ahead of the general
   one it refines.
 - **Accept a new colour spelling.** `parse_color`, same file.
-- **Change the code colour scheme.** `Highlighter::highlight` in
-  [render/code.rs](/walkthrough/render/code) hardcodes
-  `base16-ocean.dark`; the default *language* is already configurable,
-  the theme is not.
-- **Add a theme slot.** A field on `Theme` plus its value in `Theme::new` in
+- **Change the code colour scheme.** Each palette's `syntax_theme` in
+  [render/theme.rs](/walkthrough/render/theme) names the bundled syntect
+  theme [render/code.rs](/walkthrough/render/code) colours with; keep
+  `every_theme_names_a_syntax_theme_that_exists` (an unknown name
+  silently falls back to `base16-ocean.dark`) and
+  `highlighted_code_is_readable_on_every_themes_panel` passing against
+  the palette's `surface`.
+- **Add a theme slot.** A field on `Theme`, a role on the private
+  `Palette` with a value in each of `CATPPUCCIN`, `TOKYO_NIGHT` and
+  `PAPER`, and its wiring in `Theme::build` in
   [render/theme.rs](/walkthrough/render/theme), then a `builtin` rule
   or a `walk` arm that reaches for it.
+- **Add a theme.** A new `Palette` const and one row for it in the
+  private `THEMES` table, same file; `Theme::named`, `theme_names()` and
+  the tests that iterate every theme pick it up from there.
 - **Change answer-diff semantics.** `compare` and `CompareOpts` in
   [render/typeans.rs](/walkthrough/render/typeans) for the comparison
   itself; `diff_spans` and `type_strip_lines` in

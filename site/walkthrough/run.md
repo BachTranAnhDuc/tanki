@@ -41,16 +41,22 @@ real HTTP — see [run.rs's tests](#tests) below.
    screen is torn down. Doing this after `EnterAlternateScreen` would
    mean the last thing printed to the *real* terminal is nothing
    useful.
-3. **`Picker::from_query_stdio()`**, also before the alternate screen.
-   This ratatui-image call queries the terminal (via stdio escape
-   sequences) to detect which graphics protocol it supports (Kitty,
-   iTerm2, Sixel, or none). It has to run while stdin/stdout are still
-   the user's real terminal in its normal mode — after
-   `EnterAlternateScreen` and raw mode the same query could interact
+3. **`detect_picker()`**, also before the alternate screen. It wraps
+   `Picker::from_query_stdio()`, the ratatui-image call that queries the
+   terminal (via stdio escape sequences) to detect which graphics protocol
+   it supports (Kitty, iTerm2, Sixel, or none). It has to run while
+   stdin/stdout are still the user's real terminal in its normal mode —
+   after `EnterAlternateScreen` and raw mode the same query could interact
    oddly with the alternate buffer. Failure here is not fatal:
    `.ok()` discards the error and `app.picker` is simply `None`,
    meaning images silently degrade to no rendering rather than
-   blocking startup.
+   blocking startup. One case needs care: a terminal that drops the
+   query (tmux without passthrough) makes `from_query_stdio` return a
+   half-block picker with no capabilities while its worker thread stays
+   blocked on stdin, and that thread later restores cooked mode over the
+   raw mode set in step 4. When the capability list is empty,
+   `detect_picker` therefore writes a DA1 query (`ESC [ c`, which tmux
+   answers) and sleeps 300 ms, so the thread finishes first.
 4. **Terminal setup**: `enable_raw_mode()` (so key presses arrive one
    at a time instead of line-buffered), then
    `execute!(stdout, EnterAlternateScreen)` (so tanki gets a private

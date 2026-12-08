@@ -30,7 +30,7 @@ sequenceDiagram
     R->>AC: version
     R->>AC: getMediaDirPath
     Note over R,AC: preflight() — the only failure in this flow<br/>that explains itself on stderr
-    R->>P: Picker::from_query_stdio().ok()
+    R->>P: detect_picker() — Picker::from_query_stdio().ok()
     Note over R,P: writes a query escape sequence to stdout and reads<br/>the reply from stdin — before the alt screen owns both
     R->>T: enable_raw_mode + EnterAlternateScreen + Terminal::new
     R->>R: std::panic::set_hook (restore, then the default hook)
@@ -54,10 +54,10 @@ sequenceDiagram
 | `HttpAnkiClient::new(config.anki_url.clone())` builds the one `ureq::Agent` | — | — | no `App` yet | — |
 | `preflight(&client)` asks `version` and rejects anything below 6 | — | `version` | no `App` yet | — |
 | `preflight` returns `client.media_dir()` | — | `getMediaDirPath` | no `App` yet | — |
-| `Picker::from_query_stdio().ok()` detects the terminal's graphics protocol | — | — | no `App` yet; the result is held as a local | — |
+| `detect_picker()` runs `Picker::from_query_stdio().ok()` to detect the terminal's graphics protocol; if the reply carried no capabilities it sends one DA1 query and waits 300 ms (see below) | — | — | no `App` yet; the result is held as a local | — |
 | `enable_raw_mode()`, `EnterAlternateScreen`, `Terminal::new(backend)` | — | — | no `App` yet | the alternate screen, still blank |
 | `std::panic::take_hook()` + `set_hook` | — | — | no `App` yet | — |
-| `App::new(client, config, media_dir)` builds `Highlighter`, `Theme::detect()` (truecolor or 256-colour, from `COLORTERM`), `ClassMap::new(&theme, &config.styles)?` and `AudioPlayer::new()` | — | — | the whole struct: `screen` is a placeholder `Screen::Done { reviewed: 0, elapsed: "", grades: [0; 4] }`, `started = Instant::now()`, `picker = None`, `image = None` | — |
+| `App::new(client, config, media_dir)` builds `Theme::named(&config.theme, supports_truecolor())?` (the configured palette, truecolor or 256-colour from `COLORTERM`), `Highlighter::new(&config.default_code_language, theme.syntax_theme)`, `ClassMap::new(&theme, &config.styles)?` and `AudioPlayer::new()` | — | — | the whole struct: `screen` is a placeholder `Screen::Done { reviewed: 0, elapsed: "", grades: [0; 4] }`, `started = Instant::now()`, `picker = None`, `image = None` | — |
 | `app.picker = picker` | — | — | `picker: Option<Picker>` | — |
 | `event_loop` calls `app.start()?` | — | `deckNamesAndIds` + `getDeckStats` | `screen = Screen::Picker { tree, selected: 0 }`, or `done_screen()` when the tree is empty | — |
 | `terminal.draw` renders one frame through `ui::draw` | — | — | none — `ui::draw` reads `App` and never mutates it | the first frame: the picker, or the summary |
@@ -108,8 +108,10 @@ The order is not incidental. Five constraints are load-bearing:
 | `preflight` | the POST does not complete | `Error::Unreachable(url)`; `run` prints `tanki: could not reach Anki at … (is Anki running with AnkiConnect?)` and `Start Anki (with the AnkiConnect add-on) and try again.`, then `main` exits **2** — the only exit code in the process other than 1 |
 | `preflight` | `version` returns below 6 | `Error::BadResponse("AnkiConnect version {v} < 6")`; the same two stderr lines (the branch prints for any preflight error), exit **1** |
 | `preflight` | any other AnkiConnect or parse failure | `Error::AnkiConnect` / `Error::BadResponse`; same two stderr lines, exit **1** |
-| `Picker::from_query_stdio()` | the query errors | **swallowed** by `.ok()` → `None`. Startup continues; images are simply never loaded |
+| `detect_picker()` | the query errors | **swallowed** by `.ok()` → `None`. Startup continues; images are simply never loaded |
+| `detect_picker()` | the terminal never answers (tmux without passthrough) | `from_query_stdio` returns a half-block picker with no capabilities, but its worker thread is still blocked on stdin and would later restore cooked mode over raw mode. `detect_picker` sends a DA1 query and sleeps 300 ms so the thread finishes first. A bare pty that answers nothing is not helped |
 | `enable_raw_mode`, `EnterAlternateScreen`, `Terminal::new` | any I/O failure | `Error::Io` through `?`; exit **1**. `?` returns from `run` above the teardown block, so whatever was already switched on stays on |
+| `App::new` | `theme` names no built-in theme | `Error::Config` from `Theme::named` — `unknown theme "<name>" (expected one of: catppuccin, tokyo-night, paper)` — through `?`; exit **1**, silently, with the same skipped teardown as the row below |
 | `App::new` | a `[styles]` table names a colour that cannot be parsed | `Error::Config` from `ClassMap::new` — `[styles."<class>"]: unknown colour "<value>" (expected a colour name or #rrggbb)` — through `?`; exit **1**, silently, and the same skipped teardown leaves the terminal in raw mode inside the alternate screen |
 | `app.start()` | `deck_stats` fails | propagates out of `event_loop`, is captured as `loop_result`, the terminal is restored, and `main` exits **1** (or **2** for `Unreachable`) — **without ever drawing `Screen::Error`** |
 
@@ -127,7 +129,7 @@ are the same call with two completely different user-visible outcomes.
 
 - **No config file at all.** `Config::load` matches
   `ErrorKind::NotFound` specifically and returns `Config::default()`:
-  `anki_url` `http://127.0.0.1:8765`, `autoplay` on,
+  `anki_url` `http://127.0.0.1:8765`, `theme` `catppuccin`, `autoplay` on,
   `default_code_language` `JavaScript`, `image_width_percent` 30, no
   `[styles]` overrides. Only a *present but broken* file is an error.
   See [Configuration](/guide/configuration).
@@ -168,6 +170,7 @@ In call order:
 - `preflight` in `src/run.rs`
 - `HttpAnkiClient::new` and `invoke` in `src/anki/client.rs`
 - `App::new` in `src/app/state/mod.rs`
+- `Theme::named` and `supports_truecolor` in `src/render/theme.rs`
 - `ClassMap::new` in `src/render/class_style.rs`
 - `event_loop` in `src/run.rs`
 - `App::start` in `src/app/state/mod.rs`

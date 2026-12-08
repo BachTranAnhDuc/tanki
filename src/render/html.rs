@@ -313,7 +313,7 @@ mod tests {
     use super::*;
 
     fn hl() -> crate::render::code::Highlighter {
-        crate::render::code::Highlighter::new("JavaScript")
+        crate::render::code::Highlighter::new("JavaScript", "base16-ocean.dark")
     }
 
     fn classes() -> ClassMap {

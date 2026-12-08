@@ -132,7 +132,7 @@ fn picker_row_line(
     }
     let line = Line::from(clamp_spans(spans, width));
     if selected {
-        line.style(theme.raised)
+        line.style(theme.selected)
     } else {
         line
     }
@@ -386,6 +386,22 @@ mod tests {
         assert!(
             !text.contains("\u{258e} All due"),
             "rail did not move:\n{text}"
+        );
+    }
+
+    #[test]
+    fn the_selected_row_gets_the_selected_tint_and_the_others_the_panel_tint() {
+        let mut a = app_with(vec![]);
+        let mut term = Terminal::new(TestBackend::new(80, 14)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let theme = a.theme().clone();
+        let buf = term.backend().buffer();
+        // Row 6 is `All due` (selected), row 8 the one deck row.
+        assert_eq!(buf[(30, 6)].bg, theme.selected.bg.unwrap());
+        assert_eq!(buf[(30, 8)].bg, theme.surface.bg.unwrap());
+        assert_ne!(
+            theme.selected.bg, theme.surface.bg,
+            "the selection would be invisible"
         );
     }
 

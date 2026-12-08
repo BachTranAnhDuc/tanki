@@ -50,7 +50,7 @@ flowchart TD
 | `All due` row | `draw_picker` | — | none | list item 0: the label `All due`, the three root-summed columns, then a blank line — one item, two lines, so `selected` still maps straight onto the item index |
 | Deck rows | `deck_row_line` per `DeckRow` | — | none | two cells of indent per `depth`, then `·` for a leaf, `▾` when `expanded`, `▸` when it has children and is closed; the leaf name goes bold when selected |
 | Count columns | `count_cols` inside `picker_row_line` | — | none | `new`, `learn`, `review` each formatted `{n:>5}` and coloured by queue, dimmed when zero; then a four-cell tick column carrying `✓` when the row's `due` is `0` |
-| Selection | `ListState::select(Some(selected))` | — | none | the selected row gets an accent `▎` rail, a `theme.raised` tint across the line and a bold name; `ListState` exists for the scrolling it owns on a large collection, not for the highlight |
+| Selection | `ListState::select(Some(selected))` | — | none | the selected row gets an accent `▎` rail, a `theme.selected` tint across the line and a bold name; `ListState` exists for the scrolling it owns on a large collection, not for the highlight |
 | Hints | `hint_line` | — | none | keycaps for `j/k move`, `space review`, `l/h open/close`, `q quit`; a hint that doesn't fit is dropped whole |
 
 ### Why two round-trips

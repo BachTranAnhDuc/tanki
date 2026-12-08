@@ -2,6 +2,12 @@
 anki_url = "http://127.0.0.1:8765"
 autoplay = true
 default_code_language = "JavaScript"
+# Colour theme: "catppuccin" (Mocha, the default), "tokyo-night", or "paper".
+# The dark themes only tint the card, deck list, pills and selected row over
+# your terminal's own background. "paper" is light and paints the whole screen.
+# Truecolor when COLORTERM advertises it, otherwise snapped to the nearest of
+# the 256 xterm colours. An unknown name stops tanki at startup.
+theme = "catppuccin"
 # Percent of the card row the image pane takes on a card with a picture; the
 # rest is card text. Clamped to 10..=60. Terminals with no graphics protocol
 # (including panes inside a multiplexer that does not forward one) fall back
@@ -61,7 +67,5 @@ ignore_whitespace = false  # true = trim and collapse whitespace before comparin
 # suffix = ") "
 
 # The interface's own colours — the `QUESTION` / `ANSWER` state, the queue
-# counts, the four grades — are compiled defaults and are not configurable.
-# They are a dark palette: truecolor when COLORTERM advertises it, otherwise
-# snapped to the nearest of the 256 xterm colours.
-# `[styles."<class>"]` reaches card HTML classes only.
+# counts, the four grades — come from `theme` above and are not configurable
+# one by one. `[styles."<class>"]` reaches card HTML classes only.

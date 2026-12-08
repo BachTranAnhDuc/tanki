@@ -8,6 +8,11 @@ use ratatui::Frame;
 
 pub fn draw<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>) {
     let area = frame.area();
+    // A light theme paints the whole screen first, so every cell it does not
+    // draw over is paper and ink rather than the terminal's own colours.
+    if let Some(canvas) = app.theme().canvas {
+        frame.render_widget(ratatui::widgets::Block::default().style(canvas), area);
+    }
     match &app.screen {
         Screen::Picker { .. } => draw_picker(frame, app, area),
         Screen::Review { .. } => draw_review(frame, app, area),
@@ -26,10 +31,39 @@ pub fn draw<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::fake::{app_with, some_card, some_type_card};
-    use crate::config::Action;
+    use crate::app::fake::{app_with, app_with_config, some_card, some_type_card};
+    use crate::config::{Action, Config};
     use ratatui::backend::TestBackend;
+    use ratatui::style::Color;
     use ratatui::Terminal;
+
+    fn corner_bg(theme: &str) -> (Color, Color) {
+        let mut a = app_with_config(
+            vec![some_card(1)],
+            Config {
+                theme: theme.into(),
+                ..Config::default()
+            },
+        );
+        let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let buf = term.backend().buffer();
+        // A cell no screen puts anything in: the far corner.
+        let cell = &buf[(99, 29)];
+        let canvas = a.theme().canvas.and_then(|c| c.bg).unwrap_or(Color::Reset);
+        (cell.bg, canvas)
+    }
+
+    #[test]
+    fn the_light_theme_paints_every_cell_and_the_dark_ones_leave_the_terminal_alone() {
+        let (bg, canvas) = corner_bg("paper");
+        assert_ne!(canvas, Color::Reset, "paper has no canvas colour");
+        assert_eq!(bg, canvas, "paper left a cell unpainted");
+        for dark in ["catppuccin", "tokyo-night"] {
+            let (bg, _) = corner_bg(dark);
+            assert_eq!(bg, Color::Reset, "{dark} painted the terminal's background");
+        }
+    }
 
     /// The layout code is a stack of `width - n` and `height - n` sums; a
     /// terminal smaller than any of them must degrade, not underflow.

@@ -84,13 +84,16 @@ caller rather than being logged and dropped.
 
 ## Invariants
 
-- **`Picker::from_query_stdio()` runs before `enable_raw_mode`.**
+- **`detect_picker()` (`Picker::from_query_stdio()`) runs before `enable_raw_mode`.**
   Protocol detection writes a query escape sequence to stdout and reads
   the terminal's reply. Doing it after raw mode and the alt screen
   switch would mean coordinating that exchange with a terminal already
   under ratatui's control. Its failure is deliberately non-fatal —
   `.ok()` discards the error, and a terminal without graphics support
-  just gets no image pane.
+  just gets no image pane. A terminal that drops the query leaves the
+  query's worker thread blocked on stdin; that thread would later
+  restore cooked mode over raw mode, so `detect_picker` wakes it with a
+  DA1 query and waits 300 ms before raw mode is turned on.
 - **`preflight` runs before any terminal mutation.** A misconfigured or
   absent Anki must never leave the shell in raw mode. On failure `run`
   prints two lines to stderr — the error and "Start Anki (with the
@@ -108,8 +111,8 @@ caller rather than being logged and dropped.
   of the loop still exits to a clean shell where its message is
   readable. Note the scope of that guarantee: it covers `event_loop`'s
   result only. The `?` on `App::new` sits between the alt-screen switch
-  and the loop, so the one error it can return (an unparseable
-  `[styles.*]` colour) returns from `run` without reaching the teardown
+  and the loop, so the two errors it can return (an unknown `theme`
+  name or an unparseable `[styles.*]` colour) return from `run` without reaching the teardown
   block. The panic hook does not fire either — nothing panicked.
 - **Only `KeyEventKind::Press` is acted on.** crossterm on Windows and
   under the kitty keyboard protocol also reports `Repeat` and `Release`.
@@ -144,8 +147,8 @@ caller rather than being logged and dropped.
 | Anki not running | `Error::Unreachable(url)` from `version()` | `run`'s `match preflight(&client)` arm | the error plus "Start Anki (with the AnkiConnect add-on) and try again.", exit **2** |
 | AnkiConnect older than 6 | `Error::BadResponse("AnkiConnect version {v} < 6")` | same arm | the version message, exit 1 |
 | `media_dir` round-trip fails | whatever `media_dir()` returns | same arm | same, exit 1 |
-| Graphics protocol detection fails | swallowed by `.ok()` | `run` | no image pane; nothing is reported |
-| Unparseable `[styles.*]` colour | `Error::Config` from `ClassMap::new` | `App::new(...)?` returns from `run` directly, after the alt screen has been entered and before the teardown block | nothing, and the alt screen is not restored; exit 1 |
+| Graphics protocol detection fails | swallowed by `.ok()` in `detect_picker` | `run` | no image pane; nothing is reported |
+| Unknown `theme` name, or unparseable `[styles.*]` colour | `Error::Config` from `Theme::named` or `ClassMap::new` | `App::new(...)?` returns from `run` directly, after the alt screen has been entered and before the teardown block | nothing, and the alt screen is not restored; exit 1 |
 | `app.start()` fails (initial `getDeckStats`) | any `Error` | `app.start()?` **propagates** — it is above the funnel | no error screen at all; teardown restores the shell, nothing is printed, exit 1 (2 for `Unreachable`) |
 | Any action error under `handle`/`type_key` | any `Error` | `event_loop`'s funnel: `app.screen = Screen::Error { message }` | the error panel, loop continues |
 | `terminal.draw`, `event::poll` or `event::read` fails | `Error::Io` via `?` | propagates out of `event_loop`, ends the loop | teardown runs, nothing is printed, exit 1 |

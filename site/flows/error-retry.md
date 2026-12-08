@@ -99,6 +99,7 @@ in a state that could show one.
 | `Config::load` — malformed `config.toml`, or no home directory | `Error::Config(_)`; a non-`NotFound` read error becomes `Error::Io` | `Config::load()?` on the first line of `run`, before raw mode is enabled | nothing drawn. The error reaches `main`, exit code `1`. A *missing* file is not a failure — it yields `Config::default()` |
 | `preflight` — Anki not running | `Error::Unreachable(url)` from `client.version()` | `run` prints `tanki: <error>` and a "Start Anki (with the AnkiConnect add-on) and try again." hint to stderr, then returns the error | stderr only, exit code **`2`** — the one variant `main` distinguishes, so a wrapper script can tell "Anki wasn't running" from everything else |
 | `preflight` — AnkiConnect older than 6, or `getMediaDirPath` failing | `Error::BadResponse("AnkiConnect version N < 6")`, or whatever `media_dir` raised | same stderr path in `run` | stderr only, exit code `1` |
+| `App::new` — a `theme` naming no built-in theme | `Error::Config` from `Theme::named`, worded `unknown theme "…" (expected one of: catppuccin, tokyo-night, paper)` | `App::new(...)?` in `run` | the same as the row below: nothing drawn, exit code `1`, the shell left in the alternate screen |
 | `App::new` — an unparseable `[styles.*]` colour | `Error::Config` from `ClassMap::new`, worded `unknown colour "…" (expected a colour name or #rrggbb)` and prefixed with the offending class | `App::new(...)?` in `run` | nothing drawn, exit code `1`. Note this `?` fires *after* `enable_raw_mode` and `EnterAlternateScreen` and returns past `run`'s restore calls — the mis-typed colour is loud, but the shell is left to `reset` |
 | `app.start()?` — the first `deck_stats` round-trip | any of the three AnkiConnect variants | `event_loop`'s own `?`, one line above the funnel | **no error screen.** The `Err` leaves `event_loop`, `run` restores the terminal, `main` exits `1`/`2`. Every failure after this line gets a screen and this one does not — [Error funnel](/architecture/overview#error-funnel) |
 | `gui_current_card` when the reviewer has no active card | AnkiConnect raises `Gui review is not currently active.`, matched on `msg.contains("review is not currently active")` | **swallowed** in `HttpAnkiClient::gui_current_card`, mapped to `Ok(None)` | nothing. `None` is the honest answer — no active card — and `advance_deck_or_finish` moves to the next deck or to `Done` |
@@ -166,7 +167,7 @@ In call order:
 - `Config::load` — `src/config.rs`
 - `run::preflight` and `run::run` (stderr hint, raw mode, panic hook,
   `App::new(...)?`, teardown ordering) — `src/run.rs`
-- `ClassMap::new` — `src/render/class_style.rs`
+- `Theme::named` — `src/render/theme.rs`; `ClassMap::new` — `src/render/class_style.rs`
 - `run::event_loop` — `is_ctrl_c`, `app.start()?`, and the
   `if let Err(e) = result` funnel — `src/run.rs`
 - `App::handle`'s `Done`/`Error` arm and `App::start` —
