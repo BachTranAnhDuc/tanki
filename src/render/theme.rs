@@ -89,13 +89,12 @@ struct Palette {
     tip: Rgb,
 }
 
-/// Catppuccin Mocha. `surface` is crust `#11111b`, darker than the terminal's
-/// own base `#1e1e2e` so panels recede into the page; `raised` is surface0
-/// and `selected` surface1.
+/// Catppuccin Mocha. `surface` sits between base `#1e1e2e` and surface0,
+/// `raised` is surface0 and `selected` surface1.
 const CATPPUCCIN: Palette = Palette {
     canvas: None,
     syntax_theme: "base16-mocha.dark",
-    surface: (17, 17, 27),
+    surface: (39, 40, 57),
     raised: (49, 50, 68),
     selected: (69, 71, 90),
     rule: (69, 71, 90),

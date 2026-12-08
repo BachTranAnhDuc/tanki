@@ -32,7 +32,7 @@ side's colour), `red`, `amber`, `green`, `blue`, `cloze`, `code`, `link`,
 `syntax_theme` name. Three `const` tables fill it in:
 
 - `CATPPUCCIN` — Catppuccin Mocha: mauve `#cba6f7` accent, teal answer
-  side; `surface` is crust `#11111b`, darker than the terminal's own base,
+  side; `surface` sits between base `#1e1e2e` and surface0,
   `raised` is surface0, `selected` surface1. Code blocks
   use syntect's `base16-mocha.dark`.
 - `TOKYO_NIGHT` — the `--bg-*` and `--accent-*` tokens of the anki-awesome
