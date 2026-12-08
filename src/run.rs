@@ -13,8 +13,36 @@ use crossterm::terminal::{
 use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
 use ratatui_image::picker::Picker;
+use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
+
+/// Asks the terminal which graphics protocol it speaks.
+///
+/// `Picker::from_query_stdio` runs its query on a worker thread and, on a
+/// timeout, quietly returns a half-block picker with no capabilities -- while
+/// the thread stays blocked reading stdin. The next byte to arrive wakes it,
+/// it finds nobody listening, and it exits, restoring the terminal modes it
+/// saved, i.e. cooked mode, over the raw mode this program switches on straight
+/// afterwards. So plain keys stop reaching the app (and the first one is
+/// eaten). A terminal that drops the query does this: tmux without
+/// passthrough.
+///
+/// An answered query always reports at least one capability, so an empty list
+/// means a thread may be stranded. Any reply wakes it, so this asks for one the
+/// terminal always gives (primary device attributes, which tmux answers itself)
+/// and lets the thread finish and restore the terminal *before* raw mode is
+/// turned on. A bare pty that answers nothing is not helped.
+fn detect_picker() -> Option<Picker> {
+    let picker = Picker::from_query_stdio().ok()?;
+    if picker.capabilities().is_empty() {
+        let mut out = std::io::stdout();
+        let _ = out.write_all(b"\x1b[c");
+        let _ = out.flush();
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    Some(picker)
+}
 
 pub fn preflight<C: AnkiClient>(client: &C) -> Result<PathBuf> {
     let v = client.version()?;
@@ -38,7 +66,7 @@ pub fn run() -> Result<()> {
     };
 
     // Detect the terminal graphics protocol before entering the alt screen.
-    let picker = Picker::from_query_stdio().ok();
+    let picker = detect_picker();
 
     enable_raw_mode()?;
     let mut stdout = std::io::stdout();
