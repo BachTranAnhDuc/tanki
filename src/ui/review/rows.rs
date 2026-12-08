@@ -8,6 +8,7 @@ use crate::ui::chrome::{queue_chips, split_row, PANEL_LEFT, RAIL};
 use crate::ui::text::{cell_width, clamp_spans, cut_to_cells, progress_cells};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
+use std::collections::HashSet;
 
 /// Header row: the card's deck as a breadcrumb on the left, Anki's three queue
 /// counts on the right as raised chips. The counts are a fixed-width fact, so
@@ -213,31 +214,45 @@ pub(super) fn compact_line(
     Line::from(clamp_spans(spans, width))
 }
 
-/// The question, reduced to one dim line to head the answer. The first line
-/// carrying any text wins: rendered HTML routinely opens with a blank line,
-/// and a blank recap would read as the question having been thrown away.
-pub(super) fn recap_line(front: &Text<'static>, width: u16, theme: &Theme) -> Line<'static> {
+/// The question, reduced to one dim line to head the answer: the first line
+/// carrying any text that the answer does not already show.
+///
+/// Rendered HTML routinely opens with a blank line, and a blank recap would
+/// read as the question having been thrown away. Many templates also open
+/// *both* sides with the same chip header or title; recapping it directly
+/// above an answer that starts with it would print it twice, so a question
+/// line the back already repeats is not a recap -- the next one, the
+/// sentence the answer fills in, is. `None` when the answer repeats every line
+/// of the question, which is then already on screen.
+pub(super) fn recap_line(
+    front: &Text<'static>,
+    back: &Text<'static>,
+    width: u16,
+    theme: &Theme,
+) -> Option<Line<'static>> {
+    let plain = |l: &Line<'static>| -> String {
+        l.spans
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect::<String>()
+            .trim()
+            .to_string()
+    };
+    let shown: HashSet<String> = back.lines.iter().map(plain).collect();
     let text = front
         .lines
         .iter()
-        .map(|l| {
-            l.spans
-                .iter()
-                .map(|s| s.content.as_ref())
-                .collect::<String>()
-        })
-        .find(|s| !s.trim().is_empty())
-        .unwrap_or_default();
-    let text = text.trim();
+        .map(plain)
+        .find(|s| !s.is_empty() && !shown.contains(s))?;
     let width = width as usize;
-    let out = if cell_width(text) <= width {
-        text.to_string()
+    let out = if cell_width(&text) <= width {
+        text
     } else if width >= 3 {
-        format!("{} \u{2026}", cut_to_cells(text, width - 2))
+        format!("{} \u{2026}", cut_to_cells(&text, width - 2))
     } else {
-        cut_to_cells(text, width)
+        cut_to_cells(&text, width)
     };
-    Line::from(Span::styled(out, theme.dim))
+    Some(Line::from(Span::styled(out, theme.dim)))
 }
 
 /// Splits a `::`-qualified deck path into breadcrumb segments, flagging the
@@ -335,12 +350,15 @@ pub(super) fn grade_pills(
         return vec![Line::default(); PILL_ROWS as usize];
     }
     let width = width as usize;
-    let pill_w = width.saturating_sub(GAP * (n - 1)) / n;
-    let used = pill_w * n + GAP * (n - 1);
-    let lead = (width - used) / 2;
+    // Every cell of `width` belongs to a pill or a gap, so the row stands
+    // flush with the card above it on both edges. The cells a whole division
+    // leaves over go to the first pills, one each.
+    let room = width.saturating_sub(GAP * (n - 1));
+    let (base, extra) = (room / n, room % n);
+    let pill_w = |i: usize| base + usize::from(i < extra);
     (0..PILL_ROWS as usize)
         .map(|row| {
-            let mut spans = vec![Span::raw(" ".repeat(lead))];
+            let mut spans = Vec::new();
             for i in 0..n {
                 if i > 0 {
                     spans.push(Span::raw(" ".repeat(GAP)));
@@ -358,7 +376,7 @@ pub(super) fn grade_pills(
                         .unwrap_or_default(),
                     _ => Vec::new(),
                 };
-                spans.extend(pill_row(content, grade, pill_w, theme));
+                spans.extend(pill_row(content, grade, pill_w(i), theme));
             }
             Line::from(spans)
         })
@@ -641,6 +659,48 @@ mod tests {
         assert_eq!(text, "\u{2500}".repeat(20));
     }
 
+    fn text_of(lines: &[&str]) -> Text<'static> {
+        Text::from(
+            lines
+                .iter()
+                .map(|l| Line::from(l.to_string()))
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    fn line_text(line: &Line<'_>) -> String {
+        line.spans.iter().map(|s| s.content.as_ref()).collect()
+    }
+
+    #[test]
+    fn the_recap_skips_a_header_the_answer_repeats_and_keeps_the_question() {
+        // Templates open both sides with the same chip header; recapping it
+        // above an answer that starts with it says the title twice.
+        let theme = Theme::default();
+        let front = text_of(&["[3.2] [Reactions]", "", "I was [...] by this."]);
+        let back = text_of(&["[3.2] [Reactions]", "I was bored by this."]);
+        let recap = recap_line(&front, &back, 80, &theme).expect("the blanked sentence recaps");
+        assert_eq!(line_text(&recap), "I was [...] by this.");
+    }
+
+    #[test]
+    fn the_recap_is_dropped_when_the_answer_repeats_every_question_line() {
+        let theme = Theme::default();
+        let front = text_of(&["HEADER", "What is it?"]);
+        let back = text_of(&["  HEADER", "What is it?", "An answer."]);
+        assert!(recap_line(&front, &back, 80, &theme).is_none());
+    }
+
+    #[test]
+    fn the_recap_still_truncates_a_long_question_to_its_width() {
+        let theme = Theme::default();
+        let front = text_of(&["a question that is much longer than the room it has"]);
+        let back = text_of(&["an answer"]);
+        let recap = recap_line(&front, &back, 20, &theme).unwrap();
+        assert!(recap.width() <= 20, "{} cells", recap.width());
+        assert!(line_text(&recap).ends_with('\u{2026}'));
+    }
+
     #[test]
     fn grade_pills_fill_the_width_and_carry_label_over_interval() {
         let theme = Theme::default();
@@ -656,10 +716,9 @@ mod tests {
                 .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
                 .collect();
             for (row, line) in rows.iter().enumerate() {
-                assert!(
-                    line.width() <= width as usize,
-                    "row {row} overflows {width}"
-                );
+                // Flush with the card above it on both edges: a row that
+                // stops short reads as misaligned with the panel.
+                assert_eq!(line.width(), width as usize, "row {row} at {width}");
             }
             for label in ["AGAIN", "HARD", "GOOD", "EASY"] {
                 assert!(

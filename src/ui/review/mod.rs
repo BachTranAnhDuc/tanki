@@ -220,9 +220,11 @@ pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, ar
     let mut lines = Vec::with_capacity(body_text.lines.len() + 2);
     if let Some(question) = &front_text {
         // Revealing used to throw the question away; a dim recap and a rule
-        // keep it above the answer.
-        lines.push(recap_line(question, body.width, &theme));
-        lines.push(Line::from(Span::styled(RULE_SENTINEL, theme.rule)));
+        // keep it above the answer -- unless the answer already shows it.
+        if let Some(recap) = recap_line(question, &body_text, body.width, &theme) {
+            lines.push(recap);
+            lines.push(Line::from(Span::styled(RULE_SENTINEL, theme.rule)));
+        }
     }
     lines.extend(body_text.lines);
     frame.render_widget(
@@ -429,6 +431,34 @@ mod tests {
             "the card does not start on the row under the merged one: {:?}",
             buffer_row(&term, 1)
         );
+    }
+
+    #[test]
+    fn the_back_draws_a_header_shared_with_the_front_only_once() {
+        // Cloze Vocab, Oxford Grammar and Phrasal Verbs open both sides with
+        // the same chip header. The dim recap used to print it, and the back
+        // body then printed it again right under the rule.
+        let mut card = some_card(1).unwrap();
+        card.question = "<p>1A HEADER</p><p>It was [...] food.</p>".into();
+        card.answer = "<p>1A HEADER</p><p>It was rotten food.</p>".into();
+        let mut a = app_with(vec![Some(card)]);
+        a.handle(Action::ScrollDown).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        a.handle(Action::Reveal).unwrap();
+        let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        term.draw(|f| draw(f, &mut a)).unwrap();
+        let text = buffer_text(&term);
+        assert_eq!(
+            text.matches("1A HEADER").count(),
+            1,
+            "title repeated:\n{text}"
+        );
+        // The question is still recapped: the blanked sentence, not the header.
+        assert!(
+            text.contains("It was [...] food."),
+            "question lost:\n{text}"
+        );
+        assert!(text.contains("It was rotten food."), "answer lost:\n{text}");
     }
 
     #[test]
