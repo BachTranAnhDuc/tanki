@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::config::Action;
 use crate::config::Config;
 use crate::error::{Error, Result};
+use crate::render::omarchy;
 use crate::ui::draw;
 use crossterm::event::{self, Event};
 use crossterm::execute;
@@ -82,7 +83,7 @@ pub fn run() -> Result<()> {
         default_hook(info);
     }));
 
-    let mut app = App::new(client, config, media_dir)?;
+    let mut app = App::with_omarchy(client, config, media_dir, omarchy::current_dir())?;
     app.picker = picker;
     let loop_result = event_loop(&mut terminal, &mut app);
 
@@ -105,6 +106,14 @@ fn event_loop(
 ) -> Result<()> {
     app.start()?;
     loop {
+        // Omarchy retints the terminal itself when you switch themes; this
+        // retints the interface to match, within one 200ms poll below. The
+        // card already on screen keeps its text colours until the next card.
+        if let Err(e) = app.refresh_theme() {
+            app.screen = crate::app::Screen::Error {
+                message: e.to_string(),
+            };
+        }
         terminal.draw(|f| draw(f, app))?;
         if event::poll(Duration::from_millis(200))? {
             if let Event::Key(key) = event::read()? {

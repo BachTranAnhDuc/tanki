@@ -20,7 +20,8 @@ data out, with no `App`, no `AnkiClient`, no I/O.
 | `pub use code::Highlighter;` | code highlighter, re-exported |
 | `pub use html::{render_side, RenderedSide};` | the renderer entry point and its output type |
 | `pub use media_refs::{extract_audio, extract_images};` | media-filename extractors |
-| `pub use theme::{supports_truecolor, theme_names, Theme};` | the theme struct, the `COLORTERM` probe `App::new` passes to `Theme::named`, and the accepted theme names |
+| `pub use theme::{supports_truecolor, theme_names, Theme};` | the theme struct, the `COLORTERM` probe `App` passes to `ThemeSource::new`, and the accepted palette names |
+| `pub use source::ThemeSource;` | turns the config's `theme` into a `Theme` and, for `omarchy`, follows Omarchy's selected theme (`src/render/source.rs`; Omarchy's state is read by `src/render/omarchy.rs`) |
 | `pub use typeans::{CompareOpts, DiffKind, DiffSpan, TypeComparison, TypeField};` | type-answer types |
 
 ## Internal walkthrough

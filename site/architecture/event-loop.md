@@ -24,10 +24,11 @@ sequenceDiagram
     Note over R,P: protocol detection writes an escape<br/>sequence and reads the reply — must<br/>happen before raw mode
     R->>T: enable_raw_mode / EnterAlternateScreen
     R->>R: install panic hook
-    R->>A: App#58;#58;new(client, config, media_dir)
+    R->>A: App#58;#58;with_omarchy(client, config, media_dir, omarchy dir)
     R->>A: app.picker = picker
     R->>A: app.start() — propagates on error
     loop event_loop
+        R->>A: app.refresh_theme() — follows an Omarchy theme switch
         R->>T: terminal.draw → ui#58;#58;draw(f, app)
         T-->>R: event#58;#58;poll(200ms)
         T-->>R: event#58;#58;read() — Press only
@@ -49,14 +50,14 @@ private to the module.
 
 **Outbound.** `run` depends on `config` (`Config::load`, `Action`),
 `anki` (the `AnkiClient` trait and `HttpAnkiClient`), `app`
-(`App::new`, `App::start`, `App::handle`, `App::type_key`,
+(`App::with_omarchy`, `App::refresh_theme`, `App::start`, `App::handle`, `App::type_key`,
 `App::is_typing`, `App::config_keymap_action`, `App::should_quit`,
 and a direct write to `app.screen`), `ui` (`draw`), `error`, plus
 crossterm, ratatui and `ratatui_image::picker::Picker`.
 
 **Negative boundary.** `run` knows nothing about card content. It never
 sees HTML, a `CurrentCard`, a `RenderedSide`, a deck name or an image;
-it does not import `render` or `media`. Its only AnkiConnect calls are
+it imports nothing from `render` but `omarchy::current_dir`, which says where to look for Omarchy's selected theme, and nothing from `media`. Its only AnkiConnect calls are
 the two in `preflight` — `version` and `media_dir` — and both happen
 before the terminal is touched. Every other round-trip is made by `app`
 underneath `handle`.
@@ -73,8 +74,8 @@ caller rather than being logged and dropped.
 | Type | Direction | Defined in | Note |
 |---|---|---|---|
 | `pub fn preflight<C: AnkiClient>(client: &C) -> Result<PathBuf>` | `run` → `anki` → `run` | `src/run.rs` | generic over the client, so the tests call it with `FakeClient`; returns Anki's `collection.media` path |
-| `Config` | `config` → `run` → `app` | `src/config.rs` | `run` reads exactly one field, `anki_url`, then moves the whole thing into `App::new` |
-| `HttpAnkiClient` | `run` → `app` | `src/anki/client.rs` | constructed here, moved into `App::new`; `run` holds no client afterwards |
+| `Config` | `config` → `run` → `app` | `src/config.rs` | `run` reads exactly one field, `anki_url`, then moves the whole thing into `App::with_omarchy` |
+| `HttpAnkiClient` | `run` → `app` | `src/anki/client.rs` | constructed here, moved into `App::with_omarchy`; `run` holds no client afterwards |
 | `crossterm::event::KeyEvent` | terminal → `run` | crossterm | reaches `app` unresolved in the typing branch (`type_key(key)`), resolved in the action branch |
 | `Option<Action>` | `app` → `run` | `src/config.rs` | via `app.config_keymap_action(key)`, which forwards to `Config::keys.action_for`; `run` has no `Config` of its own by then |
 | `App<HttpAnkiClient>` | `run` owns it | `src/app/state/mod.rs` | `event_loop` is monomorphised on the concrete client, unlike `App<C>` itself — the trait's purpose is `FakeClient` in `app`'s tests, not a second production client |
@@ -148,7 +149,7 @@ caller rather than being logged and dropped.
 | AnkiConnect older than 6 | `Error::BadResponse("AnkiConnect version {v} < 6")` | same arm | the version message, exit 1 |
 | `media_dir` round-trip fails | whatever `media_dir()` returns | same arm | same, exit 1 |
 | Graphics protocol detection fails | swallowed by `.ok()` in `detect_picker` | `run` | no image pane; nothing is reported |
-| Unknown `theme` name, or unparseable `[styles.*]` colour | `Error::Config` from `Theme::named` or `ClassMap::new` | `App::new(...)?` returns from `run` directly, after the alt screen has been entered and before the teardown block | nothing, and the alt screen is not restored; exit 1 |
+| Unknown `theme` name, or unparseable `[styles.*]` colour | `Error::Config` from `ThemeSource::new` or `ClassMap::new` | `App::with_omarchy(...)?` returns from `run` directly, after the alt screen has been entered and before the teardown block | nothing, and the alt screen is not restored; exit 1 |
 | `app.start()` fails (initial `getDeckStats`) | any `Error` | `app.start()?` **propagates** — it is above the funnel | no error screen at all; teardown restores the shell, nothing is printed, exit 1 (2 for `Unreachable`) |
 | Any action error under `handle`/`type_key` | any `Error` | `event_loop`'s funnel: `app.screen = Screen::Error { message }` | the error panel, loop continues |
 | `terminal.draw`, `event::poll` or `event::read` fails | `Error::Io` via `?` | propagates out of `event_loop`, ends the loop | teardown runs, nothing is printed, exit 1 |

@@ -60,7 +60,8 @@ pub mod ui;
 - [`theme.rs`](/walkthrough/render/theme) — the interface's own
   colours (queue counts, grades, question/answer states, panel tints)
   from one of three named palettes (`catppuccin`, `tokyo-night`,
-  `paper`), truecolor or snapped to 256 colours.
+  `kanagawa`), truecolor or snapped to 256 colours; `source.rs` and
+  `omarchy.rs` pick the palette, following the Omarchy desktop's theme.
 - [`typeans.rs`](/walkthrough/render/typeans) — expected-answer
   extraction and the type-in-the-answer diff.
 - [`media_refs.rs`](/walkthrough/render/media-refs) — extracting image

@@ -222,7 +222,7 @@ key means — it receives an `Action`.
 
 | Failure | Raised as | Handled where | User sees |
 |---|---|---|---|
-| `theme` names no built-in theme | `Err` from `Theme::named` | `App::new`, before anything else is built | the process exits with a message listing the valid names |
+| `theme` names no built-in theme | `Err` from `ThemeSource::new` | `App::new`, before anything else is built | the process exits with a message listing the valid names |
 | `[styles.*]` names an unparseable colour | `Err` from `ClassMap::new` | `App::new` — its other failure path | the process exits with the message; a mis-typed theme colour is loud once at startup instead of silently ignored on every card |
 | `deck_stats` fails in `start` | `Err` from `AnkiClient` | propagated out of `App::start`; `app.start()?` in `run::event_loop` returns *before* the loop | the error printed on exit, never an error screen — see [Error funnel](/architecture/overview#error-funnel) |
 | `deck_stats` fails in `return_to_picker` | `Err` | returned from `App::handle` | `Screen::Error { message }`, assigned by `run::event_loop` |
@@ -273,9 +273,11 @@ costs at the process level. What this module adds:
   `Vec<DeckRow>`; `Collapse`'s parent re-anchor flattens a second time
   because the indices shifted. Nothing is cached — the tree is tens of
   rows, and a stale row list would be a correctness bug.
-- **Once per process.** `Theme::named`, `Highlighter::new` and
-  `ClassMap::new` are built in `App::new` and reused for every
-  `render_side` call for the rest of the run; `picker` is probed once
+- **Once per process, bar a theme switch.** The `Theme`, `Highlighter` and
+  `ClassMap` are built in `App::new` and reused for every
+  `render_side` call for the rest of the run, except that with
+  `theme = "omarchy"` `refresh_theme` rebuilds all three together when
+  Omarchy switches theme; `picker` is probed once
   in `run` before raw mode. The `cardsInfo` round-trip is the one call
   gated behind laziness: `build_type_answer` takes `ord` as an
   `impl FnOnce`, evaluated only for cloze type-in cards, which

@@ -33,8 +33,9 @@ pub struct TypeConfig {
 #[serde(default)]
 pub struct Config {
     pub anki_url: String,
-    /// Which built-in colour theme to draw with: one of
-    /// `render::theme_names`. An unknown name is a startup error.
+    /// Which colour theme to draw with: `omarchy` (the default) follows the
+    /// theme Omarchy has selected, or one of `render::theme_names` pins it.
+    /// An unknown name is a startup error.
     pub theme: String,
     pub autoplay: bool,
     pub default_code_language: String,
@@ -57,7 +58,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             anki_url: "http://127.0.0.1:8765".to_string(),
-            theme: "catppuccin".to_string(),
+            theme: crate::render::source::AUTO.to_string(),
             autoplay: true,
             default_code_language: "JavaScript".to_string(),
             keys: Keymap::default(),
@@ -225,10 +226,10 @@ mod tests {
     }
 
     #[test]
-    fn theme_defaults_to_catppuccin_and_reads_from_toml() {
-        assert_eq!(Config::default().theme, "catppuccin");
-        let c: Config = toml::from_str("theme = \"paper\"").unwrap();
-        assert_eq!(c.theme, "paper");
+    fn theme_defaults_to_following_omarchy_and_reads_a_name_from_toml() {
+        assert_eq!(Config::default().theme, "omarchy");
+        let c: Config = toml::from_str("theme = \"kanagawa\"").unwrap();
+        assert_eq!(c.theme, "kanagawa");
     }
 
     #[test]

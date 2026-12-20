@@ -2,12 +2,14 @@
 anki_url = "http://127.0.0.1:8765"
 autoplay = true
 default_code_language = "JavaScript"
-# Colour theme: "catppuccin" (Mocha, the default), "tokyo-night", or "paper".
-# The dark themes only tint the card, deck list, pills and selected row over
-# your terminal's own background. "paper" is light and paints the whole screen.
+# Colour theme: "omarchy" (the default) follows the theme Omarchy has selected
+# (catppuccin, tokyo-night or kanagawa; catppuccin on any other), or name one:
+# "catppuccin" (Mocha), "tokyo-night" or "kanagawa".
+# The themes only tint the card, deck list, pills and selected row over your
+# terminal's own background.
 # Truecolor when COLORTERM advertises it, otherwise snapped to the nearest of
 # the 256 xterm colours. An unknown name stops tanki at startup.
-theme = "catppuccin"
+theme = "omarchy"
 # Percent of the card row the image pane takes on a card with a picture; the
 # rest is card text. Clamped to 10..=60. Terminals with no graphics protocol
 # (including panes inside a multiplexer that does not forward one) fall back

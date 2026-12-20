@@ -26,7 +26,8 @@ with a dim note and an ordinary reveal.
   `Ctrl-C`, tested first. See
   [Event loop](/architecture/event-loop).
 - The three render inputs (`Theme`, `ClassMap`, `Highlighter`) were
-  built once in `App::new` — see
+  built in `App::new` (and are rebuilt together if Omarchy switches theme,
+  which does not touch a card already on screen) — see
   [Rendering pipeline](/architecture/rendering-pipeline).
 
 ## Sequence

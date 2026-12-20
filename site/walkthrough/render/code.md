@@ -31,10 +31,10 @@ class, via `html.rs`'s `language_from_class`) against
 `Config::default_code_language`, "JavaScript" by default; if even that
 somehow fails, fall back to `find_syntax_plain_text()`, which can never
 fail. The colour scheme is the bundled syntect theme named by
-`syntax_theme`, which `App::new` takes from the active
+`syntax_theme`, which `App` takes from the active
 [Theme](/walkthrough/render/theme)'s `syntax_theme`: `base16-mocha.dark` for
-`catppuccin`, `base16-ocean.dark` for `tokyo-night`, `InspiredGitHub` for
-`paper` (a dark scheme's pale inks would vanish on its cream panels). There
+`catppuccin`, `base16-ocean.dark` for `tokyo-night`, `base16-eighties.dark`
+for `kanagawa` (the nearest bundled scheme; there is no Kanagawa one). There
 is no separate config knob for it — picking the tanki `theme` picks it — and
 a name missing from the theme set falls back to `base16-ocean.dark`. The actual highlighting loop
 splits `code` on `split_inclusive('\n')` (keeping newlines attached, since

@@ -106,11 +106,11 @@ itself; nothing else in the program holds state between iterations.
 | Field | Owns | What its drop or replacement means |
 |---|---|---|
 | `client: C` | the `ureq::Agent` and the AnkiConnect URL | one agent per process; connection reuse across the session |
-| `config: Config` | the parsed `config.toml`, including `keys` | read-only after `App::new`; there is no reload path |
+| `config: Config` | the parsed `config.toml`, including `keys` | read-only after `App::new`; there is no reload path (a theme switch in Omarchy is followed through `ThemeSource`, not by re-reading it) |
 | `media_dir: PathBuf` | Anki's media directory, from `getMediaDirPath` during preflight | every image and audio filename in card HTML is resolved against it |
-| `theme: Theme` | the base style table | `Theme::named(&config.theme, supports_truecolor())`, built once and first — the configured palette (`catppuccin`, `tokyo-night` or `paper`), RGB on a truecolor terminal, snapped to 256 colours otherwise |
-| `highlighter: Highlighter` | syntect's `SyntaxSet::load_defaults_newlines()` and `ThemeSet::load_defaults()`, plus the theme's `syntax_theme` | loaded once per process, not per card — everything else `App::new` builds is a struct literal or a small map, so this is the bulk of its cost |
-| `classes: ClassMap` | the resolved `[styles.*]` class rules | built once from `config.styles` |
+| `theme: Theme` | the base style table | `ThemeSource::new(&config.theme, supports_truecolor(), omarchy::current_dir())`, built first — the configured palette (`catppuccin`, `tokyo-night` or `kanagawa`, or whichever of them Omarchy has selected for `theme = "omarchy"`, the default), RGB on a truecolor terminal, snapped to 256 colours otherwise; rebuilt by `App::refresh_theme` when Omarchy switches theme |
+| `highlighter: Highlighter` | syntect's `SyntaxSet::load_defaults_newlines()` and `ThemeSet::load_defaults()`, plus the theme's `syntax_theme` | loaded once per process (and again on an Omarchy theme switch), not per card — everything else `App::new` builds is a struct literal or a small map, so this is the bulk of its cost |
+| `classes: ClassMap` | the resolved `[styles.*]` class rules | built from `config.styles` at startup, and again on an Omarchy theme switch |
 | `audio: AudioPlayer` | the `mpv` child, if any | **dropping it stops playback** — `Drop` calls `stop`, which kills and reaps the child |
 | `deck_queue: Vec<String>` | decks still to enter this session, reversed so `pop` takes the next one | `advance_deck_or_finish` pops from the back; `leave_card` clears it, ending the multi-deck walk |
 | `quit: bool` | the loop's exit condition, read via `should_quit` | only `Action::Quit` sets it |
@@ -128,7 +128,7 @@ Two construction details follow from this table:
   (`reviewed: 0`, empty `elapsed`, zeroed `grades`) purely because
   `Screen` has no empty variant. `start()` replaces it on the first
   line of `event_loop`, so the placeholder is never drawn.
-- `App::new` returns `Result` for exactly two reasons: `Theme::named`
+- `App::new` returns `Result` for exactly two reasons: `ThemeSource::new`
   rejects an unknown `theme` name, and `ClassMap::new` rejects an
   unparseable colour in `[styles.*]`. A mis-typed theme name or colour
   is therefore loud at startup rather than silently ignored on every
