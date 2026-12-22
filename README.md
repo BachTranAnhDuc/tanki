@@ -114,28 +114,26 @@ defaults (cloze, code, labels, links).
 
 ## Themes
 
-`theme = "…"` in `config.toml` picks the palette:
+`theme = "…"` in `config.toml` picks the colours:
 
 | theme | look |
 | --- | --- |
-| `omarchy` (default) | follows the theme [Omarchy](https://omarchy.org) has selected |
-| `catppuccin` | Catppuccin Mocha, mauve accent; also what `omarchy` falls back to |
-| `tokyo-night` | Tokyo Night, blue accent |
-| `kanagawa` | Kanagawa, oni-violet accent on warm ink panels |
+| `omarchy` (default) | the theme [Omarchy](https://omarchy.org) has selected, dark or light |
+| `catppuccin` | Omarchy's Catppuccin; also what `omarchy` falls back to |
+| `tokyo-night` | Omarchy's Tokyo Night |
+| `kanagawa` | Omarchy's Kanagawa |
 
-`omarchy` reads `~/.local/state/omarchy/current/theme.name` and uses the
-matching palette: `catppuccin`, `tokyo-night` and `kanagawa`, including copies
-of them such as `kanagawa-walls`. It follows a switch while tanki is running
-(the card on screen keeps its text colours until the next card).
-On a machine without Omarchy, with an Omarchy theme tanki has no palette for
-(`rose-pine`, `nord`, …) or with a light one (`catppuccin-latte`), it uses
-`catppuccin`, which is dark, so on a light terminal pin a theme by name or
-expect dark panels. A name pins that palette and ignores Omarchy.
+`omarchy` reads the selected theme's own colours from
+`~/.local/state/omarchy/current/theme/colors.toml`, so it works with every
+Omarchy theme, including ones you made or copied. Switch theme while tanki is
+running and everything on screen follows, the card included; your scroll
+position and typed answer stay. With no Omarchy, or no colours it can read, it
+uses `catppuccin`. A name pins that theme and ignores Omarchy.
+
+A colour that would be hard to read is made lighter or darker, keeping its hue,
+until text has a contrast of 4.5:1 with what is behind it and lines and bars
+3:1. Code blocks use the theme's colours too.
 
 Every theme only tints the card, deck list, pills and selected row over your
 terminal's own background, so a translucent terminal and kitty graphics keep
-working. Code blocks are highlighted with a syntax theme chosen to stay
-readable on the active palette. An unknown name stops tanki at startup and
-lists the valid ones. The base colours of each palette follow the Omarchy
-and anki-awesome card stylesheets, so tanki and the cards read as one set;
-semantic colours are adjusted for contrast.
+working. An unknown name stops tanki at startup and lists the valid ones.

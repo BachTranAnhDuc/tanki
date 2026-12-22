@@ -210,15 +210,15 @@ fn builtin(theme: &Theme) -> Vec<(String, ClassRule)> {
             .affix("\u{266a} r: replay", ""),
     );
 
-    for chip in [
-        "chip--ref",
-        "chip--topic",
-        "chip--source",
-        "chip--pos",
-        "chip--register",
-        "chip",
+    for (chip, style) in [
+        ("chip--ref", theme.chip),
+        ("chip--topic", theme.chip),
+        ("chip--source", theme.chip),
+        ("chip--pos", theme.chip_pos),
+        ("chip--register", theme.chip_register),
+        ("chip", theme.chip),
     ] {
-        push(chip, ClassRule::styled(theme.chip).affix("[", "] "));
+        push(chip, ClassRule::styled(style).affix("[", "] "));
     }
 
     push("cloze", ClassRule::styled(theme.cloze));
@@ -230,14 +230,11 @@ fn builtin(theme: &Theme) -> Vec<(String, ClassRule)> {
         },
     );
 
-    push(
-        "tip-label",
-        ClassRule::styled(theme.tip).block().uppercase(),
-    );
-    push(
-        "section-label",
-        ClassRule::styled(theme.label).block().uppercase(),
-    );
+    // A tip is a section too, but keeps its own entry, ahead of the general
+    // one, so a config can still style it apart.
+    for label in ["tip-label", "section-label"] {
+        push(label, ClassRule::styled(theme.label).block().uppercase());
+    }
     for label in ["term-label", "syn-label", "ant-label"] {
         push(label, ClassRule::styled(theme.label).uppercase());
     }
@@ -328,9 +325,16 @@ mod tests {
 
     #[test]
     fn tip_label_wins_over_section_label() {
-        let m = map();
+        let m = with(
+            "tip-label",
+            StyleOverride {
+                fg: Some("magenta".into()),
+                ..StyleOverride::default()
+            },
+        )
+        .expect("valid override");
         let rule = m.rule_for("section-label tip-label").expect("label rule");
-        assert_eq!(rule.style, Theme::default().tip);
+        assert_eq!(rule.style.fg, Some(Color::Magenta));
         assert!(rule.uppercase);
         assert!(rule.block);
     }

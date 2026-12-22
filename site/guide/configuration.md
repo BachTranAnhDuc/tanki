@@ -49,38 +49,37 @@ covers card HTML only — the interface's own colours (`QUESTION`/
 
 ## `theme`
 
-Picks the palette (`src/render/theme.rs`, `src/render/source.rs`):
+Picks the colours (`src/render/palette.rs`, `src/render/source.rs`):
 
 | Name | Look |
 |---|---|
-| `omarchy` (default) | follows the theme [Omarchy](https://omarchy.org) has selected |
-| `catppuccin` | Catppuccin Mocha: dark, mauve accent; the fallback for `omarchy` |
-| `tokyo-night` | Tokyo Night: dark, blue accent |
-| `kanagawa` | Kanagawa: dark, oni-violet accent, warm ink panels |
+| `omarchy` (default) | the theme [Omarchy](https://omarchy.org) has selected, dark or light |
+| `catppuccin` | Omarchy's Catppuccin; the fallback for `omarchy` |
+| `tokyo-night` | Omarchy's Tokyo Night |
+| `kanagawa` | Omarchy's Kanagawa |
 
 ```toml
 theme = "kanagawa"
 ```
 
-`omarchy` reads `$XDG_STATE_HOME/omarchy/current/theme.name` (by default
-`~/.local/state/omarchy/current/theme.name`) and uses the palette whose name
-it starts with, ignoring case and separators: `kanagawa`, `kanagawa-walls`
-and `tokyonight-walls` all match. It checks for a switch at least every
-200ms, so switching theme in Omarchy retints a running tanki's interface;
-the card already on screen keeps its text colours (cloze, code, labels) until
-the next card. It uses
-`catppuccin` when there is no Omarchy, when Omarchy's theme has no tanki
-palette (`rose-pine`, `nord`, …), and for a light one (`catppuccin-latte`, or
-any whose `colors.toml` says `mode = "light"`), because every tanki theme is
-dark. Naming a theme pins it: Omarchy is then ignored.
+`omarchy` reads `$XDG_STATE_HOME/omarchy/current/theme/colors.toml` (by default
+under `~/.local/state`), the palette of whichever theme is selected, so every
+Omarchy theme works, including light ones and your own. It checks for a switch
+at least every 200ms and recolours everything on screen, the card included,
+without losing your scroll position or typed answer. It uses `catppuccin` when
+there is no Omarchy, or when the theme's `colors.toml` is missing, is not valid
+TOML, or has no `background` or `foreground`. Naming a theme pins it: Omarchy
+is then ignored.
+
+A colour too close to what is behind it is made lighter or darker, keeping its
+hue, until text reaches a contrast of 4.5:1 and lines and bars 3:1.
 
 Every theme only tints its panels and draws over the terminal's own
-background, so a transparent terminal stays transparent. Each theme also
-picks a matching syntax-highlighting scheme for code blocks. Colours are
-truecolor when `COLORTERM` advertises it and snapped to the 256-colour cube
-otherwise.
+background, so a transparent terminal stays transparent. Code blocks are
+highlighted in the theme's colours. Colours are truecolor when `COLORTERM`
+advertises it and snapped to the 256-colour cube otherwise.
 
 An unknown name stops tanki at startup with an error listing the valid
-ones. `theme = "paper"`, from before the light theme was removed, starts as
-`catppuccin`. The palettes themselves are compiled in; `[styles.*]` retunes
-card HTML on top of whichever theme is active.
+ones. `theme = "paper"`, a theme tanki no longer has, starts as `catppuccin`.
+The three named palettes are compiled in; `[styles.*]` retunes card HTML on top
+of whichever theme is active.

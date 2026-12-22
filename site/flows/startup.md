@@ -57,7 +57,7 @@ sequenceDiagram
 | `detect_picker()` runs `Picker::from_query_stdio().ok()` to detect the terminal's graphics protocol; if the reply carried no capabilities it sends one DA1 query and waits 300 ms (see below) | — | — | no `App` yet; the result is held as a local | — |
 | `enable_raw_mode()`, `EnterAlternateScreen`, `Terminal::new(backend)` | — | — | no `App` yet | the alternate screen, still blank |
 | `std::panic::take_hook()` + `set_hook` | — | — | no `App` yet | — |
-| `App::with_omarchy(client, config, media_dir, omarchy::current_dir())` builds `ThemeSource::new(&config.theme, supports_truecolor(), ..)?` (the configured palette — or the one Omarchy has selected, for the default `omarchy` — truecolor or 256-colour from `COLORTERM`), `Highlighter::new(&config.default_code_language, theme.syntax_theme)` and `ClassMap::new(&theme, &config.styles)?` | — | — | the whole struct: `screen` is a placeholder `Screen::Done { reviewed: 0, elapsed: "", grades: [0; 4] }`, `started = Instant::now()`, `picker = None`, `image = None` | — |
+| `App::with_omarchy(client, config, media_dir, omarchy::current_dir(), supports_truecolor())` builds `ThemeSource::new(&config.theme, truecolor, ..)?` (the configured palette — or the one Omarchy has selected, for the default `omarchy` — truecolor or 256-colour from `COLORTERM`), `Highlighter::new(&config.default_code_language, &theme)` and `ClassMap::new(&theme, &config.styles)?` | — | — | the whole struct: `screen` is a placeholder `Screen::Done { reviewed: 0, elapsed: "", grades: [0; 4] }`, `started = Instant::now()`, `picker = None`, `image = None` | — |
 | `app.picker = picker` | — | — | `picker: Option<Picker>` | — |
 | `event_loop` calls `app.start()?` | — | `deckNamesAndIds` + `getDeckStats` | `screen = Screen::Picker { tree, selected: 0 }`, or `done_screen()` when the tree is empty | — |
 | `terminal.draw` renders one frame through `ui::draw` | — | — | none — `ui::draw` reads `App` and never mutates it | the first frame: the picker, or the summary |
@@ -170,7 +170,7 @@ In call order:
 - `preflight` in `src/run.rs`
 - `HttpAnkiClient::new` and `invoke` in `src/anki/client.rs`
 - `App::new` in `src/app/state/mod.rs`
-- `Theme::named` and `supports_truecolor` in `src/render/theme.rs`; `ThemeSource` in `src/render/source.rs`; `omarchy::current_dir` in `src/render/omarchy.rs`
+- `Theme::new` and `supports_truecolor` in `src/render/theme.rs`; `Palette` in `src/render/palette.rs`; `ThemeSource` in `src/render/source.rs`; `omarchy::current_dir` in `src/render/omarchy.rs`
 - `ClassMap::new` in `src/render/class_style.rs`
 - `event_loop` in `src/run.rs`
 - `App::start` in `src/app/state/mod.rs`

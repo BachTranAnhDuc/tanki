@@ -57,9 +57,10 @@ otherwise force); `prompt-mark`/`input-wrap`/`audio-link` are hidden
 because tanki draws its own input strip and replay hint rather than
 reusing the template's; `audio-row` gets a `♪ r: replay` prefix since its
 only visible child is the (hidden) link. The `chip*` family all get
-`["`/`"] "` affixes and the chip colour — six class names mapped to one
-visual treatment. `cloze` gets the cloze style; `divider` sets `rule:
-true`. `tip-label`/`section-label` are `.block().uppercase()`, and
+`["`/`"] "` affixes; the part-of-speech chip (`chip--pos`) and the register
+chip (`chip--register`) have colours of their own and the rest are dim. `cloze` gets the cloze style; `divider` sets `rule:
+true`. `tip-label`/`section-label` are `.block().uppercase()` in the same
+colour (separate entries, so a config can style a tip apart), and
 `term-label`/`syn-label`/`ant-label` are uppercase but not forced to their
 own block (they sit inline before a value). A batch of container classes
 (`cloze-text`, `definition`, `section-body`, `book-section`, `book-tip`,

@@ -5,6 +5,7 @@
 //! and `theme/colors.toml` (the palette, with a `mode` key). Nothing here
 //! needs Omarchy installed: a missing directory just means "not Omarchy".
 
+use crate::render::palette::Palette;
 use std::path::{Path, PathBuf};
 
 /// Omarchy's `current` directory, whether or not it exists.
@@ -13,35 +14,12 @@ pub fn current_dir() -> Option<PathBuf> {
     Some(dirs.state_dir()?.join("omarchy").join("current"))
 }
 
-/// The tanki theme that matches the Omarchy theme selected in `current`, or
-/// `None` when there is none: not Omarchy, a theme tanki has no palette for,
-/// or a light one (every tanki theme is dark).
-pub fn detect(current: &Path) -> Option<&'static str> {
-    /// Slug prefixes, compared with case and separators removed so that
-    /// `tokyo-night` and a user's `tokyonight-walls` both read `tokyonight`.
-    /// A user copy keeps the palette and only renames the wallpapers, so the
-    /// prefix, not the whole slug, names the palette.
-    const PALETTES: [(&str, &str); 3] = [
-        ("catppuccin", "catppuccin"),
-        ("tokyonight", "tokyo-night"),
-        ("kanagawa", "kanagawa"),
-    ];
-
-    let slug = read_trimmed(&current.join("theme.name"))?;
-    let slug: String = slug
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_lowercase())
-        .collect();
-    // Catppuccin's light flavour shares the prefix; its colors.toml says
-    // `mode = "light"` too, but the name alone is enough when that is missing.
-    if slug.contains("latte") || is_light(current) {
-        return None;
-    }
-    PALETTES
-        .iter()
-        .find(|(prefix, _)| slug.starts_with(prefix))
-        .map(|(_, theme)| *theme)
+/// The palette of the theme Omarchy has selected in `current`, or `None` when
+/// there is none to read: not Omarchy, or a `colors.toml` that is missing or
+/// broken.
+pub fn palette(current: &Path) -> Option<Palette> {
+    let text = std::fs::read_to_string(current.join("theme").join("colors.toml")).ok()?;
+    Palette::parse(&text)
 }
 
 /// What a poller compares to learn that Omarchy switched theme: the
@@ -58,15 +36,6 @@ pub fn stamp(current: &Path) -> Option<String> {
 
 fn read_trimmed(path: &Path) -> Option<String> {
     Some(std::fs::read_to_string(path).ok()?.trim().to_string())
-}
-
-/// Whether the palette Omarchy generated everything from declares itself light.
-fn is_light(current: &Path) -> bool {
-    std::fs::read_to_string(current.join("theme").join("colors.toml"))
-        .ok()
-        .and_then(|text| text.parse::<toml::Table>().ok())
-        .and_then(|table| table.get("mode")?.as_str().map(|m| m == "light"))
-        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -96,16 +65,20 @@ pub(crate) mod fixture {
             current
         }
 
-        pub fn select(&self, slug: &str) {
-            std::fs::write(self.0.join("theme.name"), slug).unwrap();
+        /// A directory where Omarchy has selected `slug`, whose palette is
+        /// the `colors.toml` text `palette`.
+        pub fn with_palette(slug: &str, palette: &str) -> Current {
+            let current = Current::with_theme(slug);
+            current.set_palette(palette);
+            current
         }
 
-        pub fn set_mode(&self, mode: &str) {
-            std::fs::write(
-                self.0.join("theme").join("colors.toml"),
-                format!("mode = \"{mode}\"\naccent = \"#7aa2f7\"\n"),
-            )
-            .unwrap();
+        pub fn set_palette(&self, palette: &str) {
+            std::fs::write(self.0.join("theme").join("colors.toml"), palette).unwrap();
+        }
+
+        pub fn select(&self, slug: &str) {
+            std::fs::write(self.0.join("theme.name"), slug).unwrap();
         }
 
         pub fn set_generation(&self, token: &str) {
@@ -129,64 +102,10 @@ mod tests {
     use super::fixture::Current;
     use super::*;
 
-    fn detected(slug: &str) -> Option<&'static str> {
-        let current = Current::with_theme(slug);
-        detect(current.path())
-    }
-
-    #[test]
-    fn the_three_themes_are_found_by_slug() {
-        assert_eq!(detected("catppuccin"), Some("catppuccin"));
-        assert_eq!(detected("tokyo-night"), Some("tokyo-night"));
-        assert_eq!(detected("kanagawa"), Some("kanagawa"));
-    }
-
-    #[test]
-    fn every_theme_it_detects_is_a_built_in_palette() {
-        // `PALETTES` repeats the names in `theme::THEMES`; a typo here would
-        // hand `Theme::named` a name that does not exist.
-        let known: Vec<_> = crate::render::theme_names().collect();
-        for slug in ["catppuccin", "tokyo-night", "kanagawa"] {
-            let name = detected(slug).expect(slug);
-            assert!(known.contains(&name), "{name} is not in {known:?}");
-        }
-    }
-
-    #[test]
-    fn a_user_copy_with_its_own_wallpapers_is_found_too() {
-        // `omarchy theme dir` copies like these keep the palette but not the
-        // slug, and the second drops the hyphen.
-        assert_eq!(detected("kanagawa-walls"), Some("kanagawa"));
-        assert_eq!(detected("tokyonight-walls"), Some("tokyo-night"));
-        assert_eq!(detected("catppuccin-walls"), Some("catppuccin"));
-    }
-
-    #[test]
-    fn the_slug_is_read_the_way_omarchy_writes_it() {
-        assert_eq!(detected("Kanagawa-Walls\n"), Some("kanagawa"));
-    }
-
-    #[test]
-    fn a_theme_with_no_tanki_palette_is_not_detected() {
-        assert_eq!(detected("rose-pine"), None);
-        assert_eq!(detected("nord"), None);
-        assert_eq!(detected(""), None);
-    }
-
-    #[test]
-    fn light_themes_are_not_detected_even_under_a_matching_name() {
-        assert_eq!(detected("catppuccin-latte"), None);
-        let current = Current::with_theme("kanagawa-lotus");
-        current.set_mode("light");
-        assert_eq!(detect(current.path()), None);
-        current.set_mode("dark");
-        assert_eq!(detect(current.path()), Some("kanagawa"));
-    }
-
     #[test]
     fn no_omarchy_means_no_theme() {
         let missing = std::env::temp_dir().join("tanki-omarchy-does-not-exist");
-        assert_eq!(detect(&missing), None);
+        assert_eq!(palette(&missing), None);
         assert_eq!(stamp(&missing), None);
     }
 

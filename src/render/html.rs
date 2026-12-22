@@ -310,7 +310,7 @@ mod tests {
     use super::*;
 
     fn hl() -> crate::render::code::Highlighter {
-        crate::render::code::Highlighter::new("JavaScript", "base16-ocean.dark")
+        crate::render::code::Highlighter::new("JavaScript", &Theme::default())
     }
 
     fn classes() -> ClassMap {
@@ -430,13 +430,6 @@ mod tests {
         );
         assert_eq!(plain(&r), "WORD FOCUS\nbody");
         assert_eq!(r.text.lines[0].spans[0].style.fg, Theme::default().label.fg);
-    }
-
-    #[test]
-    fn tip_label_wins_over_section_label() {
-        let r = render(r#"<div class="section-label tip-label">Note</div>"#);
-        assert_eq!(plain(&r), "NOTE");
-        assert_eq!(r.text.lines[0].spans[0].style.fg, Theme::default().tip.fg);
     }
 
     #[test]

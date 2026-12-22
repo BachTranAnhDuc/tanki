@@ -1,7 +1,7 @@
 # src/render/code.rs
 
 Wraps `syntect` to turn a `<pre>` block's code text into syntax-highlighted
-ratatui `Line`s, in the syntect theme the active tanki theme names, with a
+ratatui `Line`s, in the colours of the active tanki theme, with a
 configurable fallback language when a card's `language-xxx` class doesn't
 match anything syntect knows.
 
@@ -9,17 +9,17 @@ match anything syntect knows.
 
 | Item | Purpose |
 |---|---|
-| `pub struct Highlighter { syntaxes: SyntaxSet, themes: ThemeSet, default_language: String, syntax_theme: String }` | holds syntect's loaded syntax/theme sets plus the configured fallback language and the syntect theme name (fields private) |
-| `impl Highlighter { pub fn new(default_language: &str, syntax_theme: &str) -> Highlighter }` | loads syntect's default syntax and theme sets once and records which bundled theme to colour with |
+| `pub struct Highlighter { syntaxes: SyntaxSet, default_language: String, colours: syntect Theme }` | holds syntect's loaded grammars, the configured fallback language and the code colours (fields private) |
+| `impl Highlighter { pub fn new(default_language: &str, theme: &Theme) -> Highlighter }` | loads syntect's default grammars once and builds its colours from `theme.syntax` |
 | `impl Highlighter { pub fn highlight(&self, code: &str, language: Option<&str>) -> Vec<Line<'static>> }` | highlights `code`, one `Line` per input line |
 
 ## Internal walkthrough
 
-`Highlighter::new` loads `SyntaxSet::load_defaults_newlines()` and
-`ThemeSet::load_defaults()` — syntect's bundled syntax/theme data — once,
-storing them on the struct alongside the fallback language name from
-config and the syntect theme name. This is why `Highlighter` is constructed once in `App::new` and
-held on `App` rather than built per-card: loading these default sets isn't
+`Highlighter::new` loads `SyntaxSet::load_defaults_newlines()`, syntect's
+bundled grammars, once, storing it on the struct alongside the fallback
+language name from config and the code colours. This is why `Highlighter` is
+constructed once in `App::new` and
+held on `App` rather than built per-card: loading the grammars isn't
 free, and a card's `<pre>` block is rendered on every review-hot-path call
 to `render_side`.
 
@@ -30,13 +30,18 @@ class, via `html.rs`'s `language_from_class`) against
 `find_syntax_by_name(&self.default_language)` — the value of
 `Config::default_code_language`, "JavaScript" by default; if even that
 somehow fails, fall back to `find_syntax_plain_text()`, which can never
-fail. The colour scheme is the bundled syntect theme named by
-`syntax_theme`, which `App` takes from the active
-[Theme](/walkthrough/render/theme)'s `syntax_theme`: `base16-mocha.dark` for
-`catppuccin`, `base16-ocean.dark` for `tokyo-night`, `base16-eighties.dark`
-for `kanagawa` (the nearest bundled scheme; there is no Kanagawa one). There
-is no separate config knob for it — picking the tanki `theme` picks it — and
-a name missing from the theme set falls back to `base16-ocean.dark`. The actual highlighting loop
+fail.
+
+The colours come from `syntect_theme`, which turns the active
+[Theme](/walkthrough/render/theme)'s `syntax` styles into a syntect theme by
+giving each a list of scopes, the names syntect's grammars use for the parts of
+a program: keywords, functions, types and constants, strings, comments.
+Operators are a kind of keyword to these grammars and are set back to plain
+text. The assignment follows the one Omarchy gives its editors. The styles
+arrive already corrected for contrast. There is no separate config knob:
+picking the tanki `theme` picks the code colours.
+
+The actual highlighting loop
 splits `code` on `split_inclusive('\n')` (keeping newlines attached, since
 syntect's line-oriented highlighter expects them) and feeds each line to
 `hl.highlight_line`, converting the result through
@@ -71,7 +76,7 @@ Err(_) => vec![Span::raw(raw_line.trim_end_matches('\n').to_string())],
 ## Callers / callees
 
 Constructed once in `App::new` from `Config::default_code_language` and the
-theme's `syntax_theme` (see [App state](/walkthrough/app/state)), then called from
+theme, and again when Omarchy switches theme (see [App state](/walkthrough/app/state)), then called from
 [HTML rendering](/walkthrough/render/html)'s `walk` function for every `<pre>`
 element it encounters, with the language read off a `language-xxx` CSS
 class if present.
@@ -85,10 +90,9 @@ nothing, and — exercising `line_spans_or_fallback` directly with a
 constructed `syntect::Error`, since triggering a real internal parse
 failure isn't practical through the public API — that an `Err` result
 still yields the raw line's text rather than an empty line.
-`highlighted_code_is_readable_on_every_themes_panel` builds a `Highlighter`
-with each theme's `syntax_theme`, highlights a JavaScript snippet, and
-checks every coloured span has a WCAG contrast ratio of at least 2.5
-against that theme's `surface` — the panel code is drawn on.
+The colours are tested on the drawn screen, by
+`code_blocks_are_drawn_in_the_themes_colours` in `src/ui/colour_tests.rs`; its
+contrast tests cover code too.
 
 ## See also
 

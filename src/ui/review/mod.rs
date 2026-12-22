@@ -142,10 +142,7 @@ pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, ar
             .as_ref()
             .is_some_and(|ta| ta.unsupported.is_none());
     let side = side.clone();
-    let rail = match side {
-        Side::Front => theme.state_front,
-        Side::Back => theme.state_back,
-    };
+    let rail = theme.state;
 
     let r = review_rows(col, strip.len() as u16);
     let (reviewed, total) = (app.reviewed, app.session_total);

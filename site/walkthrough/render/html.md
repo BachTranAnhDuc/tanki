@@ -112,7 +112,7 @@ indented `<div>` wrapping produces no leading/trailing blank line),
 `RULE_SENTINEL`, `<script>`/`<style>` body suppression, `display:none`
 and `.hidden-audio` subtree hiding (so a `[sound:…]` filename never leaks
 into visible text), chip bracketing and
-colour, class-precedence (`tip-label` over `section-label`), uppercasing
+colour, uppercasing
 scope, the audio-row replay hint, `[anki:play:...]` stripping, and the
 `inline` override keeping a breadcrumb marker and its text on one line.
 

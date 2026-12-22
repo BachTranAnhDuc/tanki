@@ -167,7 +167,7 @@ In call order:
 - `Config::load` — `src/config.rs`
 - `run::preflight` and `run::run` (stderr hint, raw mode, panic hook,
   `App::new(...)?`, teardown ordering) — `src/run.rs`
-- `ThemeSource::new` — `src/render/source.rs`; `Theme::named` — `src/render/theme.rs`; `ClassMap::new` — `src/render/class_style.rs`
+- `ThemeSource::new` — `src/render/source.rs`; `Palette::named` — `src/render/palette.rs`; `ClassMap::new` — `src/render/class_style.rs`
 - `run::event_loop` — `is_ctrl_c`, `app.start()?`, and the
   `if let Err(e) = result` funnel — `src/run.rs`
 - `App::handle`'s `Done`/`Error` arm and `App::start` —

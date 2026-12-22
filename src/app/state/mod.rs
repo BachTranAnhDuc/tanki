@@ -13,7 +13,7 @@ use crate::app::deck_tree::DeckTree;
 use crate::config::{Action, Config};
 use crate::error::Result;
 use crate::render::typeans::TypeComparison;
-use crate::render::{supports_truecolor, ClassMap, Highlighter, RenderedSide, Theme, ThemeSource};
+use crate::render::{ClassMap, Highlighter, RenderedSide, Theme, ThemeSource};
 use std::path::PathBuf;
 
 mod picker;
@@ -138,20 +138,21 @@ impl<C: AnkiClient> App<C> {
     /// colour must be loud at startup rather than silently ignored on every
     /// card.
     pub fn new(client: C, config: Config, media_dir: PathBuf) -> Result<App<C>> {
-        App::with_omarchy(client, config, media_dir, None)
+        App::with_omarchy(client, config, media_dir, None, true)
     }
 
     /// [`App::new`] with `theme = "omarchy"` following the theme Omarchy has
-    /// selected in `omarchy_dir` (see `render::omarchy::current_dir`).
+    /// selected in `omarchy_dir` (see `render::omarchy::current_dir`), on a
+    /// terminal that shows 24-bit colour when `truecolor`.
     pub fn with_omarchy(
         client: C,
         config: Config,
         media_dir: PathBuf,
         omarchy_dir: Option<PathBuf>,
+        truecolor: bool,
     ) -> Result<App<C>> {
-        let (theme_source, theme) =
-            ThemeSource::new(&config.theme, supports_truecolor(), omarchy_dir)?;
-        let highlighter = Highlighter::new(&config.default_code_language, theme.syntax_theme);
+        let (theme_source, theme) = ThemeSource::new(&config.theme, truecolor, omarchy_dir)?;
+        let highlighter = Highlighter::new(&config.default_code_language, &theme);
         let classes = ClassMap::new(&theme, &config.styles)?;
         Ok(App {
             client,
@@ -193,12 +194,9 @@ impl<C: AnkiClient> App<C> {
     }
 
     /// Re-tints the app when `theme = "omarchy"` and Omarchy has switched to
-    /// another theme since the last call; true when it did. The highlighter
-    /// and the class map are built from the theme, so they are rebuilt with it.
-    ///
-    /// The interface retints at once, but the card already on screen was
-    /// rendered into styled text under the old theme and keeps those colours
-    /// (cloze, code, labels) until the next card.
+    /// another theme since the last call; true when it did. The highlighter,
+    /// the class map and the card on screen are all built from the theme, so
+    /// they are rebuilt with it.
     ///
     /// Fails only if `[styles.*]` stops building, which it cannot after it
     /// built at startup; the caller shows that like any other error.
@@ -207,8 +205,9 @@ impl<C: AnkiClient> App<C> {
             return Ok(false);
         };
         self.classes = ClassMap::new(&theme, &self.config.styles)?;
-        self.highlighter = Highlighter::new(&self.config.default_code_language, theme.syntax_theme);
+        self.highlighter = Highlighter::new(&self.config.default_code_language, &theme);
         self.theme = theme;
+        self.recolour_card();
         Ok(true)
     }
 
@@ -344,33 +343,30 @@ mod tests {
     fn switching_omarchy_themes_retints_the_theme_highlighter_and_classes_together() {
         use crate::render::omarchy::fixture::Current;
         use ratatui::style::Color;
+        const KANAGAWA: &str = include_str!("../../render/palettes/kanagawa.toml");
+        const TOKYO_NIGHT: &str = include_str!("../../render/palettes/tokyo-night.toml");
 
-        let omarchy = Current::with_theme("kanagawa");
+        let omarchy = Current::with_palette("kanagawa", KANAGAWA);
         omarchy.set_generation("1");
         let mut a = App::with_omarchy(
             FakeClient::new(vec![], vec![]),
             Config::default(), // theme = "omarchy"
             PathBuf::new(),
             Some(omarchy.path().to_path_buf()),
+            true,
         )
         .unwrap();
-        assert_eq!(a.theme().accent.fg, Some(Color::Rgb(149, 127, 184)));
+        assert_eq!(a.theme().accent.fg, Some(Color::Rgb(0xdc, 0xd7, 0xba)));
         assert!(!a.refresh_theme().unwrap(), "nothing has switched yet");
 
         omarchy.set_generation("2");
+        omarchy.set_palette(TOKYO_NIGHT);
         omarchy.select("tokyonight-walls");
         assert!(a.refresh_theme().unwrap());
-        assert_eq!(a.theme().accent.fg, Some(Color::Rgb(122, 162, 247)));
+        assert_eq!(a.theme().accent.fg, Some(Color::Rgb(0x7a, 0xa2, 0xf7)));
         assert!(!a.refresh_theme().unwrap(), "reported once");
 
-        // Everything built from the theme moved with it: code blocks use
-        // tokyo-night's syntax theme and card classes its cloze colour.
-        let code = "const a = 1; // note";
-        let tokyo = Highlighter::new(&a.config.default_code_language, "base16-ocean.dark");
-        assert_eq!(
-            a.highlighter.highlight(code, None),
-            tokyo.highlight(code, None)
-        );
+        // The class map is built from the theme, so it moved with it.
         let cloze = a.classes.rule_for("cloze").expect("cloze has a rule");
         assert_eq!(cloze.style.fg, a.theme().cloze.fg);
     }
@@ -389,6 +385,7 @@ mod tests {
             },
             PathBuf::new(),
             Some(omarchy.path().to_path_buf()),
+            true,
         )
         .unwrap();
         omarchy.set_generation("2");

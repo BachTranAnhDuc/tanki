@@ -93,7 +93,7 @@ fn picker_row_line(
     let mut spans = vec![
         Span::raw(" "),
         if selected {
-            Span::styled(RAIL, theme.state_front)
+            Span::styled(RAIL, theme.state)
         } else {
             Span::raw(" ")
         },
@@ -130,12 +130,14 @@ fn picker_row_line(
             Span::raw("    ")
         });
     }
-    let line = Line::from(clamp_spans(spans, width));
+    let mut line = Line::from(clamp_spans(spans, width));
     if selected {
-        line.style(theme.selected)
-    } else {
-        line
+        for span in &mut line.spans {
+            span.style = theme.on_selected(span.style);
+        }
+        line = line.style(theme.selected);
     }
+    line
 }
 
 /// A deck's row: two cells of indent per level, an expand marker, the leaf

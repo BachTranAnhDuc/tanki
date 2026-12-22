@@ -29,7 +29,8 @@ Inbound, three modules name `render` and no others do. `app::state`
 drives it: `App::new` builds the three long-lived inputs
 (`ThemeSource::new`, `Highlighter::new`, `ClassMap::new`; `App::refresh_theme`
 rebuilds them when Omarchy switches theme), `enter_front`
-and `reveal` call `render_side` once per card side, and
+and `reveal` call `render_side` once per card side (and `recolour_card`
+again after a theme switch), and
 `build_type_answer` and `reveal` call into `typeans`. The `ui` module
 only consumes — `Theme` in `ui::chrome`, `ui::picker`, `ui::done`,
 `ui::error` and `ui::review`, `RULE_SENTINEL` in `ui::review`,
@@ -63,7 +64,7 @@ absence is the whole reason `RULE_SENTINEL` exists — see
 
 The payoff is testability. `render_side`'s own `#[cfg(test)]` module
 renders raw HTML fragments against a `Theme::default()`, an empty-override
-`ClassMap`, and a `Highlighter::new("JavaScript", "base16-ocean.dark")`, and the `typeans`
+`ClassMap`, and a `Highlighter::new("JavaScript", &Theme::default())`, and the `typeans`
 tests call `parse_type_field` / `cloze_expected` / `compare` on plain
 `&str` — no `App`, no fake client, no AnkiConnect.
 
@@ -74,13 +75,13 @@ tests call `parse_type_field` / `cloze_expected` / `compare` on plain
 | `pub fn render_side(html: &str, theme: &Theme, hl: &crate::render::code::Highlighter, classes: &ClassMap) -> RenderedSide` | in | `src/render/html.rs` | the whole rendering entry point; infallible |
 | `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String> }` | out | `src/render/html.rs` | fully owned, so it can be parked in `Screen::Review` |
 | `pub const RULE_SENTINEL: &str = "\u{1}tanki-rule\u{1}"` | out | `src/render/class_style.rs` | two U+0001 bytes around a literal name — card text cannot collide with it |
-| `pub fn ClassMap::new(theme: &Theme, overrides: &BTreeMap<String, StyleOverride>) -> Result<ClassMap>` | in | `src/render/class_style.rs` | fallible, like `Theme::named`; both run at startup, and again together when Omarchy switches theme |
+| `pub fn ClassMap::new(theme: &Theme, overrides: &BTreeMap<String, StyleOverride>) -> Result<ClassMap>` | in | `src/render/class_style.rs` | fallible, like `ThemeSource::new`; both run at startup, and again together when Omarchy switches theme |
 | `pub fn ClassMap::rule_for(&self, class_attr: &str) -> Option<&ClassRule>` | within | `src/render/class_style.rs` | `walk` in `html.rs` is the only caller |
 | `pub struct ClassRule { pub hidden: bool, pub block: bool, pub rule: bool, pub inline: bool, pub uppercase: bool, pub style: Style, pub prefix: String, pub suffix: String }` | within | `src/render/class_style.rs` | `hidden` drops a subtree, `rule` emits `RULE_SENTINEL`, `inline` cancels a block-level tag's break |
 | `pub struct StyleOverride { fg, bold, italic, dim, underline, uppercase, prefix, suffix, hidden, block, inline }` | in | `src/render/class_style.rs` | every field `Option`; `#[serde(default, deny_unknown_fields)]` |
-| `pub fn Highlighter::new(default_language: &str, syntax_theme: &str) -> Highlighter` | in | `src/render/code.rs` | fed `Config::default_code_language` (`"JavaScript"` by default) and the active theme's `syntax_theme` |
+| `pub fn Highlighter::new(default_language: &str, theme: &Theme) -> Highlighter` | in | `src/render/code.rs` | fed `Config::default_code_language` (`"JavaScript"` by default) and the active theme, whose `syntax` colours it uses |
 | `pub fn Highlighter::highlight(&self, code: &str, language: Option<&str>) -> Vec<Line<'static>>` | within | `src/render/code.rs` | `<pre>` only |
-| `pub struct Theme { … }`, `Theme::named(name, truecolor)`, `theme_names()`, `Theme::quantise`, `impl Default` | in | `src/render/theme.rs` | one flat struct of `Style` fields built from one of three compiled palettes (`catppuccin`, `tokyo-night`, `kanagawa`), picked by `Config::theme` through `ThemeSource` (which also follows Omarchy's selected theme for `theme = "omarchy"`) and rendered either as RGB or its xterm-256 quantisation; `named` looks the name up in the private `THEMES` table and is fallible — an unknown name is `Error::Config`. `theme_names()` yields the palette names, `catppuccin` first. `Default` is Catppuccin Mocha in truecolor. `ui::draw` calls `quantise` after each frame to snap RGB the palette does not own (syntect, `#rrggbb` overrides) on a 256-colour terminal |
+| `pub struct Theme { … }`, `Theme::new(&Palette, truecolor)`, `Theme::quantise`, `impl Default` | in | `src/render/theme.rs` | one flat struct of `Style` fields built from a `Palette` (`src/render/palette.rs`), each colour corrected for contrast and rendered either as RGB or its xterm-256 quantisation. The palette is picked by `Config::theme` through `ThemeSource`: one of three compiled in (`theme_names()`), or for `theme = "omarchy"` the one in Omarchy's selected theme. `Default` is Catppuccin in truecolor. `ui::draw` calls `quantise` after each frame to snap the RGB that is left (highlighted code, `#rrggbb` overrides) on a 256-colour terminal |
 | `pub fn extract_images(html: &str) -> Vec<String>` | within | `src/render/media_refs.rs` | `render_side` is the only caller in `src`; re-exported from `render` |
 | `pub fn parse_type_field(html: &str) -> Option<(TypeField, String)>` | in | `src/render/typeans.rs` | returns the field plus the HTML with the first `[[type:…]]` token removed |
 | `pub struct TypeField { pub name: String, pub cloze: bool }` | out | `src/render/typeans.rs` | `cloze` is set by the optional `cloze:` capture group |
@@ -190,7 +191,7 @@ which callers reach as `typeans::…`.
 | malformed or unbalanced card HTML | not a failure | html5ever error-corrects inside `Html::parse_fragment` | best-effort text; no error path exists to take |
 | an `[[type:…]]` token naming a field the note lacks, an unresolvable cloze ordinal, or no deletion at that ordinal | not a failure | `build_type_answer` in `src/app/state/typing.rs` sets `unsupported: Some(note)` | a dim note in place of the input strip, and that one card falls back to a plain reveal — see [Type answer](/flows/type-answer) |
 
-`ThemeSource::new` (and `Theme::named` under it) and `ClassMap::new` are the module's only fallible entry
+`ThemeSource::new` and `ClassMap::new` are the module's only fallible entry
 points, and both run at startup (and again, with a theme that already built, when Omarchy switches theme). That is the design: a bad theme name
 or colour is loud immediately
 rather than degrading one card in the middle of a session. Everything
@@ -219,10 +220,10 @@ place in `render` that does not use a `LazyLock` static, unlike
 never has to rebuild its DFA per card.
 
 Constructed in `App::with_omarchy`, and again by `App::refresh_theme` (from `ThemeSource::poll`) when Omarchy switches theme: `ThemeSource::new` picks the configured
-palette, takes `supports_truecolor()` (which reads `COLORTERM`) and builds
+palette, corrects it for contrast and builds
 its flat struct of `Style`s; `Highlighter::new` loads syntect's
-`SyntaxSet::load_defaults_newlines()` and `ThemeSet::load_defaults()` and
-records the theme's `syntax_theme`; `ClassMap::new`
+`SyntaxSet::load_defaults_newlines()` and builds its code colours from the
+theme; `ClassMap::new`
 builds a `Vec` pre-sized for 32 entries and applies the config
 overrides. These are the only caches in the module, and they are keyed
 on nothing — there is no memo of rendered sides, so re-entering a card
@@ -263,21 +264,19 @@ thread as the draw loop, at the redraw cadence described under
   position *is* precedence; put a specific class ahead of the general
   one it refines.
 - **Accept a new colour spelling.** `parse_color`, same file.
-- **Change the code colour scheme.** Each palette's `syntax_theme` in
-  [render/theme.rs](/walkthrough/render/theme) names the bundled syntect
-  theme [render/code.rs](/walkthrough/render/code) colours with; keep
-  `every_theme_names_a_syntax_theme_that_exists` (an unknown name
-  silently falls back to `base16-ocean.dark`) and
-  `highlighted_code_is_readable_on_every_themes_panel` passing against
-  the palette's `surface`.
-- **Add a theme slot.** A field on `Theme`, a role on the private
-  `Palette` with a value in each of `CATPPUCCIN`, `TOKYO_NIGHT` and
-  `KANAGAWA`, and its wiring in `Theme::build` in
+- **Change the code colours.** `Theme::new` in
+  [render/theme.rs](/walkthrough/render/theme) gives each part of a program
+  a palette colour; `syntect_theme` in
+  [render/code.rs](/walkthrough/render/code) says which syntect scopes
+  belong to that part.
+- **Add a theme slot.** A field on `Theme` and its wiring from a `Palette`
+  colour in `Theme::new` in
   [render/theme.rs](/walkthrough/render/theme), then a `builtin` rule
-  or a `walk` arm that reaches for it.
-- **Add a theme.** A new `Palette` const and one row for it in the
-  private `THEMES` table, same file; `Theme::named`, `theme_names()` and
-  the tests that iterate every theme pick it up from there.
+  or a `walk` arm that reaches for it. The contrast tests in
+  `src/ui/colour_tests.rs` cover it once a screen they draw uses it.
+- **Add a named theme.** Its `colors.toml` in `src/render/palettes/` and a
+  row in `NAMED` in `src/render/palette.rs`. Omarchy's selected theme needs
+  neither.
 - **Change answer-diff semantics.** `compare` and `CompareOpts` in
   [render/typeans.rs](/walkthrough/render/typeans) for the comparison
   itself; `diff_spans` and `type_strip_lines` in

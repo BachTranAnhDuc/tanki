@@ -144,7 +144,7 @@ pub(super) fn draw_done(
             Constraint::Length(1), // keymap
         ])
         .split(area);
-    let inner = panel(frame, chunks[0], Some(theme.state_back), theme);
+    let inner = panel(frame, chunks[0], Some(theme.state), theme);
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -161,7 +161,7 @@ pub(super) fn draw_done(
     frame.render_widget(
         Paragraph::new(Line::from(label_fit(
             "session complete",
-            theme.state_back,
+            theme.state,
             rows[1].width,
         ))),
         rows[1],

@@ -6,8 +6,8 @@ use crate::app::state::typing::build_type_answer;
 use crate::app::state::{App, Screen, Side};
 use crate::config::Action;
 use crate::error::Result;
-use crate::render::render_side;
 use crate::render::typeans::{self, CompareOpts};
+use crate::render::{render_side, RenderedSide};
 
 impl<C: AnkiClient> App<C> {
     /// Drops everything the card on screen owns: its image, the rest of the
@@ -24,15 +24,38 @@ impl<C: AnkiClient> App<C> {
         let _ = self.client.gui_deck_browser();
     }
 
+    /// One side of a card as styled text in the current theme. A type card's
+    /// `[[type:…]]` token is stripped: the type-in strip stands in for it.
+    fn render(&self, html: &str) -> RenderedSide {
+        let stripped = typeans::parse_type_field(html).map(|(_, stripped)| stripped);
+        let html = stripped.as_deref().unwrap_or(html);
+        render_side(html, &self.theme, &self.highlighter, &self.classes)
+    }
+
+    /// Renders the card on screen again, for a theme that has changed under
+    /// it. Only its text carries colours, so the side, the scroll, the typed
+    /// answer and the image all stay as they are.
+    pub(super) fn recolour_card(&mut self) {
+        let Screen::Review { card, back, .. } = &self.screen else {
+            return;
+        };
+        let new_front = self.render(&card.question);
+        let new_back = back.is_some().then(|| self.render(&card.answer));
+        if let Screen::Review { front, back, .. } = &mut self.screen {
+            *front = new_front;
+            *back = new_back;
+        }
+    }
+
     pub(super) fn enter_front(&mut self, card: CurrentCard) {
         self.scroll = 0;
-        let (front_html, type_answer) = build_type_answer(&card, || {
+        let type_answer = build_type_answer(&card, || {
             self.client
                 .cards_info(&[card.card_id])
                 .ok()
                 .and_then(|v| v.first().map(|c| c.ord))
         });
-        let front = render_side(&front_html, &self.theme, &self.highlighter, &self.classes);
+        let front = self.render(&card.question);
         self.image = None;
         self.image_label = None;
         if let (Some(picker), Some(file)) = (self.picker.as_mut(), front.images.first()) {
@@ -155,8 +178,7 @@ impl<C: AnkiClient> App<C> {
                 unreachable!("guarded by the outer if let")
             };
 
-            // Type-answer cards: compute the diff from what was typed, and
-            // strip the `[[type:…]]` token so it never renders raw.
+            // Type-answer cards: compute the diff from what was typed.
             let opts = CompareOpts {
                 ignore_case: self.config.type_cfg.ignore_case,
                 ignore_whitespace: self.config.type_cfg.ignore_whitespace,
@@ -170,12 +192,8 @@ impl<C: AnkiClient> App<C> {
                     ta.comparison = Some(typeans::compare(&ta.input, &ta.expected, opts));
                 }
             }
-            let answer_html = match typeans::parse_type_field(&answer_html) {
-                Some((_, stripped)) => stripped,
-                None => answer_html,
-            };
 
-            let back = render_side(&answer_html, &self.theme, &self.highlighter, &self.classes);
+            let back = self.render(&answer_html);
             self.image = None;
             self.image_label = None;
             if let (Some(picker), Some(file)) = (self.picker.as_mut(), back.images.first()) {

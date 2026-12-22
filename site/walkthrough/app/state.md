@@ -102,9 +102,9 @@ non-obvious invariants:
 `App::new` (and `App::with_omarchy`, which `run` uses to give `theme = "omarchy"`
 an Omarchy directory to follow; `new` gives it none, so it is `catppuccin`) is
 the one fallible constructor path: it builds the
-`Theme` first with `ThemeSource::new(&config.theme, supports_truecolor(), ..)?`,
-then the `Highlighter` (with the theme's `syntax_theme`) and `ClassMap`
-from config up front, so a misspelled `theme` name or a mistyped
+`Theme` first with `ThemeSource::new(&config.theme, truecolor, ..)?`,
+then the `Highlighter` and `ClassMap` from that theme and
+the config up front, so a misspelled `theme` name or a mistyped
 `[styles.*]` colour in the user's TOML fails loudly at startup instead
 of silently doing nothing on every card drawn afterward. `screen` is
 initialized to a dummy `Screen::Done` — the comment `// replaced by
@@ -277,11 +277,11 @@ an `App` with `theme = "solarised"` and checks `App::new` fails with an
 error naming the bad value, `catppuccin` and `omarchy`.
 `switching_omarchy_themes_retints_the_theme_highlighter_and_classes_together`
 points `with_omarchy` at a throwaway Omarchy directory, switches its theme,
-and checks `refresh_theme` swaps the theme, highlighter and class map
-once; `a_theme_named_in_the_config_ignores_omarchy_switches` checks a pinned
+and checks `refresh_theme` swaps the theme and class map once; `a_theme_named_in_the_config_ignores_omarchy_switches` checks a pinned
 theme never moves. `refresh_theme`, called every turn of the run loop,
 rebuilds the `Highlighter` and `ClassMap` because both are built from the
-theme.
+theme, then calls `recolour_card` (in `state/review.rs`) so the card on screen
+changes with them.
 
 ## See also
 

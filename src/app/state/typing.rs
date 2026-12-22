@@ -53,8 +53,7 @@ impl<C: AnkiClient> App<C> {
 }
 
 /// Inspects a card's question for a `[[type:Field]]` token and builds the
-/// type state. Returns the HTML to render the front from (token stripped
-/// for type cards, unchanged otherwise) and the optional state.
+/// type state; `None` for a card without one.
 ///
 /// `ord` is evaluated lazily and only for `[[type:cloze:Field]]` cards: it
 /// costs an AnkiConnect `cardsInfo` round-trip, which non-cloze cards must
@@ -63,10 +62,8 @@ impl<C: AnkiClient> App<C> {
 pub(super) fn build_type_answer(
     card: &CurrentCard,
     ord: impl FnOnce() -> Option<u32>,
-) -> (String, Option<TypeAnswerState>) {
-    let Some((tf, stripped)) = typeans::parse_type_field(&card.question) else {
-        return (card.question.clone(), None);
-    };
+) -> Option<TypeAnswerState> {
+    let (tf, _) = typeans::parse_type_field(&card.question)?;
     let unsupported = |note: String| TypeAnswerState {
         field: tf.name.clone(),
         expected: String::new(),
@@ -83,7 +80,7 @@ pub(super) fn build_type_answer(
     };
     let Some(fv) = card.fields.get(&tf.name) else {
         let note = format!("type field '{}' not found", tf.name);
-        return (stripped, Some(unsupported(note)));
+        return Some(unsupported(note));
     };
     let state = if tf.cloze {
         match ord() {
@@ -96,7 +93,7 @@ pub(super) fn build_type_answer(
     } else {
         supported(typeans::expected_answer(&fv.value))
     };
-    (stripped, Some(state))
+    Some(state)
 }
 
 #[cfg(test)]
