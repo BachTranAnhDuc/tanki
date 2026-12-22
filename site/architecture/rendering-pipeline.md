@@ -13,13 +13,12 @@ flowchart LR
     cm[render::class_style::ClassMap] --> rs
     hl[render::code::Highlighter] --> rs
     th[render::theme::Theme] --> rs
-    rs --> out["RenderedSide { text, images, audio }"]
+    rs --> out["RenderedSide { text, images }"]
     out --> draw[ui::draw::draw]
     draw --> term[ratatui Terminal]
 
-    html --> mr[render::media_refs::extract_images / extract_audio]
+    html --> mr[render::media_refs::extract_images]
     mr --> li[media::images::load_image]
-    mr --> ap[media::audio::AudioPlayer]
     li --> img[ratatui-image StatefulProtocol]
     img --> draw
 ```
@@ -73,7 +72,7 @@ tests call `parse_type_field` / `cloze_expected` / `compare` on plain
 | Type | Direction | Defined in | Note |
 |---|---|---|---|
 | `pub fn render_side(html: &str, theme: &Theme, hl: &crate::render::code::Highlighter, classes: &ClassMap) -> RenderedSide` | in | `src/render/html.rs` | the whole rendering entry point; infallible |
-| `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String>, pub audio: Vec<String> }` | out | `src/render/html.rs` | fully owned, so it can be parked in `Screen::Review` |
+| `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String> }` | out | `src/render/html.rs` | fully owned, so it can be parked in `Screen::Review` |
 | `pub const RULE_SENTINEL: &str = "\u{1}tanki-rule\u{1}"` | out | `src/render/class_style.rs` | two U+0001 bytes around a literal name — card text cannot collide with it |
 | `pub fn ClassMap::new(theme: &Theme, overrides: &BTreeMap<String, StyleOverride>) -> Result<ClassMap>` | in | `src/render/class_style.rs` | fallible, like `Theme::named`; both run at startup, and again together when Omarchy switches theme |
 | `pub fn ClassMap::rule_for(&self, class_attr: &str) -> Option<&ClassRule>` | within | `src/render/class_style.rs` | `walk` in `html.rs` is the only caller |
@@ -82,7 +81,7 @@ tests call `parse_type_field` / `cloze_expected` / `compare` on plain
 | `pub fn Highlighter::new(default_language: &str, syntax_theme: &str) -> Highlighter` | in | `src/render/code.rs` | fed `Config::default_code_language` (`"JavaScript"` by default) and the active theme's `syntax_theme` |
 | `pub fn Highlighter::highlight(&self, code: &str, language: Option<&str>) -> Vec<Line<'static>>` | within | `src/render/code.rs` | `<pre>` only |
 | `pub struct Theme { … }`, `Theme::named(name, truecolor)`, `theme_names()`, `Theme::quantise`, `impl Default` | in | `src/render/theme.rs` | one flat struct of `Style` fields built from one of three compiled palettes (`catppuccin`, `tokyo-night`, `kanagawa`), picked by `Config::theme` through `ThemeSource` (which also follows Omarchy's selected theme for `theme = "omarchy"`) and rendered either as RGB or its xterm-256 quantisation; `named` looks the name up in the private `THEMES` table and is fallible — an unknown name is `Error::Config`. `theme_names()` yields the palette names, `catppuccin` first. `Default` is Catppuccin Mocha in truecolor. `ui::draw` calls `quantise` after each frame to snap RGB the palette does not own (syntect, `#rrggbb` overrides) on a 256-colour terminal |
-| `pub fn extract_images(html: &str) -> Vec<String>` / `pub fn extract_audio(html: &str) -> Vec<String>` | within | `src/render/media_refs.rs` | `render_side` is the only caller in `src`; both are re-exported from `render` |
+| `pub fn extract_images(html: &str) -> Vec<String>` | within | `src/render/media_refs.rs` | `render_side` is the only caller in `src`; re-exported from `render` |
 | `pub fn parse_type_field(html: &str) -> Option<(TypeField, String)>` | in | `src/render/typeans.rs` | returns the field plus the HTML with the first `[[type:…]]` token removed |
 | `pub struct TypeField { pub name: String, pub cloze: bool }` | out | `src/render/typeans.rs` | `cloze` is set by the optional `cloze:` capture group |
 | `pub fn expected_answer(field_value: &str) -> String` | in | `src/render/typeans.rs` | non-cloze expected text |
@@ -121,14 +120,10 @@ which callers reach as `typeans::…`.
   [UI layout helpers](/walkthrough/ui/layout-helpers) says it expands
   one, and both link here.
 - **Media extraction runs on the raw HTML, before the DOM exists.**
-  `render_side` calls `extract_images` and `extract_audio` on its `html`
-  argument first, then parses the same string with
-  `Html::parse_fragment`. This is deliberate rather than incidental:
-  the anki-awesome templates park audio in a `display:none` holder or a
-  `.hidden-audio` element, and the DOM walk drops both subtrees, so a
-  regex pass afterwards over the *visible* text would find nothing. Two
-  passes over one string buy a `[sound:…]` that plays without ever
-  being shown.
+  `render_side` calls `extract_images` on its `html` argument first,
+  then parses the same string with `Html::parse_fragment`. The DOM walk
+  strips `<img>` and drops hidden subtrees, so a pass over the *visible*
+  text afterwards would find nothing.
 - **`Ctx::upper` is a depth counter, not a flag.** A `uppercase` class
   rule such as `section-label` must uppercase every descendant text
   node, not only the spans written directly under the labelled element,
@@ -153,13 +148,12 @@ which callers reach as `typeans::…`.
   so descending into it would dump JavaScript source into the card
   pane. `is_display_none` splits the attribute on `;` and `:` by hand
   rather than adding a CSS parser for one property.
-- **`[anki:play:…]` and `[sound:…]` are different mechanisms.**
-  `strip_av_tags` removes `[anki:play:q:0]`-style directives from every
-  text node before it is pushed: modern Anki substitutes them *for*
-  `[sound:…]` when it renders a card, and they address Anki's own
-  player, so they are noise to a terminal. `[sound:…]` tokens are the
-  raw media syntax, are read by `extract_audio`, and are hidden from
-  the pane by the class rules instead.
+- **`render` hides audio markup and never reads it.** `strip_av_tags`
+  removes `[anki:play:q:0]`-style directives from every text node before
+  it is pushed: modern Anki substitutes them for `[sound:…]` when it
+  renders a card, and they address Anki's own player, which is the one
+  that plays them (see [Media](/architecture/media)). Raw `[sound:…]`
+  tokens sit in holders the class rules hide.
 - **Class-rule precedence is table order, not attribute order.**
   `rule_for` scans `ClassMap`'s `Vec` and returns the first entry whose
   name appears among the attribute's whitespace-separated classes, so
@@ -216,8 +210,8 @@ allocates a fully owned `RenderedSide`, because the `Text<'static>` is
 parked in `Screen::Review` long after the HTML string it came from is
 out of scope.
 
-`extract_images` and `extract_audio` call `Regex::new` on every
-invocation, so each render recompiles three patterns. This is the one
+`extract_images` calls `Regex::new` on every invocation, so each render
+recompiles its pattern. This is the one
 place in `render` that does not use a `LazyLock` static, unlike
 `typeans`'s `TYPE_TOKEN_RE` / `SOUND_REF_RE` / `CLOZE_RE` and
 `html.rs`'s `AV_TAG_RE` — all four compiled once per process, with
@@ -290,8 +284,8 @@ thread as the draw loop, at the redraw cadence described under
   `src/ui/review/typing.rs` ([ui/review/](/walkthrough/ui/review)) for how the two span runs are
   drawn. The flow across both ends is [Type answer](/flows/type-answer).
 
-What happens to the `images` and `audio` filename lists after they
-leave `render` belongs to [Media](/architecture/media).
+What happens to the `images` filename list after it leaves `render`
+belongs to [Media](/architecture/media).
 
 ## Files in this module
 

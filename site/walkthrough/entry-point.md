@@ -16,7 +16,7 @@ library item). `lib.rs`'s entire content is its module declarations:
 | `mod app` | `pub mod app;` | `App<C>` state machine and its data model |
 | `mod config` | `pub mod config;` | `Config`, `Keymap`, `Action` |
 | `mod error` | `pub mod error;` | crate-wide `Error` enum and `Result<T>` alias |
-| `mod media` | `pub mod media;` | image/audio resolution against Anki's media dir |
+| `mod media` | `pub mod media;` | image resolution against Anki's media dir |
 | `mod render` | `pub mod render;` | card HTML → terminal text/styles |
 | `mod run` | `pub mod run;` | preflight, terminal setup, event loop |
 | `mod ui` | `pub mod ui;` | `draw()` and the ratatui widget layout |

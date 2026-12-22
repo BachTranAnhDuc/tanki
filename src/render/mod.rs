@@ -11,7 +11,7 @@ pub mod typeans;
 pub use class_style::{ClassMap, ClassRule, StyleOverride, RULE_SENTINEL};
 pub use code::Highlighter;
 pub use html::{render_side, RenderedSide};
-pub use media_refs::{extract_audio, extract_images};
+pub use media_refs::extract_images;
 pub use source::ThemeSource;
 pub use theme::{supports_truecolor, theme_names, Theme};
 pub use typeans::{CompareOpts, DiffKind, DiffSpan, TypeComparison, TypeField};

@@ -13,13 +13,13 @@ data out, with no `App`, no `AnkiClient`, no I/O.
 | `pub mod class_style;` | CSS-class → terminal-style table (`/walkthrough/render/class-style`) |
 | `pub mod code;` | Syntect-backed code-block highlighting (`/walkthrough/render/code`) |
 | `pub mod html;` | HTML-to-`Text` renderer (`/walkthrough/render/html`) |
-| `pub mod media_refs;` | Regex extraction of image/audio filenames (`/walkthrough/render/media-refs`) |
+| `pub mod media_refs;` | Regex extraction of image filenames (`/walkthrough/render/media-refs`) |
 | `pub mod theme;` | UI-level `Theme` struct and its named palettes (`/walkthrough/render/theme`) |
 | `pub mod typeans;` | Type-answer parsing, extraction, diffing (`/walkthrough/render/typeans`) |
 | `pub use class_style::{ClassMap, ClassRule, StyleOverride, RULE_SENTINEL};` | class-table types, re-exported for `crate::render::` callers |
 | `pub use code::Highlighter;` | code highlighter, re-exported |
 | `pub use html::{render_side, RenderedSide};` | the renderer entry point and its output type |
-| `pub use media_refs::{extract_audio, extract_images};` | media-filename extractors |
+| `pub use media_refs::extract_images;` | image-filename extractor |
 | `pub use theme::{supports_truecolor, theme_names, Theme};` | the theme struct, the `COLORTERM` probe `App` passes to `ThemeSource::new`, and the accepted palette names |
 | `pub use source::ThemeSource;` | turns the config's `theme` into a `Theme` and, for `omarchy`, follows Omarchy's selected theme (`src/render/source.rs`; Omarchy's state is read by `src/render/omarchy.rs`) |
 | `pub use typeans::{CompareOpts, DiffKind, DiffSpan, TypeComparison, TypeField};` | type-answer types |

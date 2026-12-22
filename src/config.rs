@@ -37,7 +37,6 @@ pub struct Config {
     /// theme Omarchy has selected, or one of `render::theme_names` pins it.
     /// An unknown name is a startup error.
     pub theme: String,
-    pub autoplay: bool,
     pub default_code_language: String,
     pub keys: Keymap,
     #[serde(rename = "type")]
@@ -59,7 +58,6 @@ impl Default for Config {
         Config {
             anki_url: "http://127.0.0.1:8765".to_string(),
             theme: crate::render::source::AUTO.to_string(),
-            autoplay: true,
             default_code_language: "JavaScript".to_string(),
             keys: Keymap::default(),
             type_cfg: TypeConfig::default(),
@@ -221,7 +219,6 @@ mod tests {
     fn defaults_are_sensible() {
         let c = Config::default();
         assert_eq!(c.anki_url, "http://127.0.0.1:8765");
-        assert!(c.autoplay);
         assert_eq!(c.default_code_language, "JavaScript");
     }
 
@@ -235,14 +232,21 @@ mod tests {
     #[test]
     fn partial_toml_merges_over_defaults() {
         let toml = r#"
-autoplay = false
+image_width_percent = 45
 anki_url = "http://localhost:9000"
 "#;
         let c: Config = toml::from_str(toml).unwrap();
-        assert!(!c.autoplay);
+        assert_eq!(c.image_width_percent, 45);
         assert_eq!(c.anki_url, "http://localhost:9000");
         // untouched field keeps its default
         assert_eq!(c.default_code_language, "JavaScript");
+    }
+
+    #[test]
+    fn a_config_written_when_tanki_played_audio_still_loads() {
+        // Anki's deck options decide autoplay now; the old key is ignored.
+        let c: Config = toml::from_str("autoplay = false").unwrap();
+        assert_eq!(c.anki_url, Config::default().anki_url);
     }
 
     #[test]

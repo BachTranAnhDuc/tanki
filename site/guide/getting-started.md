@@ -7,7 +7,7 @@ add-on, so every grade syncs exactly as it would from the desktop app.
 ## Requirements
 
 - Anki running with the AnkiConnect add-on listening on `:8765`.
-- [`mpv`](https://mpv.io/) on `PATH` for audio playback.
+- Card audio plays through Anki, so tanki needs no player of its own.
 - A terminal supporting the kitty graphics protocol (kitty, ghostty) for
   full-resolution inline images. Other terminals fall back to a
   built-in half-block protocol, at lower resolution.

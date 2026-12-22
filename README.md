@@ -5,7 +5,8 @@ AnkiConnect add-on, so every grade syncs exactly as it would on desktop.
 
 ## Requirements
 - Anki running with the AnkiConnect add-on (listening on `:8765`).
-- `mpv` on PATH for audio playback.
+- Audio plays through Anki itself: `r` replays the card's audio, and Anki's
+  deck options decide whether it also plays by itself.
 - A terminal supporting the kitty graphics protocol (kitty, ghostty) for
   full-resolution inline images. Other terminals fall back to the
   built-in half-block protocol, which renders images at lower

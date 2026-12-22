@@ -148,7 +148,7 @@ one selected row or across all root rows for "All due", and builds the
 queues every root path individually.
 
 `leave_card()` is the shared teardown both `esc` and `r` route through:
-stop audio, drop the image and its label, clear scroll and the
+drop the image and its label, clear scroll and the
 remaining deck queue, and best-effort ask Anki to leave its own
 reviewer (`gui_deck_browser`) — a failure there is swallowed, since it
 must never trap the reviewer on the current card just because that one

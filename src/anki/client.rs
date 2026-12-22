@@ -20,6 +20,10 @@ pub trait AnkiClient {
     fn gui_show_answer(&self) -> Result<bool>;
     fn gui_answer_card(&self, ease: u8) -> Result<bool>;
     fn gui_undo(&self) -> Result<bool>;
+    /// Has Anki replay the audio of the side it is showing. Anki plays it
+    /// itself, so a replay restarts the clip its own autoplay began instead of
+    /// sounding on top of it.
+    fn gui_play_audio(&self) -> Result<bool>;
     /// Card ordinals for `card_ids`. Needed only for `{{type:cloze:Field}}`
     /// cards, where the typed answer must be compared against the one cloze
     /// deletion this card tests; `guiCurrentCard` reports no ordinal.
@@ -172,6 +176,10 @@ impl AnkiClient for HttpAnkiClient {
 
     fn gui_undo(&self) -> Result<bool> {
         self.invoke("guiUndo", json!({}))
+    }
+
+    fn gui_play_audio(&self) -> Result<bool> {
+        self.invoke("guiPlayAudio", json!({}))
     }
 
     fn cards_info(&self, card_ids: &[i64]) -> Result<Vec<CardInfo>> {

@@ -139,7 +139,6 @@ impl<C: AnkiClient> App<C> {
                 return Ok(());
             }
         }
-        self.audio.stop();
         self.screen = self.done_screen();
         Ok(())
     }

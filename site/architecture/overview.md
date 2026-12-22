@@ -13,7 +13,7 @@ graph TD
     run -->|owns terminal + event loop| app[app::App]
     app -->|AnkiConnect HTTP| anki[anki::AnkiClient]
     app -->|card HTML → styled text| render[render::*]
-    app -->|images / audio| media[media::*]
+    app -->|images| media[media::*]
     run -->|every frame| ui[ui::draw]
     ui -->|reads| app
 ```
@@ -39,8 +39,8 @@ pub mod ui;
   HTTP implementation. See [Anki client](/architecture/anki-client).
 - **`render`** (`src/render/`) — card HTML to styled `ratatui` text.
   See [Rendering pipeline](/architecture/rendering-pipeline).
-- **`media`** (`src/media/`) — image decode and audio playback for
-  files referenced from card HTML. See [Media](/architecture/media).
+- **`media`** (`src/media/`) — image decode for files referenced from
+  card HTML. See [Media](/architecture/media).
 - **`ui`** (`src/ui/`) — the single `draw` entry point; reads `App`,
   never mutates its session state.
 - **`config`** (`src/config.rs`) — `Config`, `Keymap`, `Action`.
@@ -61,7 +61,7 @@ of the whole program:
 
 - **Every AnkiConnect call is a frame stall.** `guiAnswerCard`,
   `guiCurrentCard`, `guiDeckReview`, `getDeckStats`, `guiUndo`,
-  `suspend`, `cardsInfo` — each one is a synchronous round-trip to
+  `guiPlayAudio`, `suspend`, `cardsInfo` — each one is a synchronous round-trip to
   Anki's HTTP server, made on the drawing thread from under
   `App::handle` (or, for the first `getDeckStats`, from `App::start`
   just above the loop). While one is in flight nothing repaints and no
@@ -82,11 +82,9 @@ of the whole program:
   the picker repaints roughly five times a second. That is what makes
   the elapsed-time counter on the review and done screens tick without
   any timer.
-- **`mpv` is the only concurrency in the process.** `AudioPlayer::play`
-  in `src/media/audio.rs` spawns `mpv` as a detached child with all
-  three standard streams set to `Stdio::null()`. It is never waited on
-  while playing; audio therefore continues across frames because it is
-  a different process, not a different thread.
+- **There is no concurrency in the process.** Audio keeps playing
+  across frames because Anki plays it: `guiPlayAudio` only asks for it
+  and returns.
 
 For a contributor this means there is nowhere to put slow work. A new
 AnkiConnect action, a large image decode, or a syntax-highlighting pass
@@ -107,11 +105,10 @@ itself; nothing else in the program holds state between iterations.
 |---|---|---|
 | `client: C` | the `ureq::Agent` and the AnkiConnect URL | one agent per process; connection reuse across the session |
 | `config: Config` | the parsed `config.toml`, including `keys` | read-only after `App::new`; there is no reload path (a theme switch in Omarchy is followed through `ThemeSource`, not by re-reading it) |
-| `media_dir: PathBuf` | Anki's media directory, from `getMediaDirPath` during preflight | every image and audio filename in card HTML is resolved against it |
+| `media_dir: PathBuf` | Anki's media directory, from `getMediaDirPath` during preflight | every image filename in card HTML is resolved against it |
 | `theme: Theme` | the base style table | `ThemeSource::new(&config.theme, supports_truecolor(), omarchy::current_dir())`, built first — the configured palette (`catppuccin`, `tokyo-night` or `kanagawa`, or whichever of them Omarchy has selected for `theme = "omarchy"`, the default), RGB on a truecolor terminal, snapped to 256 colours otherwise; rebuilt by `App::refresh_theme` when Omarchy switches theme |
 | `highlighter: Highlighter` | syntect's `SyntaxSet::load_defaults_newlines()` and `ThemeSet::load_defaults()`, plus the theme's `syntax_theme` | loaded once per process (and again on an Omarchy theme switch), not per card — everything else `App::new` builds is a struct literal or a small map, so this is the bulk of its cost |
 | `classes: ClassMap` | the resolved `[styles.*]` class rules | built from `config.styles` at startup, and again on an Omarchy theme switch |
-| `audio: AudioPlayer` | the `mpv` child, if any | **dropping it stops playback** — `Drop` calls `stop`, which kills and reaps the child |
 | `deck_queue: Vec<String>` | decks still to enter this session, reversed so `pop` takes the next one | `advance_deck_or_finish` pops from the back; `leave_card` clears it, ending the multi-deck walk |
 | `quit: bool` | the loop's exit condition, read via `should_quit` | only `Action::Quit` sets it |
 | `screen: Screen` | the entire visible state: `Picker`/`Review`/`Done`/`Error` | replacing it drops the previous variant's payload — a `Review`'s `CurrentCard` and both `RenderedSide`s go with it |
@@ -134,10 +131,9 @@ Two construction details follow from this table:
   is therefore loud at startup rather than silently ignored on every
   card.
 
-Two pieces of state live outside `App`, both deliberately:
+One piece of state lives outside `App`, deliberately:
 `media::images`'s font database is a process-lifetime `OnceLock`
-(see [Media](/architecture/media)), and the `mpv` child is a separate
-process.
+(see [Media](/architecture/media)).
 
 ## Error funnel
 
@@ -201,9 +197,9 @@ exits 0.
 
 Not everything becomes an `Error`. Three call sites swallow failure by
 design, and their pages name them as swallow sites: `gui_current_card`
-returning `Ok(None)` for an absent card, `AudioPlayer::play_all`
-ignoring a missing `mpv`, and `let _ = self.client.gui_deck_browser()`
-in `leave_card`. A fourth degrades a single card instead of the
+returning `Ok(None)` for an absent card, `let _ =
+self.client.gui_play_audio()` in the replay branch of `handle_review`,
+and `let _ = self.client.gui_deck_browser()` in `leave_card`. A fourth degrades a single card instead of the
 session: `TypeAnswerState::unsupported` falls back to a plain reveal.
 See [Anki client](/architecture/anki-client),
 [Media](/architecture/media) and

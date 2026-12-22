@@ -1,5 +1,5 @@
 use crate::render::class_style::{ClassMap, ClassRule, RULE_SENTINEL};
-use crate::render::media_refs::{extract_audio, extract_images};
+use crate::render::media_refs::extract_images;
 use crate::render::theme::Theme;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
@@ -8,7 +8,6 @@ use scraper::{Html, Node};
 pub struct RenderedSide {
     pub text: Text<'static>,
     pub images: Vec<String>,
-    pub audio: Vec<String>,
 }
 
 struct Ctx<'a> {
@@ -85,7 +84,6 @@ pub fn render_side(
     classes: &ClassMap,
 ) -> RenderedSide {
     let images = extract_images(html);
-    let audio = extract_audio(html);
 
     let fragment = Html::parse_fragment(html);
     let mut ctx = Ctx {
@@ -108,7 +106,6 @@ pub fn render_side(
     RenderedSide {
         text: Text::from(ctx.lines),
         images,
-        audio,
     }
 }
 

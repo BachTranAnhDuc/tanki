@@ -167,8 +167,7 @@ mapping are described once, on
 ## Cost & blocking
 
 The whole-program picture — single-threaded, `ureq` blocking in the
-frame, `wait_for_current_card` sleeping inside the loop, `mpv` as the
-only concurrency — is on
+frame, `wait_for_current_card` sleeping inside the loop — is on
 [Blocking model](/architecture/overview#blocking-model). Loop-local
 facts:
 

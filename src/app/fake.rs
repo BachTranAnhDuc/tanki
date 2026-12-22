@@ -26,6 +26,12 @@ pub struct FakeClient {
     /// Counts `gui_deck_browser` calls, so returning to the picker can be
     /// asserted to also leave Anki's reviewer.
     pub deck_browser_calls: RefCell<u32>,
+    /// Counts `gui_play_audio` calls: replay is Anki's to do, so asking for it
+    /// is all there is to observe.
+    pub replays: RefCell<u32>,
+    /// When set, `gui_play_audio` fails, as it does on an AnkiConnect too old
+    /// to know the action.
+    pub fail_replay: bool,
 }
 
 impl FakeClient {
@@ -38,6 +44,8 @@ impl FakeClient {
             fail_undo: false,
             ord: 0,
             deck_browser_calls: RefCell::new(0),
+            replays: RefCell::new(0),
+            fail_replay: false,
             fail_cards_info: false,
         }
     }
@@ -154,6 +162,16 @@ impl AnkiClient for FakeClient {
     fn gui_undo(&self) -> Result<bool> {
         if self.fail_undo {
             Err(crate::error::Error::AnkiConnect("nothing to undo".into()))
+        } else {
+            Ok(true)
+        }
+    }
+    fn gui_play_audio(&self) -> Result<bool> {
+        *self.replays.borrow_mut() += 1;
+        if self.fail_replay {
+            Err(crate::error::Error::AnkiConnect(
+                "unsupported action".into(),
+            ))
         } else {
             Ok(true)
         }

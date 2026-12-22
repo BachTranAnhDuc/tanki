@@ -71,7 +71,7 @@ sequenceDiagram
 | 5. a printable key | `type_key`, `KeyCode::Char(c)` | — | `ta.input.push(c)` — including `' '`, which is why space does not reveal here | the strip's input run grows |
 | 6. backspace | `type_key`, `KeyCode::Backspace` | — | `ta.input.pop()` | one character shorter |
 | 7. scroll while typing | `type_key`, `KeyCode::Up` / `Down` | — | `self.scroll` saturating ∓1 | the card body scrolls; the strip does not move |
-| 8. `enter` | `type_key`, `KeyCode::Enter` → `reveal()` | `guiShowAnswer` | `ta.comparison = Some(typeans::compare(&ta.input, &ta.expected, opts))` with `opts` read from `config.type_cfg`; then `side = Side::Back`, `back = Some(render_side(answer_html, …))`, `image`/`image_label` recomputed from `back.images`, `scroll` back to 0, and any audio the back adds over the front autoplayed | dim recap of the question, a rule, the answer body, and the diff strip |
+| 8. `enter` | `type_key`, `KeyCode::Enter` → `reveal()` | `guiShowAnswer` | `ta.comparison = Some(typeans::compare(&ta.input, &ta.expected, opts))` with `opts` read from `config.type_cfg`; then `side = Side::Back`, `back = Some(render_side(answer_html, …))`, `image`/`image_label` recomputed from `back.images`, and `scroll` back to 0 | dim recap of the question, a rule, the answer body, and the diff strip |
 | 9. strip the token from the answer | still inside `reveal`, `parse_type_field(&answer_html)` run purely for its stripped output | — | none — the second `TypeField` is discarded | the back never shows a raw `[[type:…]]` either |
 | 10. lay out the diff | `type_strip_lines(ta, Side::Back, theme, width)` during the draw, then `clamp_spans` per row | — | none; `ui` reads `App` and does not mutate it | `you` and `ans` runs — `Good` green, `Bad` red, `Missed` amber underlined |
 
@@ -153,7 +153,7 @@ returning a note string rather than an `Error`.
   chrome.
 - **`esc` while typing.** `type_key` maps it to `return_to_picker`,
   because with every printable key captured as text there is no key
-  left to bind. That stops audio, drops `image`/`image_label`, clears
+  left to bind. That drops `image`/`image_label`, clears
   `deck_queue`, best-effort calls `guiDeckBrowser`, then refetches
   `deckNamesAndIds` + `getDeckStats` and rebuilds the tree with the
   saved expansion and selection restored. Whatever was typed is

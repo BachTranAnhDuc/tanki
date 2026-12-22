@@ -12,7 +12,6 @@ use crate::anki::{AnkiClient, CurrentCard};
 use crate::app::deck_tree::DeckTree;
 use crate::config::{Action, Config};
 use crate::error::Result;
-use crate::media::AudioPlayer;
 use crate::render::typeans::TypeComparison;
 use crate::render::{supports_truecolor, ClassMap, Highlighter, RenderedSide, Theme, ThemeSource};
 use std::path::PathBuf;
@@ -93,7 +92,6 @@ pub struct App<C: AnkiClient> {
     theme_source: ThemeSource,
     highlighter: Highlighter,
     classes: ClassMap,
-    audio: AudioPlayer,
     deck_queue: Vec<String>,
     quit: bool,
     pub screen: Screen,
@@ -163,7 +161,6 @@ impl<C: AnkiClient> App<C> {
             theme_source,
             highlighter,
             classes,
-            audio: AudioPlayer::new(),
             deck_queue: Vec::new(),
             quit: false,
             screen: Screen::Done {

@@ -49,7 +49,7 @@ error *severity*:
 - **`Config(String)`** — a `config.toml` was found but failed to parse,
   or the home directory couldn't be resolved (see
   [`Config::load`](/walkthrough/config)).
-- **`Media(String)`** — a referenced image/audio file couldn't be
+- **`Media(String)`** — a referenced image file couldn't be
   resolved or decoded (see [`media/`](/walkthrough/media/index)).
 
 Every variant's message is a plain interpolated string, not a

@@ -61,7 +61,7 @@ sequenceDiagram
 | 4. the funnel | `if let Err(e) = result` in `run::event_loop` | — | `app.screen = Screen::Error { message: e.to_string() }` — the `thiserror` `Display` string, so `Error::AnkiConnect` contributes `"AnkiConnect returned an error: …"` | — |
 | 5. redraw | top of the next loop iteration, unconditional | — | — | `draw_error` in `src/ui/error.rs`: a tinted panel centred in a 72-cell column with a red `theme.type_bad` rail and the letter-spaced title `E R R O R`, the message verbatim and wrapped (`Wrap { trim: false }`) with the panel sized to fit it, and a keycap hint row |
 | 6. `q` | `Action::Quit`, intercepted in `App::handle` before screen dispatch | — | `quit = true` and nothing else — no `leave_card`, so Anki stays parked in its own reviewer | last frame; `should_quit` breaks the loop and `run` restores the terminal |
-| 7. `esc` | `Action::Back` → `return_to_picker` | `guiDeckBrowser` (swallowed), then `deckNamesAndIds` + `getDeckStats` | `audio.stop()`, `image = None`, `image_label = None`, `scroll = 0`, `deck_queue.clear()`, then the tree is rebuilt and `saved_picker.take()`'s expanded paths and selection are reapplied. `reviewed`, `grades`, `last_ease`, `started`, `session_total` and the `queue_*` split all **survive** | `draw_picker` — or `draw_done` if the rebuilt tree is empty, still reporting the abandoned session's counts and its running clock |
+| 7. `esc` | `Action::Back` → `return_to_picker` | `guiDeckBrowser` (swallowed), then `deckNamesAndIds` + `getDeckStats` | `image = None`, `image_label = None`, `scroll = 0`, `deck_queue.clear()`, then the tree is rebuilt and `saved_picker.take()`'s expanded paths and selection are reapplied. `reviewed`, `grades`, `last_ease`, `started`, `session_total` and the `queue_*` split all **survive** | `draw_picker` — or `draw_done` if the rebuilt tree is empty, still reporting the abandoned session's counts and its running clock |
 | 8. `r` (retry) | `Action::Replay` → `leave_card`, then `start` | same two: `guiDeckBrowser` (swallowed), then `deckNamesAndIds` + `getDeckStats` via `App::start` | the same `leave_card` teardown, plus `reviewed = 0`, `grades = [0; 4]`, `last_ease = None`, `started = Instant::now()`, `saved_picker = None`. `session_total` and the `queue_*` split are left stale until the next session starts and `handle_picker` overwrites them | `draw_picker`, or `draw_done` with a zeroed summary and a `0:00` clock when nothing is due |
 | 9. space / enter | `Action::Reveal` on the `Done`/`Error` arm | — | `quit = true` | same as `q`; the hint row does not advertise this |
 
@@ -74,7 +74,7 @@ at 6:12 and retried ten minutes later would report the same cards at
 16:12, because `done_screen` reads a clock nothing else resets.
 
 `r` is `Keymap::replay`, the same binding that replays audio mid-review.
-On `Screen::Review` it calls `AudioPlayer::play_all`; on `Done` and
+On `Screen::Review` it calls `gui_play_audio`; on `Done` and
 `Error` the action is reused to mean "re-ask Anki". One binding, two
 meanings, selected by the screen — see
 [`Action`](/walkthrough/config) and the `Done`/`Error` arm of
@@ -104,7 +104,7 @@ in a state that could show one.
 | `app.start()?` — the first `deck_stats` round-trip | any of the three AnkiConnect variants | `event_loop`'s own `?`, one line above the funnel | **no error screen.** The `Err` leaves `event_loop`, `run` restores the terminal, `main` exits `1`/`2`. Every failure after this line gets a screen and this one does not — [Error funnel](/architecture/overview#error-funnel) |
 | `gui_current_card` when the reviewer has no active card | AnkiConnect raises `Gui review is not currently active.`, matched on `msg.contains("review is not currently active")` | **swallowed** in `HttpAnkiClient::gui_current_card`, mapped to `Ok(None)` | nothing. `None` is the honest answer — no active card — and `advance_deck_or_finish` moves to the next deck or to `Done` |
 | `gui_deck_browser` on the way out of a card | `Error::AnkiConnect`/`Unreachable`/`BadResponse` | **swallowed** by `let _ = self.client.gui_deck_browser()` in `App::leave_card` | nothing. Leaving Anki's reviewer is best-effort desktop sync; failing to is no reason to trap the reviewer on a card they are leaving anyway |
-| `AudioPlayer::play_all` — `mpv` not installed, or the file will not play | `Error::Io` from `Command::spawn` | **swallowed** by `let _ = self.play(...)` in `play_all` | nothing. A silent card is a smaller failure than an unreviewable one, so a missing `mpv` must not end the session |
+| `gui_play_audio` — for one, an AnkiConnect too old to know `guiPlayAudio` | `Error::AnkiConnect`/`Unreachable`/`BadResponse` | **swallowed** by `let _ = self.client.gui_play_audio()` in `handle_review` | nothing. A silent card is a smaller failure than an unreviewable one, so it must not end the session |
 | `TypeAnswerState::unsupported` — cloze type-in whose ordinal is unresolvable, or a <code v-pre>{{type:Field}}</code> naming a field the note does not have | not an `Error` at all: `cards_info`'s `Result` is discarded with `.ok()`, and the miss becomes `unsupported: Some(note)` | `build_type_answer` in `src/app/state/typing.rs` | a note explaining the degradation instead of an input box. `is_typing` returns `false`, so **this one card** falls back to a plain reveal and the session continues |
 | `guiUndo` with nothing to undo, or `suspend` failing | any AnkiConnect variant | **swallowed** by the `.is_ok()` guards in `handle_review` | nothing; the current card stays. `guiUndo` errors when Anki's history is empty, and a stray `u` must not end a session |
 | `load_image` — missing or undecodable media | `Error::Media(_)` | swallowed by `if let Ok(img) = crate::media::load_image(...)` in `enter_front` and `reveal` | the card without its image pane; see [Image render](/flows/image-render) |
@@ -176,7 +176,6 @@ In call order:
   `.is_ok()` guards in `App::handle_review` — `src/app/state/review.rs`
 - `App::return_to_picker` — `src/app/state/picker.rs`
 - `build_type_answer` — `src/app/state/typing.rs`
-- `AudioPlayer::play_all` — `src/media/audio.rs`
 - `draw_error` — `src/ui/error.rs`
 - `main` — `src/main.rs`
 

@@ -10,18 +10,17 @@ extraction) exists to feed it.
 
 | Item | Purpose |
 |---|---|
-| `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String>, pub audio: Vec<String> }` | the rendered output: styled lines plus the media filenames found in the HTML |
+| `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String> }` | the rendered output: styled lines plus the image filenames found in the HTML |
 | `pub fn render_side(html: &str, theme: &Theme, hl: &crate::render::code::Highlighter, classes: &ClassMap) -> RenderedSide` | the entry point — renders one card side |
 
 ## Internal walkthrough
 
-`render_side` opens by running the *raw* HTML through `extract_images` and
-`extract_audio` (from `media_refs`) before any DOM parsing happens, then
+`render_side` opens by running the *raw* HTML through `extract_images`
+(from `media_refs`) before any DOM parsing happens, then
 parses the same HTML with `scraper::Html::parse_fragment` and walks the
 resulting tree with `walk`. Two passes over the same string, for two
-different jobs: the regex pass finds media references anywhere, including
-inside elements the DOM walk will later strip or hide (a `display:none`
-audio holder still needs its `[sound:…]` recorded); the DOM walk only
+different jobs: the regex pass finds images anywhere, including inside
+elements the DOM walk will later strip or hide; the DOM walk only
 produces visible text and styling.
 
 The walk is driven by a mutable `Ctx`, which is the accumulator threaded
@@ -100,7 +99,7 @@ Called from [Review actions](/walkthrough/app/review-actions) (`enter_front` and
 [Class/style table](/walkthrough/render/class-style) for per-class rules,
 [Theme](/walkthrough/render/theme) for base styles, [Code highlighting](/walkthrough/render/code)
 for `<pre>` blocks, and [Media refs](/walkthrough/render/media-refs) for the
-image/audio filename lists. The `RULE_SENTINEL` lines it emits are expanded
+image filename list. The `RULE_SENTINEL` lines it emits are expanded
 to real width later by `expand_rules` in [UI layout helpers](/walkthrough/ui/layout-helpers).
 
 ## Tests
@@ -112,7 +111,7 @@ indented `<div>` wrapping produces no leading/trailing blank line),
 `<img>` stripping plus recording into `RenderedSide::images`, `<hr>` →
 `RULE_SENTINEL`, `<script>`/`<style>` body suppression, `display:none`
 and `.hidden-audio` subtree hiding (so a `[sound:…]` filename never leaks
-into visible text even though it's still recorded), chip bracketing and
+into visible text), chip bracketing and
 colour, class-precedence (`tip-label` over `section-label`), uppercasing
 scope, the audio-row replay hint, `[anki:play:...]` stripping, and the
 `inline` override keeping a breadcrumb marker and its text on one line.
