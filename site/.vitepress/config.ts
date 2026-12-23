@@ -106,7 +106,6 @@ export default withMermaid(
             items: [
               { text: 'mod.rs', link: '/walkthrough/media/index' },
               { text: 'images.rs', link: '/walkthrough/media/images' },
-              { text: 'audio.rs', link: '/walkthrough/media/audio' },
             ],
           },
           {

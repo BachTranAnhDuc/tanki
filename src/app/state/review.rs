@@ -10,13 +10,11 @@ use crate::render::render_side;
 use crate::render::typeans::{self, CompareOpts};
 
 impl<C: AnkiClient> App<C> {
-    /// Drops everything the card on screen owns: its audio, its image, the
-    /// rest of the deck queue, and Anki's own reviewer. Both ways out of a
-    /// session go through here -- `esc` back to the picker and `r` to retry --
-    /// so neither can leave a clip playing behind the next screen or the
-    /// desktop UI parked on a card nobody is looking at.
+    /// Drops everything the card on screen owns: its image, the rest of the
+    /// deck queue, and Anki's own reviewer. Both ways out of a session go
+    /// through here -- `esc` back to the picker and `r` to retry -- so neither
+    /// can leave the desktop UI parked on a card nobody is looking at.
     pub(super) fn leave_card(&mut self) {
-        self.audio.stop();
         self.image = None;
         self.image_label = None;
         self.scroll = 0;
@@ -27,11 +25,6 @@ impl<C: AnkiClient> App<C> {
     }
 
     pub(super) fn enter_front(&mut self, card: CurrentCard) {
-        // Fix B: always stop any clip from the previous card before this
-        // one's audio (if any) starts -- `play_all` no-ops when the new
-        // side has no audio, so without this a previous clip would keep
-        // playing over a silent card.
-        self.audio.stop();
         self.scroll = 0;
         let (front_html, type_answer) = build_type_answer(&card, || {
             self.client
@@ -40,9 +33,6 @@ impl<C: AnkiClient> App<C> {
                 .and_then(|v| v.first().map(|c| c.ord))
         });
         let front = render_side(&front_html, &self.theme, &self.highlighter, &self.classes);
-        if self.config.autoplay {
-            self.audio.play_all(&self.media_dir, &front.audio);
-        }
         self.image = None;
         self.image_label = None;
         if let (Some(picker), Some(file)) = (self.picker.as_mut(), front.images.first()) {
@@ -70,16 +60,10 @@ impl<C: AnkiClient> App<C> {
             Action::Expand | Action::Collapse => {}
             Action::Back => self.return_to_picker()?,
             Action::Replay => {
-                if let Screen::Review {
-                    side, front, back, ..
-                } = &self.screen
-                {
-                    let files = match (side, back) {
-                        (Side::Back, Some(b)) => &b.audio,
-                        _ => &front.audio,
-                    };
-                    self.audio.play_all(&self.media_dir, &files.clone());
-                }
+                // Anki is on the same side of the same card, and its autoplay
+                // may already be playing it. Best-effort: silence is no reason
+                // to end the session.
+                let _ = self.client.gui_play_audio();
             }
             // Fix A: the spec keybinding table says space/enter reveals the
             // answer, then (once already on the Back) grades Good. Without
@@ -165,12 +149,11 @@ impl<C: AnkiClient> App<C> {
             // `answer` HTML, so the back side is rendered from data already
             // in hand rather than re-querying `gui_current_card` (which would
             // hand back the *next* queued card, not the current one).
-            let (answer_html, front_audio) =
-                if let Screen::Review { card, front, .. } = &self.screen {
-                    (card.answer.clone(), front.audio.clone())
-                } else {
-                    unreachable!("guarded by the outer if let")
-                };
+            let answer_html = if let Screen::Review { card, .. } = &self.screen {
+                card.answer.clone()
+            } else {
+                unreachable!("guarded by the outer if let")
+            };
 
             // Type-answer cards: compute the diff from what was typed, and
             // strip the `[[type:…]]` token so it never renders raw.
@@ -201,15 +184,6 @@ impl<C: AnkiClient> App<C> {
                     self.image = Some(picker.new_resize_protocol(img));
                     self.image_label = Some(label);
                 }
-            }
-            let back_only: Vec<String> = back
-                .audio
-                .iter()
-                .filter(|a| !front_audio.contains(a))
-                .cloned()
-                .collect();
-            if self.config.autoplay && !back_only.is_empty() {
-                self.audio.play_all(&self.media_dir, &back_only);
             }
             if let Screen::Review { side, back: b, .. } = &mut self.screen {
                 *side = Side::Back;
@@ -446,6 +420,37 @@ mod tests {
             Screen::Review { card, .. } => assert_eq!(card.card_id, 1),
             other => panic!("expected still in review, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn replay_has_anki_play_the_side_on_screen() {
+        // Anki plays the clip, so a replay restarts the one its autoplay began
+        // instead of sounding on top of it.
+        let mut app = app_with(vec![some_card(1)]);
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap(); // select deck -> front
+        app.handle(Action::Replay).unwrap();
+        assert_eq!(*app.client.replays.borrow(), 1);
+        app.handle(Action::Reveal).unwrap(); // reveal -> back
+        assert_eq!(
+            *app.client.replays.borrow(),
+            1,
+            "tanki starts no sound itself"
+        );
+        app.handle(Action::Replay).unwrap();
+        assert_eq!(*app.client.replays.borrow(), 2);
+    }
+
+    #[test]
+    fn a_failed_replay_stays_on_the_card() {
+        // An AnkiConnect that predates the action refuses it. A silent card is
+        // a smaller failure than a session that ends.
+        let mut app = app_with(vec![some_card(1)]);
+        app.handle(Action::ScrollDown).unwrap();
+        app.handle(Action::Reveal).unwrap(); // select deck -> front
+        app.client.fail_replay = true;
+        assert!(app.handle(Action::Replay).is_ok());
+        assert!(matches!(&app.screen, Screen::Review { card, .. } if card.card_id == 1));
     }
 
     #[test]

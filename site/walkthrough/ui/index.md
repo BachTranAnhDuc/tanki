@@ -1,6 +1,6 @@
 # `src/ui/mod.rs` + `draw()` (`src/ui/draw.rs`)
 
-The whole crate's terminal-rendering entry point: `mod.rs` wires the `ui` directory together, and `draw.rs` holds one function that paints the light theme's canvas, looks at `App::screen` and hands the frame to whichever screen module owns that variant, then snaps any leftover RGB colours on a 256-colour terminal. Between them they are under 40 lines of non-test code; every row of every screen lives in a sibling module.
+The whole crate's terminal-rendering entry point: `mod.rs` wires the `ui` directory together, and `draw.rs` holds one function that looks at `App::screen` and hands the frame to whichever screen module owns that variant, then snaps any leftover RGB colours on a 256-colour terminal. Between them they are under 40 lines of non-test code; every row of every screen lives in a sibling module.
 
 ## Public surface
 
@@ -35,16 +35,11 @@ Inside that boundary the rule is `pub(super)`, not `pub`: the four screen entry 
 
 `mod.rs` declares the six screen and helper modules plus the test-only `testsupport`, and re-exports `draw`'s one public function so callers write `tanki::ui::draw` rather than `tanki::ui::draw::draw`. It contains no logic.
 
-`draw.rs` is 29 lines before its test module: seven `use` statements and the dispatcher. It is the run loop's per-frame call (see [Run loop](/walkthrough/run)): it reads `frame.area()` for the whole terminal's `Rect`; if the theme has a `canvas` (only `paper`, the light theme, does) it first renders an empty `Block` styled with it over the whole area, so every cell no screen draws over is paper and ink rather than the terminal's own colours — the dark themes have no canvas and leave the terminal's background alone. It then matches `&app.screen` and forwards to exactly one of the four screen modules, threading the theme and area through, and finally runs `Theme::quantise` over the finished buffer (see [Theme](/walkthrough/render/theme)) — the one choke point for colours the palette does not own, such as highlighted code, `#rrggbb` overrides and half-block images, which it snaps to the 256-colour cube when the terminal did not advertise truecolor:
+`draw.rs` is 29 lines before its test module: seven `use` statements and the dispatcher. It is the run loop's per-frame call (see [Run loop](/walkthrough/run)): it reads `frame.area()` for the whole terminal's `Rect`. No theme paints a whole-screen background — every theme is dark and tints only its own panels — so every cell no screen draws over keeps the terminal's own colours. It matches `&app.screen` and forwards to exactly one of the four screen modules, threading the theme and area through, and finally runs `Theme::quantise` over the finished buffer (see [Theme](/walkthrough/render/theme)) — the one choke point for colours the palette does not own, such as highlighted code, `#rrggbb` overrides and half-block images, which it snaps to the 256-colour cube when the terminal did not advertise truecolor:
 
 ```rust
 pub fn draw<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>) {
     let area = frame.area();
-    // A light theme paints the whole screen first, so every cell it does not
-    // draw over is paper and ink rather than the terminal's own colours.
-    if let Some(canvas) = app.theme().canvas {
-        frame.render_widget(ratatui::widgets::Block::default().style(canvas), area);
-    }
     match &app.screen {
         Screen::Picker { .. } => draw_picker(frame, app, area),
         Screen::Review { .. } => draw_review(frame, app, area),
@@ -73,7 +68,7 @@ The dispatcher above is the entire non-trivial content of this page; everything 
 
 ## Tests
 
-`draw.rs`'s own test module has two tests. `the_light_theme_paints_every_cell_and_the_dark_ones_leave_the_terminal_alone` draws the picker at 100×30 under each theme and reads the far corner, a cell no screen draws into: under `paper` its background is the canvas colour, under `catppuccin` and `tokyo-night` it is still `Color::Reset`. `no_screen_panics_on_any_small_terminal` builds the picker, a front, a back, a type-in front, a done and an error screen and draws each at every width and height from 1 to 16 plus the sizes where a layout switches mode (49/50/51 wide for the pills, 21/22 tall for compact) and a roomy one, because the layout code is a stack of `width - n` and `height - n` sums that must degrade rather than underflow. Beyond that, every screen module's `#[cfg(test)]` tests build a full `App` and call `draw()` (via a `TestBackend` terminal), so the dispatcher is exercised by every test on the four sibling pages rather than having a test that pins the `match` arms in isolation from a screen's content. The buffer readers those tests share — `buffer_text`, `buffer_row` — and the image-pane fixtures live in `src/ui/testsupport.rs`, a `#[cfg(test)] mod` of `ui` that carries no attribute of its own.
+`draw.rs`'s own test module has two tests. `every_theme_leaves_the_terminals_own_background_alone` draws the picker at 100×30 under each theme and reads the far corner, a cell no screen draws into: under every theme its background is still `Color::Reset`. `no_screen_panics_on_any_small_terminal` builds the picker, a front, a back, a type-in front, a done and an error screen and draws each at every width and height from 1 to 16 plus the sizes where a layout switches mode (49/50/51 wide for the pills, 21/22 tall for compact) and a roomy one, because the layout code is a stack of `width - n` and `height - n` sums that must degrade rather than underflow. Beyond that, every screen module's `#[cfg(test)]` tests build a full `App` and call `draw()` (via a `TestBackend` terminal), so the dispatcher is exercised by every test on the four sibling pages rather than having a test that pins the `match` arms in isolation from a screen's content. The buffer readers those tests share — `buffer_text`, `buffer_row` — and the image-pane fixtures live in `src/ui/testsupport.rs`, a `#[cfg(test)] mod` of `ui` that carries no attribute of its own.
 
 ## See also
 

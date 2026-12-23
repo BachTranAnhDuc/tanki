@@ -11,7 +11,7 @@ parser that connects the two.
 |---|---|---|
 | `Action` | `pub enum Action { Reveal, Grade(u8), Replay, Undo, Suspend, Quit, ScrollUp, ScrollDown, Expand, Collapse, Back }` | Every user-triggerable command, independent of which key produced it |
 | `TypeConfig` | `pub struct TypeConfig { pub ignore_case: bool, pub ignore_whitespace: bool }` | Type-in-the-answer matching leniency |
-| `Config` | `pub struct Config { pub anki_url: String, pub theme: String, pub autoplay: bool, pub default_code_language: String, pub keys: Keymap, pub type_cfg: TypeConfig, pub image_width_percent: u16, pub styles: BTreeMap<String, StyleOverride> }` | The full deserialized `config.toml` (`type_cfg` renamed to `type` on the wire) |
+| `Config` | `pub struct Config { pub anki_url: String, pub theme: String, pub default_code_language: String, pub keys: Keymap, pub type_cfg: TypeConfig, pub image_width_percent: u16, pub styles: BTreeMap<String, StyleOverride> }` | The full deserialized `config.toml` (`type_cfg` renamed to `type` on the wire) |
 | `Config::load` | `pub fn load() -> Result<Config>` | Reads `config.toml` from the OS config dir, falling back to defaults |
 | `KeyBinding` | `pub struct KeyBinding(String)` (`#[serde(transparent)]`) | One key spec as written in TOML, e.g. `"ctrl-z"` |
 | `Keymap` | `pub struct Keymap { pub reveal, again, hard, good, easy, replay, undo, suspend, quit, scroll_up, scroll_down, expand, collapse, back: Vec<KeyBinding> }` | Every configurable action's bound keys |
@@ -40,13 +40,13 @@ built-in CSS-class → terminal-style map without touching source — see
 
 `Config::default()` hard-codes the out-of-the-box experience:
 AnkiConnect's default URL and port (`http://127.0.0.1:8765`), the
-`"catppuccin"` theme, autoplay
-on, `default_code_language` of `"JavaScript"` (used when a `<code>`
+`"omarchy"` theme (follow the Omarchy desktop's theme),
+`default_code_language` of `"JavaScript"` (used when a `<code>`
 block gives no language hint), an `image_width_percent` of 30, and empty
 `styles`. Neither `theme` nor the image share is validated here: `theme`
-stays a plain `String`, and `Theme::named` in
+stays a plain `String`, and `ThemeSource::new` in
 [`render::theme`](/walkthrough/render/theme) rejects an unknown name when
-`App::new` builds the theme, listing the valid ones in its
+the app builds the theme, listing the valid ones in its
 `Error::Config` — next to the palettes it names.
 [`ui::review::layout::image_area_and_body`](/walkthrough/ui/layout-helpers) clamps
 the image share to 10..=60, next to the layout code that knows what a usable pane is.
@@ -58,8 +58,9 @@ branches on `std::fs::read_to_string`:
 - File exists and parses → `toml::from_str` deserializes it, with
   `#[serde(default)]` on `Config` (and `TypeConfig`, `Keymap`) filling
   in anything the user's file omits from its own `Default` impl. This
-  is what makes a config file with only `autoplay = false` valid — every
-  other field still gets its default.
+  is what makes a config file with only `theme = "kanagawa"` valid —
+  every other field still gets its default. Unknown top-level keys are
+  ignored, so a file that still has the retired `autoplay` key loads.
   This is why `Config`, `Keymap`, and `TypeConfig` each have their own
   `Default` impl — derived for `TypeConfig`, hand-written for `Config`
   and `Keymap` (the latter two need literal default key bindings and
@@ -148,8 +149,8 @@ by [`render::class_style`](/walkthrough/render/class-style).
 values (`defaults_are_sensible`); that a partial TOML document only
 overrides the fields it mentions, leaving the rest at their defaults
 (`partial_toml_merges_over_defaults`, `type_section_merges_over_defaults`);
-that `theme` defaults to `"catppuccin"` and is read from TOML
-(`theme_defaults_to_catppuccin_and_reads_from_toml`);
+that `theme` defaults to `"omarchy"` and a name is read from TOML
+(`theme_defaults_to_following_omarchy_and_reads_a_name_from_toml`);
 default key bindings resolving to the expected `Action` (space →
 `Reveal`, digit → `Grade`, esc → `Back`); and a regression test
 (`tree_navigation_binds_letters_and_arrows`) documenting that

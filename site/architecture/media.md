@@ -1,11 +1,17 @@
 # Media
 
 `src/media/` resolves the filenames `render::media_refs` extracts from
-card HTML into something drawable or playable, against Anki's media
-directory. It is the only module that reads files off disk during a
-review and the only one that spawns a subprocess — the two jobs that
-have nothing to do with the state machine, which is why they live
+card HTML into something drawable, against Anki's media directory. It
+is the only module that reads files off disk during a review — a job
+that has nothing to do with the state machine, which is why it lives
 behind one narrow module instead of inside `app`.
+
+**Audio is not here.** tanki asks Anki to replay it, through
+`AnkiClient::gui_play_audio`, and never touches the files. Anki is on
+the same side of the same card (`reveal` calls `guiShowAnswer`) and its
+own autoplay may already be playing the clip, so a second player would
+sound on top of it. Whether a card plays by itself is therefore Anki's
+deck option, not a tanki setting.
 
 ```mermaid
 flowchart TD
@@ -20,35 +26,25 @@ flowchart TD
 
 ## Boundary
 
-Inbound: `App` in `src/app/state/` is the only caller, through the
-three re-exports in `src/media/mod.rs` — `load_image`, `AudioPlayer`,
-`mpv_args`. `App::new` in `state/mod.rs` builds the `AudioPlayer`; the
-calls themselves are in `state/review.rs` (`load_image` and
-`play_all` in `enter_front`/`reveal`, and `audio.stop()` in both
-`leave_card` and `enter_front` — the latter so a clip from the
-previous card cannot keep playing over a card with no audio of its
-own, since `play_all` no-ops on an empty list) and `state/picker.rs`
-(one more `audio.stop()`, at the end of `advance_deck_or_finish`
-where the queue is exhausted and the session goes to `Done`).
-`return_to_picker` stops audio too, but transitively, by calling
-`leave_card`.
-The filenames it passes in come from `extract_images` and
-`extract_audio` in `src/render/media_refs.rs`, but `render` never
-calls `media`: `app` carries the list from one to the other. The
+Inbound: `App` in `src/app/state/` is the only caller, through the one
+re-export in `src/media/mod.rs`, `load_image`, from `enter_front` and
+`reveal` in `state/review.rs`.
+The filenames it passes in come from `extract_images` in
+`src/render/media_refs.rs`, but `render` never calls `media`: `app` carries the list from one to the other. The
 directory they resolve against is `App::media_dir`, which
 `run::preflight` got from `AnkiClient::media_dir` (the
 `getMediaDirPath` action) before the terminal was even set up — see
 [Anki client](/architecture/anki-client).
 
-Outbound: the filesystem (`std::fs`, `image::ImageReader`), `usvg` /
-`resvg` / `tiny_skia` for vector art, and one `mpv` child process.
+Outbound: the filesystem (`std::fs`, `image::ImageReader`), and `usvg` /
+`resvg` / `tiny_skia` for vector art.
 
 Negative dependencies: `media` holds no `App`, no `Screen`, and no
 `AnkiClient`, and makes no HTTP call. It does not know what a card is
 — it is handed a directory and a filename. What it hands back is a
 plain `image::DynamicImage`; the terminal-protocol conversion happens
-in `app`, and the `StatefulProtocol` that results, plus the `mpv`
-handle inside `AudioPlayer`, are owned by `App` and drop with it (see
+in `app`, and the `StatefulProtocol` that results is owned by `App` and
+drops with it (see
 [Ownership](/architecture/overview#ownership)).
 
 ## Types across the boundary
@@ -58,11 +54,6 @@ handle inside `AudioPlayer`, are owned by `App` and drop with it (see
 | `pub fn load_image(media_dir: &Path, filename: &str) -> Result<DynamicImage>` | `app` → `media` | `src/media/images.rs` | one file per call; picks rasterize-vs-decode from the extension, case-insensitively |
 | `image::DynamicImage` | `media` → `app` | `image` crate | plain pixels: `media` builds no terminal protocol and needs no `Picker` |
 | `Error::Media(String)` | `media` → `app` | `src/error.rs` | every image failure funnels into this one variant |
-| `pub struct AudioPlayer { child: Option<Child> }`, `pub fn new() -> AudioPlayer` | `app` → `media` | `src/media/audio.rs` | held as `App::audio`; `Default` delegates to `new` |
-| `pub fn play(&mut self, path: &Path) -> Result<()>` | `app` → `media` | `src/media/audio.rs` | stops any current clip, then spawns `mpv`; in tanki its `Result` reaches nobody, because `play_all` is the only caller |
-| `pub fn stop(&mut self)` | `app` → `media` | `src/media/audio.rs` | called by `enter_front`, `leave_card`, `advance_deck_or_finish` and `Drop` |
-| `pub fn play_all(&mut self, dir: &Path, files: &[String])` | `app` → `media` | `src/media/audio.rs` | returns `()` — best-effort by signature, see Failure modes |
-| `pub fn mpv_args(path: &Path) -> Vec<String>` | `app` → `media` | `src/media/audio.rs` | `--no-video --really-quiet --no-terminal <path>`; re-exported mainly so tests can assert the command line |
 | `const SVG_TARGET_LONG_SIDE: f32 = 1024.0` | internal | `src/media/images.rs` | private, but observable: the pane label reports the raster it produced |
 | `ratatui_image::picker::Picker` | `run` → `app` → `ui` | `ratatui-image` | detected once in `run::run`, stored as `App::picker` |
 | `ratatui_image::protocol::StatefulProtocol` | `app` → `ui` | `ratatui-image` | built by `picker.new_resize_protocol(img)` in `app`, held as `App::image`, mutated at draw time |
@@ -107,11 +98,6 @@ handle inside `AudioPlayer`, are owned by `App` and drop with it (see
   with no graphics protocol the picture is drawn as half-blocks, whose
   "pixels" are cells — there a wider pane buys a blockier picture, not
   more detail, which is why the default share is a modest 30.
-- **One clip at a time.** `play` calls `stop` before spawning, `stop`
-  kills and reaps the child, and `Drop for AudioPlayer` calls `stop`
-  — so switching cards or quitting can never leave a clip running
-  behind the next screen. `play_all` plays only `files.first()`: a
-  card with three sound tokens gets one clip, not three at once.
 
 ## Failure modes
 
@@ -122,11 +108,10 @@ handle inside `AudioPlayer`, are owned by `App` and drop with it (see
 | `.svg` that `usvg` cannot parse | `Error::Media("svg parse: {e}")` | same swallow | same |
 | SVG with a zero-sized or unrepresentable raster | `Error::Media("zero-sized svg")`, or `Error::Media("pixmap to image")` if the pixmap will not reinterpret as `RgbaImage` | same swallow | same |
 | `std::fs::read` fails inside `rasterize_svg` | `Error::Io` via `?` | same swallow | same |
-| `mpv` missing from `PATH`, or the spawn otherwise fails | `Error::Io` from `.spawn()?` inside `play` | **swallowed**: `play_all` is `let _ = self.play(…)` | silence — audio failure is invisible by design, because a missing player must not block review |
 | no graphics protocol in the terminal | not a failure | `Picker::from_query_stdio` returns a half-blocks picker | the pane renders in half-blocks and the label says so |
 
 Both swallow sites are deliberate and both are total: no image failure
-and no audio failure can reach `Screen::Error`, so `Error::Media`
+can reach `Screen::Error`, so `Error::Media`
 exists mainly for `load_image`'s own tests and for any future caller
 that wants to surface it. Contrast the funnel every other module's
 errors go through — [Error funnel](/architecture/overview#error-funnel).
@@ -152,10 +137,6 @@ unconditionally; a terminal resize, or a layout change that moves the
 pane's width, pays one full Lanczos3 downscale plus one
 retransmission.
 
-`mpv` is a spawned subprocess and the only concurrency in the process:
-playback continues across redraws because it is not tanki's thread
-doing it.
-
 ## Where to change it
 
 - **Support another raster format** — nothing, if the `image` crate
@@ -179,13 +160,11 @@ doing it.
   `src/app/state/review.rs`
   ([Review actions](/walkthrough/app/review-actions)), which formats
   `picker.protocol_type()` plus the decoded pixel size.
-- **Change the player** — `mpv_args` and `play` in
-  [media/audio.rs](/walkthrough/media/audio); the call sites that
-  decide *when* to play are `enter_front` and `reveal` in
-  [Review actions](/walkthrough/app/review-actions), gated on
-  `config.autoplay`.
+- **Change what replay does** — the `Action::Replay` arm of
+  `handle_review` in [Review actions](/walkthrough/app/review-actions),
+  which calls `gui_play_audio` on the
+  [Anki client](/architecture/anki-client).
 
 ## Files in this module
 
-Per-file detail: [media/images.rs](/walkthrough/media/images),
-[media/audio.rs](/walkthrough/media/audio).
+Per-file detail: [media/images.rs](/walkthrough/media/images).

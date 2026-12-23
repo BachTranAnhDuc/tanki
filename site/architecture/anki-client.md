@@ -19,10 +19,11 @@ actions through a trait, and a test names them through a fake.
 | `gui_answer_card(ease)` | `guiAnswerCard` | `grade` |
 | `suspend(card_ids)` | `suspend` | the suspend branch of `handle_review` |
 | `gui_undo()` | `guiUndo` | the undo branch of `handle_review` |
+| `gui_play_audio()` | `guiPlayAudio` | the replay branch of `handle_review` |
 | `cards_info(card_ids)` | `cardsInfo` | `enter_front`, only for a cloze type-in card |
 | `gui_deck_browser()` | `guiDeckBrowser` | `leave_card` |
 
-Twelve methods, and not one action each: `wait_for_current_card` is
+Thirteen methods, and not one action each: `wait_for_current_card` is
 `guiCurrentCard` wrapped in a retry loop, and `deck_stats` is the only
 method that spends two calls. Nothing else in the process opens a
 socket to Anki.
@@ -72,6 +73,7 @@ fn wait_for_current_card(&self) -> Result<Option<CurrentCard>>;
 fn gui_show_answer(&self) -> Result<bool>;
 fn gui_answer_card(&self, ease: u8) -> Result<bool>;
 fn gui_undo(&self) -> Result<bool>;
+fn gui_play_audio(&self) -> Result<bool>;
 fn cards_info(&self, card_ids: &[i64]) -> Result<Vec<CardInfo>>;
 fn gui_deck_browser(&self) -> Result<bool>;
 fn suspend(&self, card_ids: &[i64]) -> Result<bool>;
@@ -168,10 +170,10 @@ failures into `BadResponse`; `Io` enters the process from terminal setup
 in `run` and from media file reads. `Error::Config` and `Error::Media`
 likewise never originate in this module.
 
-Four call sites swallow this module's errors *in the caller* rather
+Five call sites swallow this module's errors *in the caller* rather
 than here, and those swallows belong to `app`: `let _ =
-self.client.gui_deck_browser()` in `leave_card`,
-`self.client.suspend(&[id]).is_ok()` and `self.client.gui_undo().is_ok()`
+self.client.gui_deck_browser()` in `leave_card`, `let _ =
+self.client.gui_play_audio()`, `self.client.suspend(&[id]).is_ok()` and `self.client.gui_undo().is_ok()`
 in `handle_review`, and `self.client.cards_info(…).ok()` in
 `enter_front`. See [Grade / suspend / undo](/flows/grade-suspend-undo).
 

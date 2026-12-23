@@ -99,8 +99,10 @@ non-obvious invariants:
   working a hundred-deck hierarchy would land back on a fully collapsed
   root every time they back out of a card with `esc`.
 
-`App::new` is the one fallible constructor path: it builds the
-`Theme` first with `Theme::named(&config.theme, supports_truecolor())?`,
+`App::new` (and `App::with_omarchy`, which `run` uses to give `theme = "omarchy"`
+an Omarchy directory to follow; `new` gives it none, so it is `catppuccin`) is
+the one fallible constructor path: it builds the
+`Theme` first with `ThemeSource::new(&config.theme, supports_truecolor(), ..)?`,
 then the `Highlighter` (with the theme's `syntax_theme`) and `ClassMap`
 from config up front, so a misspelled `theme` name or a mistyped
 `[styles.*]` colour in the user's TOML fails loudly at startup instead
@@ -146,7 +148,7 @@ one selected row or across all root rows for "All due", and builds the
 queues every root path individually.
 
 `leave_card()` is the shared teardown both `esc` and `r` route through:
-stop audio, drop the image and its label, clear scroll and the
+drop the image and its label, clear scroll and the
 remaining deck queue, and best-effort ask Anki to leave its own
 reviewer (`gui_deck_browser`) — a failure there is swallowed, since it
 must never trap the reviewer on the current card just because that one
@@ -272,7 +274,14 @@ session clock and tree shape
 `retry_drops_the_abandoned_session_tree_shape`). Construction itself has
 one: `a_misspelled_theme_aborts_startup_and_names_the_valid_ones` builds
 an `App` with `theme = "solarised"` and checks `App::new` fails with an
-error naming both the bad value and `catppuccin`.
+error naming the bad value, `catppuccin` and `omarchy`.
+`switching_omarchy_themes_retints_the_theme_highlighter_and_classes_together`
+points `with_omarchy` at a throwaway Omarchy directory, switches its theme,
+and checks `refresh_theme` swaps the theme, highlighter and class map
+once; `a_theme_named_in_the_config_ignores_omarchy_switches` checks a pinned
+theme never moves. `refresh_theme`, called every turn of the run loop,
+rebuilds the `Highlighter` and `ClassMap` because both are built from the
+theme.
 
 ## See also
 

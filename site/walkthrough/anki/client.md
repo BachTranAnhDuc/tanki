@@ -18,10 +18,11 @@ AnkiConnect request or response.
 | `fn gui_show_answer(&self) -> Result<bool>` | Flips the reviewer to the answer side. |
 | `fn gui_answer_card(&self, ease: u8) -> Result<bool>` | Grades the current card. |
 | `fn gui_undo(&self) -> Result<bool>` | Undoes the last answer in Anki. |
+| `fn gui_play_audio(&self) -> Result<bool>` | Has Anki replay the audio of the side it is showing. |
 | `fn cards_info(&self, card_ids: &[i64]) -> Result<Vec<CardInfo>>` | Card ordinals, needed only for <code v-pre>{{type:cloze:Field}}</code> cards. |
 | `fn gui_deck_browser(&self) -> Result<bool>` | Returns Anki's own window to the deck browser. |
 | `fn suspend(&self, card_ids: &[i64]) -> Result<bool>` | Suspends cards. |
-| `fn media_dir(&self) -> Result<PathBuf>` | Anki's media directory, for resolving image/audio filenames. |
+| `fn media_dir(&self) -> Result<PathBuf>` | Anki's media directory, for resolving image filenames. |
 | `pub struct HttpAnkiClient { url: String, agent: ureq::Agent }` | The real `AnkiClient` implementation; fields are private. |
 | `impl HttpAnkiClient { fn new(url: impl Into<String>) -> Self }` | Constructs a client bound to an AnkiConnect URL (`config.anki_url`). |
 
@@ -33,12 +34,12 @@ machinery, not part of the trait.
 
 The trait declaration at the top is the whole contract: one method
 per AnkiConnect action tanki needs, each returning the crate's own
-`Result`. Two methods carry doc comments explaining *why* they exist
+`Result`. Three methods carry doc comments explaining *why* they exist
 rather than just what they do — `wait_for_current_card` (the
-async-fetch race after `guiDeckReview`) and `cards_info` (why a
-cloze card's tested deletion isn't in `guiCurrentCard`'s output) —
-because both would look like redundant round-trips without that
-context.
+async-fetch race after `guiDeckReview`), `cards_info` (why a
+cloze card's tested deletion isn't in `guiCurrentCard`'s output) and
+`gui_play_audio` (why Anki plays the clip rather than tanki) —
+because each would look redundant without that context.
 
 Below the trait, `poll_current_card` is a free function, not a trait
 method or a method on `HttpAnkiClient`. It's generic over

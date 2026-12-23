@@ -57,7 +57,7 @@ sequenceDiagram
 | `detect_picker()` runs `Picker::from_query_stdio().ok()` to detect the terminal's graphics protocol; if the reply carried no capabilities it sends one DA1 query and waits 300 ms (see below) | — | — | no `App` yet; the result is held as a local | — |
 | `enable_raw_mode()`, `EnterAlternateScreen`, `Terminal::new(backend)` | — | — | no `App` yet | the alternate screen, still blank |
 | `std::panic::take_hook()` + `set_hook` | — | — | no `App` yet | — |
-| `App::new(client, config, media_dir)` builds `Theme::named(&config.theme, supports_truecolor())?` (the configured palette, truecolor or 256-colour from `COLORTERM`), `Highlighter::new(&config.default_code_language, theme.syntax_theme)`, `ClassMap::new(&theme, &config.styles)?` and `AudioPlayer::new()` | — | — | the whole struct: `screen` is a placeholder `Screen::Done { reviewed: 0, elapsed: "", grades: [0; 4] }`, `started = Instant::now()`, `picker = None`, `image = None` | — |
+| `App::with_omarchy(client, config, media_dir, omarchy::current_dir())` builds `ThemeSource::new(&config.theme, supports_truecolor(), ..)?` (the configured palette — or the one Omarchy has selected, for the default `omarchy` — truecolor or 256-colour from `COLORTERM`), `Highlighter::new(&config.default_code_language, theme.syntax_theme)` and `ClassMap::new(&theme, &config.styles)?` | — | — | the whole struct: `screen` is a placeholder `Screen::Done { reviewed: 0, elapsed: "", grades: [0; 4] }`, `started = Instant::now()`, `picker = None`, `image = None` | — |
 | `app.picker = picker` | — | — | `picker: Option<Picker>` | — |
 | `event_loop` calls `app.start()?` | — | `deckNamesAndIds` + `getDeckStats` | `screen = Screen::Picker { tree, selected: 0 }`, or `done_screen()` when the tree is empty | — |
 | `terminal.draw` renders one frame through `ui::draw` | — | — | none — `ui::draw` reads `App` and never mutates it | the first frame: the picker, or the summary |
@@ -111,7 +111,7 @@ The order is not incidental. Five constraints are load-bearing:
 | `detect_picker()` | the query errors | **swallowed** by `.ok()` → `None`. Startup continues; images are simply never loaded |
 | `detect_picker()` | the terminal never answers (tmux without passthrough) | `from_query_stdio` returns a half-block picker with no capabilities, but its worker thread is still blocked on stdin and would later restore cooked mode over raw mode. `detect_picker` sends a DA1 query and sleeps 300 ms so the thread finishes first. A bare pty that answers nothing is not helped |
 | `enable_raw_mode`, `EnterAlternateScreen`, `Terminal::new` | any I/O failure | `Error::Io` through `?`; exit **1**. `?` returns from `run` above the teardown block, so whatever was already switched on stays on |
-| `App::new` | `theme` names no built-in theme | `Error::Config` from `Theme::named` — `unknown theme "<name>" (expected one of: catppuccin, tokyo-night, paper)` — through `?`; exit **1**, silently, with the same skipped teardown as the row below |
+| `App::with_omarchy` | `theme` names no built-in theme | `Error::Config` from `ThemeSource::new` — `unknown theme "<name>" (expected one of: omarchy, catppuccin, tokyo-night, kanagawa)` — through `?`; exit **1**, silently, with the same skipped teardown as the row below |
 | `App::new` | a `[styles]` table names a colour that cannot be parsed | `Error::Config` from `ClassMap::new` — `[styles."<class>"]: unknown colour "<value>" (expected a colour name or #rrggbb)` — through `?`; exit **1**, silently, and the same skipped teardown leaves the terminal in raw mode inside the alternate screen |
 | `app.start()` | `deck_stats` fails | propagates out of `event_loop`, is captured as `loop_result`, the terminal is restored, and `main` exits **1** (or **2** for `Unreachable`) — **without ever drawing `Screen::Error`** |
 
@@ -129,7 +129,7 @@ are the same call with two completely different user-visible outcomes.
 
 - **No config file at all.** `Config::load` matches
   `ErrorKind::NotFound` specifically and returns `Config::default()`:
-  `anki_url` `http://127.0.0.1:8765`, `theme` `catppuccin`, `autoplay` on,
+  `anki_url` `http://127.0.0.1:8765`, `theme` `omarchy`,
   `default_code_language` `JavaScript`, `image_width_percent` 30, no
   `[styles]` overrides. Only a *present but broken* file is an error.
   See [Configuration](/guide/configuration).
@@ -170,7 +170,7 @@ In call order:
 - `preflight` in `src/run.rs`
 - `HttpAnkiClient::new` and `invoke` in `src/anki/client.rs`
 - `App::new` in `src/app/state/mod.rs`
-- `Theme::named` and `supports_truecolor` in `src/render/theme.rs`
+- `Theme::named` and `supports_truecolor` in `src/render/theme.rs`; `ThemeSource` in `src/render/source.rs`; `omarchy::current_dir` in `src/render/omarchy.rs`
 - `ClassMap::new` in `src/render/class_style.rs`
 - `event_loop` in `src/run.rs`
 - `App::start` in `src/app/state/mod.rs`

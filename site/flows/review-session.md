@@ -68,11 +68,10 @@ queue has as many entries as the chosen row has root decks under it.
 | Reset the counters | same call | — | `started = Instant::now()`, `reviewed = 0`, `grades = [0; 4]`, `last_ease = None` | — |
 | Walk the queue | `advance_deck_or_finish` | `guiDeckReview(path)` per popped deck | `deck_queue` shrinks by one per iteration | — |
 | Wait for the card | same iteration | `guiCurrentCard`, polled by `wait_for_current_card` | none | — |
-| Enter the front | `enter_front(card)` | `cardsInfo` only for a `[[type:cloze:…]]` card, lazily | `audio.stop()`, `scroll = 0`, `image = None`, `image_label = None`, then `screen = Screen::Review { card, side: Side::Front, front, back: None, type_answer }` | question text, deck breadcrumb, the entry queue split, `reviewed`/`session_total` progress |
+| Enter the front | `enter_front(card)` | `cardsInfo` only for a `[[type:cloze:…]]` card, lazily | `scroll = 0`, `image = None`, `image_label = None`, then `screen = Screen::Review { card, side: Side::Front, front, back: None, type_answer }` | question text, deck breadcrumb, the entry queue split, `reviewed`/`session_total` progress |
 | Load the image | inside `enter_front`, when `picker.is_some()` and `front.images.first()` is `Some` | — | `image = Some(picker.new_resize_protocol(img))` and `image_label = Some(label)`, set together | the image pane beside the card |
-| Autoplay | inside `enter_front`, when `config.autoplay` | — | none — `AudioPlayer::play_all` spawns `mpv` for `front.audio`'s **first** file only | nothing; audio is out of band |
 | Reveal | `space`/`enter` on `Side::Front` → `reveal` | `guiShowAnswer` | `back = Some(render_side(card.answer))`, `side = Side::Back`, `scroll = 0`; `image`/`image_label` are dropped and rebuilt from the back's first image | answer text, the question recapped above it |
-| Back-side audio | inside `reveal`, when `config.autoplay` | — | plays only the files in `back.audio` that are not already in `front.audio` — otherwise the front's clip would restart on reveal | — |
+| Replay | `r` on either side | `guiPlayAudio` | none — Anki plays the side it is on, and its deck options decide whether a side also plays by itself | nothing; audio is out of band |
 | Grade, suspend, undo | `1`–`4`, `space` on the back, `s`, `u` | — | see [Grade / suspend / undo](/flows/grade-suspend-undo) | — |
 
 Two details in that table are easy to get backwards.
@@ -103,7 +102,7 @@ known; `hairline` draws an empty track for the same case.
 | `wait_for_current_card` | `"Gui review is not currently active."` | **swallowed** in `gui_current_card`, mapped to `Ok(None)`; the queue pops the next deck, or the session ends on `Done` |
 | `cards_info` for a cloze type-in card | any error | **swallowed** by the `.ok()` in `enter_front`'s closure; `build_type_answer` marks the card `unsupported` and it degrades to a plain reveal — see [Type-in-the-answer](/flows/type-answer) |
 | `media::load_image` | missing or undecodable file | **swallowed** by the `if let Ok(img)`; the card draws with no image pane — see [Image render](/flows/image-render) |
-| `AudioPlayer::play_all` | `mpv` missing or the clip unplayable | **swallowed**; `play_all` returns `()` and has no failure to report — the card is silent |
+| `guiPlayAudio` | any error | **swallowed** by the `let _ =` in `handle_review`; the card is silent |
 | `guiShowAnswer` | any error | `Err` out of `reveal` → `handle_review` → `handle` → `Screen::Error`; the front stays rendered until the redraw replaces it |
 | `gui_deck_browser` on the way out | any error | **swallowed** by the `let _ =` in `leave_card`; Anki's own window stays on the card, tanki does not care |
 
@@ -125,13 +124,12 @@ known; `hairline` draws an empty track for the same case.
   draw loop is blocked for all of it — see the
   [blocking model](/architecture/overview#blocking-model). Skipping
   four capped roots on an `All due` costs two seconds of frozen UI.
-- **Every queued deck empty.** The `while let` drains, `audio.stop()`
-  runs, and `done_screen()` reports `reviewed: 0` — `space` on the
+- **Every queued deck empty.** The `while let` drains and
+  `done_screen()` reports `reviewed: 0` — `space` on the
   picker can land straight on `Screen::Done` without ever drawing a
   card.
 - **`esc` mid-session.** `Action::Back` → `return_to_picker` →
-  `leave_card`, which stops audio, drops `image`/`image_label`, resets
-  `scroll`, **clears `deck_queue`** and best-effort returns Anki's own
+  `leave_card`, which drops `image`/`image_label`, resets `scroll`, **clears `deck_queue`** and best-effort returns Anki's own
   window to the deck browser. Counts are refetched, so the tree is
   rebuilt, and `saved_picker` is then consumed to re-expand the same
   paths and re-select the same index, clamped to the new
@@ -166,7 +164,7 @@ In call order, all in `src/app/state/` unless noted:
    `gui_current_card` in `src/anki/client.rs`; `poll_current_card` is
    the extracted, testable retry loop
 6. `enter_front` (`state/review.rs`) — `build_type_answer`
-   (`state/typing.rs`), `render_side`, autoplay, image protocol
+   (`state/typing.rs`), `render_side`, image protocol
 7. `reveal` (`state/review.rs`) — `gui_show_answer`, the back render,
    `Side::Back`
 8. `grade_advance` (`state/review.rs`) and `done_screen`

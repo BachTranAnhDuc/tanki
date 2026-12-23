@@ -1,6 +1,5 @@
-//! Media resolution: images (incl. SVG rasterization) and audio playback.
-pub mod audio;
+//! Media resolution: images (incl. SVG rasterization). Audio is Anki's to
+//! play: see `AnkiClient::gui_play_audio`.
 pub mod images;
 
-pub use audio::{mpv_args, AudioPlayer};
 pub use images::load_image;

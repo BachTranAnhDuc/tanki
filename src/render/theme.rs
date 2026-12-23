@@ -3,11 +3,10 @@ use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier, Style};
 
 /// Every colour the interface and the card renderer draw with, resolved from
-/// one named [`Palette`]. Dark themes lay `surface` / `raised` / `selected`
-/// tints over whatever background the terminal already has, never a
+/// one named [`Palette`]. Every theme is dark: it lays `surface` / `raised` /
+/// `selected` tints over whatever background the terminal already has, never a
 /// full-screen fill, so a transparent terminal and kitty graphics both keep
-/// working. The light theme is the exception: ink on a dark terminal would be
-/// unreadable, so it carries a `canvas` that `ui::draw` paints first.
+/// working.
 #[derive(Debug, Clone)]
 pub struct Theme {
     pub cloze: Style,
@@ -48,9 +47,6 @@ pub struct Theme {
     pub raised: Style,
     /// Background-only: the selected picker row, one step above `raised`.
     pub selected: Style,
-    /// Ink on paper for the whole screen, for themes that cannot rely on the
-    /// terminal's own colours. `None` leaves the terminal background alone.
-    pub canvas: Option<Style>,
     /// Name of the built-in syntect theme that highlights code blocks on this
     /// palette's panels.
     pub syntax_theme: &'static str,
@@ -65,9 +61,7 @@ type Rgb = (u8, u8, u8);
 /// One theme's colours as plain RGB. The roles are the ones the interface
 /// uses, so a theme is a table of values and the logic lives in one place.
 struct Palette {
-    /// `(background, ink)` when the theme paints the whole screen.
-    canvas: Option<(Rgb, Rgb)>,
-    /// Built-in syntect theme for code blocks; dark inks for a light canvas.
+    /// Built-in syntect theme for code blocks.
     syntax_theme: &'static str,
     surface: Rgb,
     raised: Rgb,
@@ -92,7 +86,6 @@ struct Palette {
 /// Catppuccin Mocha. `surface` sits between base `#1e1e2e` and surface0,
 /// `raised` is surface0 and `selected` surface1.
 const CATPPUCCIN: Palette = Palette {
-    canvas: None,
     syntax_theme: "base16-mocha.dark",
     surface: (39, 40, 57),
     raised: (49, 50, 68),
@@ -116,7 +109,6 @@ const CATPPUCCIN: Palette = Palette {
 /// tokens of the `word-skills/focused` card stylesheet; `dim`, `selected` and
 /// `label` are derived for legibility or have no token.
 const TOKYO_NIGHT: Palette = Palette {
-    canvas: None,
     syntax_theme: "base16-ocean.dark",
     surface: (36, 40, 59),
     raised: (45, 51, 80),
@@ -136,40 +128,47 @@ const TOKYO_NIGHT: Palette = Palette {
     tip: (187, 154, 247),
 };
 
-/// Paper. Canvas, ink, accent and blue are the `--paper-*` tokens of the
-/// `paper.css` card stylesheet (cream, warm ink, rust); the semantic colours
-/// (grades, queue counts, `dim`, `rule`) are darkened for contrast on cream
-/// and are not tokens. The one light theme.
-const PAPER: Palette = Palette {
-    canvas: Some(((251, 247, 240), (42, 39, 36))),
-    syntax_theme: "InspiredGitHub",
-    surface: (245, 239, 228),
-    raised: (230, 223, 206),
-    selected: (216, 207, 190),
-    rule: (207, 197, 176),
-    dim: (122, 113, 98),
-    accent: (138, 58, 44),
-    back: (44, 79, 110),
-    red: (168, 66, 58),
-    amber: (176, 118, 47),
-    green: (79, 122, 63),
-    blue: (47, 110, 150),
-    cloze: (44, 79, 110),
-    code: (122, 92, 30),
-    link: (44, 79, 110),
-    label: (164, 98, 79),
-    tip: (107, 77, 142),
+/// Kanagawa. The colours are Omarchy's `kanagawa` `colors.toml` keys except
+/// where one is too dim to read on the panel (under 3:1) or has no good
+/// counterpart: `red` is waveRed (`#c34043` is 2.8:1, `#e82424` is harsh),
+/// `dim` is fujiGray lifted to 4:1, `tip` is sakuraPink (Omarchy has no pink,
+/// and its `bright_magenta` is nearly the accent), and `accent` is oniViolet
+/// (Omarchy's `accent` is its foreground). The panels are Kanagawa's ink ramp
+/// (sumiInk4, sumiInk5) rather than Omarchy's blue `lighter_background`, so
+/// they stay warm over the terminal's sumiInk3 `#1f1f28`.
+const KANAGAWA: Palette = Palette {
+    syntax_theme: "base16-eighties.dark",
+    surface: (42, 42, 55),
+    raised: (54, 54, 70),
+    selected: (45, 79, 103),
+    rule: (45, 79, 103),
+    dim: (138, 137, 128),
+    accent: (149, 127, 184),
+    back: (122, 168, 159),
+    red: (228, 104, 118),
+    amber: (192, 163, 110),
+    green: (118, 148, 106),
+    blue: (126, 156, 216),
+    cloze: (127, 180, 202),
+    code: (230, 195, 132),
+    link: (126, 156, 216),
+    label: (193, 113, 88),
+    tip: (210, 126, 153),
 };
 
-/// Every built-in theme, the default first. `theme = "…"` accepts exactly
-/// these names, so a theme is one palette const and one row here.
+/// Every built-in theme, `catppuccin` (what `omarchy` falls back to) first.
+/// `theme = "…"` accepts exactly these names (plus `omarchy`, see
+/// `ThemeSource`), so a theme is one palette const and one row here; to have
+/// Omarchy's theme of the same name picked automatically it also needs a row
+/// in `omarchy::detect`.
 const THEMES: [(&str, &Palette); 3] = [
     ("catppuccin", &CATPPUCCIN),
     ("tokyo-night", &TOKYO_NIGHT),
-    ("paper", &PAPER),
+    ("kanagawa", &KANAGAWA),
 ];
 
-/// The names `theme = "…"` accepts, the default first.
+/// The palette names `theme = "…"` accepts besides `omarchy`, `catppuccin`
+/// (the fallback) first.
 pub fn theme_names() -> impl Iterator<Item = &'static str> {
     THEMES.iter().map(|(name, _)| *name)
 }
@@ -286,7 +285,6 @@ impl Theme {
             surface: bg(p.surface),
             raised: bg(p.raised),
             selected: bg(p.selected),
-            canvas: p.canvas.map(|(paper, ink)| fg(ink).patch(bg(paper))),
             syntax_theme: p.syntax_theme,
             truecolor,
         }
@@ -344,7 +342,6 @@ mod tests {
             t.selected,
         ];
         styles.extend(t.grades);
-        styles.extend(t.canvas);
         styles
     }
 
@@ -354,7 +351,7 @@ mod tests {
             .map(|name| {
                 let t = Theme::named(name, true).unwrap_or_else(|e| panic!("{name}: {e}"));
                 // A role left at `Style::default()` would silently inherit the
-                // terminal's colour: wrong on a themed canvas.
+                // terminal's colour instead of the theme's.
                 for (role, style) in [
                     ("accent", t.accent),
                     ("dim", t.dim),
@@ -385,6 +382,73 @@ mod tests {
         );
     }
 
+    /// WCAG relative luminance of an RGB colour.
+    fn luminance(c: Color) -> f64 {
+        let Color::Rgb(r, g, b) = c else {
+            panic!("{c:?} is not RGB");
+        };
+        let lin = |v: u8| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    }
+
+    #[test]
+    fn every_text_colour_is_readable_on_its_themes_panel() {
+        for name in theme_names() {
+            let t = Theme::named(name, true).unwrap();
+            let panel = luminance(t.surface.bg.unwrap());
+            let mut inks = vec![
+                ("accent", t.accent),
+                ("dim", t.dim),
+                ("cloze", t.cloze),
+                ("code", t.code),
+                ("link", t.link),
+                ("label", t.label),
+                ("tip", t.tip),
+                ("state_back", t.state_back),
+                ("type_good", t.type_good),
+                ("type_bad", t.type_bad),
+                ("type_missed", t.type_missed),
+                ("queue_new", t.queue_new),
+                ("queue_learn", t.queue_learn),
+                ("queue_review", t.queue_review),
+            ];
+            for (i, grade) in t.grades.into_iter().enumerate() {
+                inks.push((["again", "hard", "good", "easy"][i], grade));
+            }
+            for (role, style) in inks {
+                let ink = luminance(style.fg.unwrap());
+                let (hi, lo) = if ink > panel {
+                    (ink, panel)
+                } else {
+                    (panel, ink)
+                };
+                let contrast = (hi + 0.05) / (lo + 0.05);
+                assert!(
+                    contrast >= 3.0,
+                    "{name}: {role} is {contrast:.2}:1 on the panel, under 3:1"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn kanagawa_is_selectable_with_a_violet_accent_and_ink_panels() {
+        assert!(theme_names().any(|n| n == "kanagawa"));
+        let t = Theme::named("kanagawa", true).unwrap();
+        // oniViolet `#957fb8`: Omarchy's kanagawa `accent` is its foreground,
+        // which would make the accent indistinguishable from plain text.
+        assert_eq!(t.accent.fg, Some(Color::Rgb(0x95, 0x7f, 0xb8)));
+        // sumiInk4 `#2a2a37`, the panel, over the terminal's `#1f1f28`.
+        assert_eq!(t.surface.bg, Some(Color::Rgb(0x2a, 0x2a, 0x37)));
+    }
+
     #[test]
     fn an_unknown_theme_names_the_valid_ones() {
         let err = Theme::named("solarized", true).unwrap_err().to_string();
@@ -392,18 +456,6 @@ mod tests {
         for name in theme_names() {
             assert!(err.contains(name), "{name} missing from: {err}");
         }
-    }
-
-    #[test]
-    fn only_the_light_theme_paints_a_canvas() {
-        for name in theme_names() {
-            let t = Theme::named(name, true).unwrap();
-            assert_eq!(t.canvas.is_some(), name == "paper", "{name}");
-        }
-        // The canvas carries the ink colour too: text drawn without a colour
-        // of its own must be readable on it.
-        let canvas = Theme::named("paper", true).unwrap().canvas.unwrap();
-        assert!(canvas.fg.is_some() && canvas.bg.is_some());
     }
 
     #[test]

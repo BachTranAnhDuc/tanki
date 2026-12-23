@@ -5,7 +5,8 @@ AnkiConnect add-on, so every grade syncs exactly as it would on desktop.
 
 ## Requirements
 - Anki running with the AnkiConnect add-on (listening on `:8765`).
-- `mpv` on PATH for audio playback.
+- Audio plays through Anki itself: `r` replays the card's audio, and Anki's
+  deck options decide whether it also plays by itself.
 - A terminal supporting the kitty graphics protocol (kitty, ghostty) for
   full-resolution inline images. Other terminals fall back to the
   built-in half-block protocol, which renders images at lower
@@ -113,18 +114,28 @@ defaults (cloze, code, labels, links).
 
 ## Themes
 
-`theme = "…"` in `config.toml` picks one built-in palette:
+`theme = "…"` in `config.toml` picks the palette:
 
-| theme | look | background |
-| --- | --- | --- |
-| `catppuccin` (default) | Catppuccin Mocha, mauve accent | inherits your terminal's |
-| `tokyo-night` | Tokyo Night, blue accent | inherits your terminal's |
-| `paper` | warm ink on cream, rust accent; the one light theme | paints its own |
+| theme | look |
+| --- | --- |
+| `omarchy` (default) | follows the theme [Omarchy](https://omarchy.org) has selected |
+| `catppuccin` | Catppuccin Mocha, mauve accent; also what `omarchy` falls back to |
+| `tokyo-night` | Tokyo Night, blue accent |
+| `kanagawa` | Kanagawa, oni-violet accent on warm ink panels |
 
-The dark themes only tint the card, deck list, pills and selected row, so a
-translucent terminal and kitty graphics keep working. `paper` fills the whole
-screen, so it ignores terminal opacity. Code blocks are highlighted with a
-syntax theme chosen to stay readable on the active palette. An unknown name
-stops tanki at startup and lists the valid ones. The base colours of each
-palette follow the anki-awesome card stylesheets, so tanki and the cards
-read as one set; semantic colours are adjusted for contrast.
+`omarchy` reads `~/.local/state/omarchy/current/theme.name` and uses the
+matching palette: `catppuccin`, `tokyo-night` and `kanagawa`, including copies
+of them such as `kanagawa-walls`. It follows a switch while tanki is running
+(the card on screen keeps its text colours until the next card).
+On a machine without Omarchy, with an Omarchy theme tanki has no palette for
+(`rose-pine`, `nord`, …) or with a light one (`catppuccin-latte`), it uses
+`catppuccin`, which is dark, so on a light terminal pin a theme by name or
+expect dark panels. A name pins that palette and ignores Omarchy.
+
+Every theme only tints the card, deck list, pills and selected row over your
+terminal's own background, so a translucent terminal and kitty graphics keep
+working. Code blocks are highlighted with a syntax theme chosen to stay
+readable on the active palette. An unknown name stops tanki at startup and
+lists the valid ones. The base colours of each palette follow the Omarchy
+and anki-awesome card stylesheets, so tanki and the cards read as one set;
+semantic colours are adjusted for contrast.

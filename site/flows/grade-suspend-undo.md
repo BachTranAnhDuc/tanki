@@ -71,9 +71,9 @@ sequenceDiagram
     alt a card came back
         A->>R: render_side(card.question), load_image(first image)
         R-->>A: RenderedSide + StatefulProtocol
-        Note over A: enter_front#58; scroll = 0, audio restarted,<br/>Screen#58;#58;Review { side#58; Front, back#58; None }
+        Note over A: enter_front#58; scroll = 0,<br/>Screen#58;#58;Review { side#58; Front, back#58; None }
     else deck_queue exhausted
-        Note over A: audio.stop(), Screen#58;#58;Done { reviewed, elapsed, grades }
+        Note over A: Screen#58;#58;Done { reviewed, elapsed, grades }
     end
 ```
 
@@ -92,12 +92,12 @@ code performs it. `—` means "none".
 | S2. clear the undo anchor | `Action::Suspend`, on success | — | `last_ease = None`. No `guiAnswerCard`, and `grades` is not touched — a suspend books no grade | unchanged |
 | A1. count the card | `grade_advance`, reached from both G4 and S2 | — | `reviewed += 1` — **including after a suspend**. `reviewed` counts cards left behind, not answers given, which is why `Done`'s four grade shares (each `grades[i]` over `reviewed`) can total under 100% | unchanged |
 | A2. next card in this deck | `grade_advance` | `guiCurrentCard`, polled by `wait_for_current_card` — Anki fetches the next card asynchronously after an answer, so the load window must not be mistaken for a finished deck | — | unchanged during the poll; the loop keeps repainting the old side |
-| A3a. another card | `wait_for_current_card` returned `Some(card)` | possibly `cardsInfo([card_id])` — only for a `[[type:cloze:Field]]` question, and its failure degrades that one card | `enter_front`: `audio.stop()`, `scroll = 0`, `type_answer` from `build_type_answer`, `image = None` and `image_label = None`, then both set together if `load_image` succeeded, then `screen = Screen::Review { card, side: Front, front, back: None, type_answer }`. `autoplay` restarts audio from the new front | the front of the next card, unscrolled, with a fresh image pane or none — see [Image render](/flows/image-render) |
+| A3a. another card | `wait_for_current_card` returned `Some(card)` | possibly `cardsInfo([card_id])` — only for a `[[type:cloze:Field]]` question, and its failure degrades that one card | `enter_front`: `scroll = 0`, `type_answer` from `build_type_answer`, `image = None` and `image_label = None`, then both set together if `load_image` succeeded, then `screen = Screen::Review { card, side: Front, front, back: None, type_answer }`. Any audio is Anki's own autoplay | the front of the next card, unscrolled, with a fresh image pane or none — see [Image render](/flows/image-render) |
 | A3b. this deck is done | `wait_for_current_card` returned `Ok(None)` → `advance_deck_or_finish` | `guiDeckReview(deck)` then a polled `guiCurrentCard`, **once per deck**, in a `while let Some(deck) = self.deck_queue.pop()` loop until one yields a card | `deck_queue` shrinks by one per iteration; the first deck that yields hands its card to `enter_front` exactly as A3a | the front of the first card of the next non-empty deck |
-| A3c. nothing left | the `while let` drained `deck_queue` | — | `audio.stop()`, then `screen = self.done_screen()` — `Screen::Done { reviewed, elapsed: elapsed(), grades }`, a copy taken here and never recomputed | the session summary: card count, `m:ss`, four grade bars |
+| A3c. nothing left | the `while let` drained `deck_queue` | — | `screen = self.done_screen()` — `Screen::Done { reviewed, elapsed: elapsed(), grades }`, a copy taken here and never recomputed | the session summary: card count, `m:ss`, four grade bars |
 | U1. undo | `u` → `Action::Undo` (either side) | `guiUndo` — **swallowed**: the arm is `if self.client.gui_undo().is_ok()`, because AnkiConnect errors when there is nothing to undo | — | unchanged if the call failed: the same card, same side, no counter moved |
 | U2. roll back the tally | `Action::Undo`, on success, inside `if let Some(ease) = self.last_ease.take()` | — | `grades[ease - 1] = saturating_sub(1)`, then `reviewed = saturating_sub(1)`, and `take()` has already left `last_ease` as `None`. When `last_ease` was already `None` the whole block is skipped and **neither counter moves** | unchanged |
-| U3. refetch | `Action::Undo`, still on success | `guiCurrentCard` — a single call, not `wait_for_current_card`, and it **propagates** on failure | if `Some(card)`: `enter_front(card)`, i.e. the same reset as A3a — `scroll = 0`, audio and image rebuilt, `side` back to `Front`, `back` back to `None`. If `Ok(None)`: nothing at all, `screen` is left as it was | the front of the card Anki put back, unscrolled and unrevealed — even if the reviewer was looking at an answer a moment ago |
+| U3. refetch | `Action::Undo`, still on success | `guiCurrentCard` — a single call, not `wait_for_current_card`, and it **propagates** on failure | if `Some(card)`: `enter_front(card)`, i.e. the same reset as A3a — `scroll = 0`, image rebuilt, `side` back to `Front`, `back` back to `None`. If `Ok(None)`: nothing at all, `screen` is left as it was | the front of the card Anki put back, unscrolled and unrevealed — even if the reviewer was looking at an answer a moment ago |
 
 ## Error branches
 
@@ -108,7 +108,6 @@ code performs it. `—` means "none".
 | A3b `guiDeckReview` | HTTP failure, or the deck no longer exists | same funnel → `Screen::Error` |
 | A3a `cardsInfo` (cloze type-in only) | any failure | **swallowed** — `.ok().and_then(…)` yields `None`, `TypeAnswerState::unsupported` becomes `Some("cloze ordinal unavailable")`, and this one card degrades to a plain reveal. Review continues |
 | A3a `load_image` | missing or undecodable file | **swallowed** — `if let Ok(img)` skips the assignment, `image` and `image_label` both stay `None`, and the card text takes the full width. Review continues |
-| A3a audio playback | anything | **swallowed** by `AudioPlayer::play_all`, which is best-effort. Review continues silently — see [Media](/architecture/media) |
 | S1 `suspend` | any failure | **swallowed, review continues** — `.is_ok()` is false, so `last_ease` is not cleared and `grade_advance` is never reached. The card stays on screen exactly as it was |
 | U1 `guiUndo` | AnkiConnect's "nothing to undo", or HTTP failure | **swallowed, review continues** — the whole success block is skipped. Pinned by `undo_error_stays_in_review` |
 | U3 `guiCurrentCard` | HTTP failure (the client already maps "Gui review is not currently active." to `Ok(None)`) | `Err` out of `App::handle` → `Screen::Error`. Note U2 has already run, so the counters were rolled back for a card that never came back |
@@ -120,9 +119,6 @@ session — counters, clock and saved shape all reset. See
 
 ## Edge cases
 
-- **`deck_queue` exhausted.** `advance_deck_or_finish` stops the audio
-  before building `done_screen()`, so a clip from the last card cannot
-  play on over the summary.
 - **A deck in the queue that yields no card.** A daily-limit-capped
   deck (or one whose due cards are all suspended) makes
   `wait_for_current_card` return `Ok(None)` after its full poll budget.
@@ -182,7 +178,7 @@ In call order, all in `src/app/state/` unless noted:
 5. `App::advance_deck_or_finish` (`state/picker.rs`) — the
    `deck_queue` pop loop over `gui_deck_review` +
    `wait_for_current_card`.
-6. `App::enter_front` (`state/review.rs`) — `audio.stop`, `scroll`,
+6. `App::enter_front` (`state/review.rs`) — `scroll`,
    `build_type_answer` (`state/typing.rs`), `render_side`,
    `load_image`, the new `Screen::Review`.
 7. `App::done_screen` and `App::elapsed` / `format_elapsed`

@@ -12,9 +12,8 @@ use crate::anki::{AnkiClient, CurrentCard};
 use crate::app::deck_tree::DeckTree;
 use crate::config::{Action, Config};
 use crate::error::Result;
-use crate::media::AudioPlayer;
 use crate::render::typeans::TypeComparison;
-use crate::render::{supports_truecolor, ClassMap, Highlighter, RenderedSide, Theme};
+use crate::render::{supports_truecolor, ClassMap, Highlighter, RenderedSide, Theme, ThemeSource};
 use std::path::PathBuf;
 
 mod picker;
@@ -89,9 +88,10 @@ pub struct App<C: AnkiClient> {
     config: Config,
     media_dir: PathBuf,
     theme: Theme,
+    /// Where `theme` came from, and what to ask when Omarchy may have moved on.
+    theme_source: ThemeSource,
     highlighter: Highlighter,
     classes: ClassMap,
-    audio: AudioPlayer,
     deck_queue: Vec<String>,
     quit: bool,
     pub screen: Screen,
@@ -129,12 +129,28 @@ pub struct App<C: AnkiClient> {
 }
 
 impl<C: AnkiClient> App<C> {
+    /// An app whose `omarchy` theme has no Omarchy to follow, so it is
+    /// catppuccin: the same on every machine, which is what tests need.
+    /// `run` uses [`App::with_omarchy`].
+    ///
     /// Fails when `theme` names no built-in theme, or when `[styles.*]` in the
     /// config names a colour that cannot be parsed: a mis-typed theme or
     /// colour must be loud at startup rather than silently ignored on every
     /// card.
     pub fn new(client: C, config: Config, media_dir: PathBuf) -> Result<App<C>> {
-        let theme = Theme::named(&config.theme, supports_truecolor())?;
+        App::with_omarchy(client, config, media_dir, None)
+    }
+
+    /// [`App::new`] with `theme = "omarchy"` following the theme Omarchy has
+    /// selected in `omarchy_dir` (see `render::omarchy::current_dir`).
+    pub fn with_omarchy(
+        client: C,
+        config: Config,
+        media_dir: PathBuf,
+        omarchy_dir: Option<PathBuf>,
+    ) -> Result<App<C>> {
+        let (theme_source, theme) =
+            ThemeSource::new(&config.theme, supports_truecolor(), omarchy_dir)?;
         let highlighter = Highlighter::new(&config.default_code_language, theme.syntax_theme);
         let classes = ClassMap::new(&theme, &config.styles)?;
         Ok(App {
@@ -142,9 +158,9 @@ impl<C: AnkiClient> App<C> {
             config,
             media_dir,
             theme,
+            theme_source,
             highlighter,
             classes,
-            audio: AudioPlayer::new(),
             deck_queue: Vec::new(),
             quit: false,
             screen: Screen::Done {
@@ -174,6 +190,26 @@ impl<C: AnkiClient> App<C> {
 
     pub fn theme(&self) -> &Theme {
         &self.theme
+    }
+
+    /// Re-tints the app when `theme = "omarchy"` and Omarchy has switched to
+    /// another theme since the last call; true when it did. The highlighter
+    /// and the class map are built from the theme, so they are rebuilt with it.
+    ///
+    /// The interface retints at once, but the card already on screen was
+    /// rendered into styled text under the old theme and keeps those colours
+    /// (cloze, code, labels) until the next card.
+    ///
+    /// Fails only if `[styles.*]` stops building, which it cannot after it
+    /// built at startup; the caller shows that like any other error.
+    pub fn refresh_theme(&mut self) -> Result<bool> {
+        let Some(theme) = self.theme_source.poll() else {
+            return Ok(false);
+        };
+        self.classes = ClassMap::new(&theme, &self.config.styles)?;
+        self.highlighter = Highlighter::new(&self.config.default_code_language, theme.syntax_theme);
+        self.theme = theme;
+        Ok(true)
     }
 
     /// Config's image-pane width share, for `ui::review`'s horizontal split.
@@ -299,9 +335,65 @@ mod tests {
             Err(e) => e.to_string(),
         };
         assert!(
-            err.contains("solarised") && err.contains("catppuccin"),
+            err.contains("solarised") && err.contains("catppuccin") && err.contains("omarchy"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn switching_omarchy_themes_retints_the_theme_highlighter_and_classes_together() {
+        use crate::render::omarchy::fixture::Current;
+        use ratatui::style::Color;
+
+        let omarchy = Current::with_theme("kanagawa");
+        omarchy.set_generation("1");
+        let mut a = App::with_omarchy(
+            FakeClient::new(vec![], vec![]),
+            Config::default(), // theme = "omarchy"
+            PathBuf::new(),
+            Some(omarchy.path().to_path_buf()),
+        )
+        .unwrap();
+        assert_eq!(a.theme().accent.fg, Some(Color::Rgb(149, 127, 184)));
+        assert!(!a.refresh_theme().unwrap(), "nothing has switched yet");
+
+        omarchy.set_generation("2");
+        omarchy.select("tokyonight-walls");
+        assert!(a.refresh_theme().unwrap());
+        assert_eq!(a.theme().accent.fg, Some(Color::Rgb(122, 162, 247)));
+        assert!(!a.refresh_theme().unwrap(), "reported once");
+
+        // Everything built from the theme moved with it: code blocks use
+        // tokyo-night's syntax theme and card classes its cloze colour.
+        let code = "const a = 1; // note";
+        let tokyo = Highlighter::new(&a.config.default_code_language, "base16-ocean.dark");
+        assert_eq!(
+            a.highlighter.highlight(code, None),
+            tokyo.highlight(code, None)
+        );
+        let cloze = a.classes.rule_for("cloze").expect("cloze has a rule");
+        assert_eq!(cloze.style.fg, a.theme().cloze.fg);
+    }
+
+    #[test]
+    fn a_theme_named_in_the_config_ignores_omarchy_switches() {
+        use crate::render::omarchy::fixture::Current;
+
+        let omarchy = Current::with_theme("kanagawa");
+        omarchy.set_generation("1");
+        let mut a = App::with_omarchy(
+            FakeClient::new(vec![], vec![]),
+            Config {
+                theme: "catppuccin".into(),
+                ..Config::default()
+            },
+            PathBuf::new(),
+            Some(omarchy.path().to_path_buf()),
+        )
+        .unwrap();
+        omarchy.set_generation("2");
+        omarchy.select("tokyo-night");
+        assert!(!a.refresh_theme().unwrap());
     }
 
     #[test]

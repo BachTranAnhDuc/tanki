@@ -33,10 +33,10 @@ pub struct TypeConfig {
 #[serde(default)]
 pub struct Config {
     pub anki_url: String,
-    /// Which built-in colour theme to draw with: one of
-    /// `render::theme_names`. An unknown name is a startup error.
+    /// Which colour theme to draw with: `omarchy` (the default) follows the
+    /// theme Omarchy has selected, or one of `render::theme_names` pins it.
+    /// An unknown name is a startup error.
     pub theme: String,
-    pub autoplay: bool,
     pub default_code_language: String,
     pub keys: Keymap,
     #[serde(rename = "type")]
@@ -57,8 +57,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             anki_url: "http://127.0.0.1:8765".to_string(),
-            theme: "catppuccin".to_string(),
-            autoplay: true,
+            theme: crate::render::source::AUTO.to_string(),
             default_code_language: "JavaScript".to_string(),
             keys: Keymap::default(),
             type_cfg: TypeConfig::default(),
@@ -220,28 +219,34 @@ mod tests {
     fn defaults_are_sensible() {
         let c = Config::default();
         assert_eq!(c.anki_url, "http://127.0.0.1:8765");
-        assert!(c.autoplay);
         assert_eq!(c.default_code_language, "JavaScript");
     }
 
     #[test]
-    fn theme_defaults_to_catppuccin_and_reads_from_toml() {
-        assert_eq!(Config::default().theme, "catppuccin");
-        let c: Config = toml::from_str("theme = \"paper\"").unwrap();
-        assert_eq!(c.theme, "paper");
+    fn theme_defaults_to_following_omarchy_and_reads_a_name_from_toml() {
+        assert_eq!(Config::default().theme, "omarchy");
+        let c: Config = toml::from_str("theme = \"kanagawa\"").unwrap();
+        assert_eq!(c.theme, "kanagawa");
     }
 
     #[test]
     fn partial_toml_merges_over_defaults() {
         let toml = r#"
-autoplay = false
+image_width_percent = 45
 anki_url = "http://localhost:9000"
 "#;
         let c: Config = toml::from_str(toml).unwrap();
-        assert!(!c.autoplay);
+        assert_eq!(c.image_width_percent, 45);
         assert_eq!(c.anki_url, "http://localhost:9000");
         // untouched field keeps its default
         assert_eq!(c.default_code_language, "JavaScript");
+    }
+
+    #[test]
+    fn a_config_written_when_tanki_played_audio_still_loads() {
+        // Anki's deck options decide autoplay now; the old key is ignored.
+        let c: Config = toml::from_str("autoplay = false").unwrap();
+        assert_eq!(c.anki_url, Config::default().anki_url);
     }
 
     #[test]

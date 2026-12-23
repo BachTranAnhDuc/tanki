@@ -8,7 +8,7 @@ Anki instance or AnkiConnect server.
 
 | Item | Purpose |
 |---|---|
-| `pub struct FakeClient { decks, queue, answered, reviews_started, fail_undo, ord, fail_cards_info, deck_browser_calls }` | scripted `AnkiClient`, driven by whatever the test pre-loads |
+| `pub struct FakeClient { decks, queue, answered, reviews_started, fail_undo, ord, fail_cards_info, deck_browser_calls, replays, fail_replay }` | scripted `AnkiClient`, driven by whatever the test pre-loads |
 | `pub fn FakeClient::new(decks: Vec<DeckStat>, queue: Vec<Option<CurrentCard>>) -> Self` | constructs with default (non-failing, zeroed) behavior flags |
 | `pub fn some_card(id: i64) -> Option<CurrentCard>` | a plain Basic card |
 | `pub fn some_type_card(id: i64) -> Option<CurrentCard>` | a supported `[[type:Answer]]` card |
@@ -43,7 +43,7 @@ undo bookkeeping, cloze ordinal resolution, grade tallying — in
 isolation and without flakiness.
 
 `FakeClient` holds its mutable call-tracking state (`queue`, `answered`,
-`reviews_started`, `deck_browser_calls`) in `RefCell`s so the
+`reviews_started`, `deck_browser_calls`, `replays`) in `RefCell`s so the
 `AnkiClient` trait methods can take `&self` — matching the real
 `HttpAnkiClient`'s shape — while still recording what was called.
 `queue: RefCell<Vec<Option<CurrentCard>>>` is the core scripting
@@ -51,16 +51,18 @@ mechanism: each test pre-loads the exact sequence of cards
 `gui_current_card`/`wait_for_current_card` should hand back, one `Some`
 per card and a `None` where the deck runs out.
 
-Three fields exist purely to force specific `App` code paths under
+Four fields exist purely to force specific `App` code paths under
 test rather than to model real AnkiConnect behavior: `fail_undo` makes
 `gui_undo` return AnkiConnect's own "nothing to undo" error so the
 undo handler's tolerant-error path can be exercised; `fail_cards_info`
 makes `cards_info` fail so a cloze type card can be shown degrading to
-a plain reveal instead of crashing the session; `ord` is the ordinal
+a plain reveal instead of crashing the session; `fail_replay` makes
+`gui_play_audio` fail the way an older AnkiConnect does; `ord` is the ordinal
 `cards_info` reports back for every card, letting a test pick which
 <code v-pre>{{cN::…}}</code> deletion a cloze card resolves to (`ord == 0` selects
 <code v-pre>{{c1::…}}</code>). `deck_browser_calls` just counts calls, so a test can
-assert that leaving a session also leaves Anki's own reviewer.
+assert that leaving a session also leaves Anki's own reviewer, and
+`replays` does the same for `r`.
 
 The five `some_*_card` builders are fixtures, not client behavior:
 each returns a `CurrentCard` shaped to exercise one specific code

@@ -4,7 +4,7 @@
 `Screen`, the enum every frame is drawn from, and `App<C: AnkiClient>`,
 which holds it alongside the session's bookkeeping (`reviewed`,
 `grades`, `last_ease`, `started`, the queue snapshot) and the handles
-that outlive a single card (`AudioPlayer`, the graphics `Picker`, the
+that outlive a single card (the graphics `Picker`, the
 `Highlighter`/`ClassMap`/`Theme` triple). It is a module because it is
 the only place a keypress turns into a state change: `run` decides
 *which* action a key means, `ui` decides how the resulting state looks,
@@ -93,7 +93,7 @@ Outbound, `app` is the only module that holds an `AnkiClient`, and the
 only one that mutates anything. It calls down into
 [`render`](/architecture/rendering-pipeline) (`render_side`,
 `typeans::compare`, `typeans::parse_type_field`) and
-[`media`](/architecture/media) (`load_image`, `AudioPlayer`), and
+[`media`](/architecture/media) (`load_image`), and
 neither calls back: they take no `App`, and `render` does no I/O at all.
 It reads `config::Config` and builds its rows through
 `app::deck_tree`.
@@ -118,7 +118,7 @@ key means — it receives an `Action`.
 | `pub enum Side { Front, Back }` | out | `src/app/state/mod.rs` | the reveal state of the card in `Screen::Review`; `back` is `None` until the first reveal, so `Side::Back` and `back: Some(_)` are set together in `reveal` |
 | `pub struct TypeAnswerState { pub field: String, pub expected: String, pub input: String, pub comparison: Option<TypeComparison>, pub unsupported: Option<String> }` | out | `src/app/state/mod.rs` | `field` is the token's field name, `expected` the answer scraped from `card.fields`, `input` what has been typed, `comparison` `None` until `reveal` computes it. `unsupported: Some(note)` marks a card tanki cannot type-check — cloze with an unresolvable ordinal, or a field the note does not have; the note is shown and the card degrades to a plain reveal, with `expected` left empty |
 | `pub struct CurrentCard { pub card_id: i64, pub question: String, pub answer: String, pub deck_name: String, pub buttons: Vec<u8>, pub next_reviews: Vec<String>, pub fields: BTreeMap<String, FieldValue>, pub model_name: String }` | in | [`src/anki/types.rs`](/walkthrough/anki/types) | both sides' HTML arrive together, which is why `reveal` renders the back from data in hand instead of re-querying. `buttons.len()` is this card's real grade-button count and bounds every ease |
-| `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String>, pub audio: Vec<String> }` | in | [`src/render/html.rs`](/walkthrough/render/html) | owned `'static` output, so `Screen::Review` can hold it across frames. `app` reads `images.first()` and `audio` and never inspects `text` |
+| `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String> }` | in | [`src/render/html.rs`](/walkthrough/render/html) | owned `'static` output, so `Screen::Review` can hold it across frames. `app` reads `images.first()` and never inspects `text` |
 | `pub fn render_side(html: &str, theme: &Theme, hl: &Highlighter, classes: &ClassMap) -> RenderedSide` | out | `src/render/html.rs` | pure; `app` supplies the three long-lived tables it built in `App::new` |
 | `DeckTree` (opaque roots) and `pub struct DeckRow { pub path: String, pub leaf: String, pub depth: usize, pub due: u32, pub new: u32, pub learn: u32, pub review: u32, pub has_children: bool, pub expanded: bool }` | in | [`src/app/deck_tree.rs`](/walkthrough/app/deck-tree) | `DeckTree` lives inside `Screen::Picker`; `DeckRow` is produced fresh by `visible_rows()` and is what both `handle_picker` and `draw_picker` work from |
 | `Vec<DeckStat>` | in | [`src/anki/types.rs`](/walkthrough/anki/types) | the only input to `DeckTree::build`, and the source of `session_total`/`queue_new`/`queue_learn`/`queue_review` |
@@ -182,11 +182,10 @@ key means — it receives an `Action`.
   that shape is the fixed interface later code binds to, so the size
   difference is accepted rather than paid for with `Box` indirection on
   every match.
-- **Both ways out of a session go through `leave_card`.** It stops
-  audio, drops `image`/`image_label`, zeroes `scroll`, clears
-  `deck_queue`, and returns Anki's own window to the deck browser — so
-  neither exit can leave a clip playing behind the next screen or the
-  desktop UI parked on a card nobody is looking at.
+- **Both ways out of a session go through `leave_card`.** It drops
+  `image`/`image_label`, zeroes `scroll`, clears `deck_queue`, and
+  returns Anki's own window to the deck browser — so neither exit can
+  leave the desktop UI parked on a card nobody is looking at.
 - **`esc` and `r` are not the same teardown.** `esc` (`Action::Back`)
   calls `return_to_picker`, which runs `leave_card` and rebuilds the
   tree *restoring* `saved_picker`; `reviewed`, `grades`, `last_ease`
@@ -202,8 +201,8 @@ key means — it receives an `Action`.
   without it, finishing at 6:12 and pressing `r` ten minutes later
   would report the same cards at 16:12.
 - **`r` means two different things and that is intentional.**
-  `Action::Replay` is bound to `r` once. In `Screen::Review` it replays
-  the current side's audio; on `Done`/`Error` it retries. Correspondingly
+  `Action::Replay` is bound to `r` once. In `Screen::Review` it has
+  Anki replay the current side's audio; on `Done`/`Error` it retries. Correspondingly
   `Action::Reveal` (space/enter) reveals in `Review`, grades Good on the
   back, and *quits* on `Done`/`Error`.
 - **`grade` only fires on the back.** `grade` reads
@@ -222,7 +221,7 @@ key means — it receives an `Action`.
 
 | Failure | Raised as | Handled where | User sees |
 |---|---|---|---|
-| `theme` names no built-in theme | `Err` from `Theme::named` | `App::new`, before anything else is built | the process exits with a message listing the valid names |
+| `theme` names no built-in theme | `Err` from `ThemeSource::new` | `App::new`, before anything else is built | the process exits with a message listing the valid names |
 | `[styles.*]` names an unparseable colour | `Err` from `ClassMap::new` | `App::new` — its other failure path | the process exits with the message; a mis-typed theme colour is loud once at startup instead of silently ignored on every card |
 | `deck_stats` fails in `start` | `Err` from `AnkiClient` | propagated out of `App::start`; `app.start()?` in `run::event_loop` returns *before* the loop | the error printed on exit, never an error screen — see [Error funnel](/architecture/overview#error-funnel) |
 | `deck_stats` fails in `return_to_picker` | `Err` | returned from `App::handle` | `Screen::Error { message }`, assigned by `run::event_loop` |
@@ -232,6 +231,7 @@ key means — it receives an `Action`.
 | `gui_current_card` fails in the `Undo` arm | `Err` (the client already maps AnkiConnect's "Gui review is not currently active." to `Ok(None)`) | same funnel | `Screen::Error` — but note the counters were already rolled back above it |
 | `gui_undo` fails — AnkiConnect errors when there is nothing to undo | **swallowed**: `if self.client.gui_undo().is_ok()` | `handle_review`'s `Action::Undo` arm | nothing at all; the same card stays on screen and no counter moves. Pinned by `undo_error_stays_in_review` |
 | `suspend` fails | **swallowed**: `if self.client.suspend(&[id]).is_ok()` | `handle_review`'s `Action::Suspend` arm | nothing; the card stays and there is no advance. A failed suspend must not become a terminal error screen |
+| `gui_play_audio` fails — for one, an AnkiConnect too old to know the action | **swallowed**: `let _ = self.client.gui_play_audio()` | `handle_review`'s `Action::Replay` arm | nothing; the card stays, silent. Pinned by `a_failed_replay_stays_on_the_card` |
 | `gui_deck_browser` fails | **swallowed**: `let _ = self.client.gui_deck_browser()` | `leave_card` | nothing; Anki's desktop window stays on the card. Leaving Anki's reviewer is best-effort housekeeping — failing at it is no reason to trap the reviewer on this card |
 | `cards_info` fails for a `[[type:cloze:Field]]` card | **swallowed**: `.ok().and_then(…)` collapses it to `None` | the `ord` closure `enter_front` hands to `build_type_answer` | `unsupported: Some("cloze ordinal unavailable")` — the note is shown and this one card degrades to a plain reveal rather than ending the session. Pinned by `cards_info_failure_degrades_one_card_not_the_session` |
 | the `[[type:Field]]` token names a field the note does not have | not an error | `build_type_answer` | `unsupported: Some("type field '…' not found")`, plain reveal |
@@ -264,18 +264,19 @@ costs at the process level. What this module adds:
 - **Per card, allocated.** `build_type_answer` clones the question HTML
   (`card.question.clone()` for non-type cards, the stripped copy
   otherwise); `render_side` builds an owned `Text<'static>` plus the
-  image/audio filename vectors; `reveal` clones `card.answer` and
-  `front.audio` to end the borrow before it re-matches `self.screen`
-  mutably. All of it is dropped when the next `Screen::Review` replaces
+  image filename vector; `reveal` clones `card.answer` to end the
+  borrow before it re-matches `self.screen` mutably. All of it is dropped when the next `Screen::Review` replaces
   the last.
 - **Per picker keypress, allocated.** `handle_picker` calls
   `tree.visible_rows()`, which flattens the tree into a fresh
   `Vec<DeckRow>`; `Collapse`'s parent re-anchor flattens a second time
   because the indices shifted. Nothing is cached — the tree is tens of
   rows, and a stale row list would be a correctness bug.
-- **Once per process.** `Theme::named`, `Highlighter::new` and
-  `ClassMap::new` are built in `App::new` and reused for every
-  `render_side` call for the rest of the run; `picker` is probed once
+- **Once per process, bar a theme switch.** The `Theme`, `Highlighter` and
+  `ClassMap` are built in `App::new` and reused for every
+  `render_side` call for the rest of the run, except that with
+  `theme = "omarchy"` `refresh_theme` rebuilds all three together when
+  Omarchy switches theme; `picker` is probed once
   in `run` before raw mode. The `cardsInfo` round-trip is the one call
   gated behind laziness: `build_type_answer` takes `ord` as an
   `impl FnOnce`, evaluated only for cloze type-in cards, which

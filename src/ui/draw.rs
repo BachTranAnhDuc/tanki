@@ -8,11 +8,6 @@ use ratatui::Frame;
 
 pub fn draw<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>) {
     let area = frame.area();
-    // A light theme paints the whole screen first, so every cell it does not
-    // draw over is paper and ink rather than the terminal's own colours.
-    if let Some(canvas) = app.theme().canvas {
-        frame.render_widget(ratatui::widgets::Block::default().style(canvas), area);
-    }
     match &app.screen {
         Screen::Picker { .. } => draw_picker(frame, app, area),
         Screen::Review { .. } => draw_review(frame, app, area),
@@ -37,7 +32,7 @@ mod tests {
     use ratatui::style::Color;
     use ratatui::Terminal;
 
-    fn corner_bg(theme: &str) -> (Color, Color) {
+    fn corner_bg(theme: &str) -> Color {
         let mut a = app_with_config(
             vec![some_card(1)],
             Config {
@@ -47,21 +42,18 @@ mod tests {
         );
         let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
         term.draw(|f| draw(f, &mut a)).unwrap();
-        let buf = term.backend().buffer();
         // A cell no screen puts anything in: the far corner.
-        let cell = &buf[(99, 29)];
-        let canvas = a.theme().canvas.and_then(|c| c.bg).unwrap_or(Color::Reset);
-        (cell.bg, canvas)
+        term.backend().buffer()[(99, 29)].bg
     }
 
     #[test]
-    fn the_light_theme_paints_every_cell_and_the_dark_ones_leave_the_terminal_alone() {
-        let (bg, canvas) = corner_bg("paper");
-        assert_ne!(canvas, Color::Reset, "paper has no canvas colour");
-        assert_eq!(bg, canvas, "paper left a cell unpainted");
-        for dark in ["catppuccin", "tokyo-night"] {
-            let (bg, _) = corner_bg(dark);
-            assert_eq!(bg, Color::Reset, "{dark} painted the terminal's background");
+    fn every_theme_leaves_the_terminals_own_background_alone() {
+        for name in crate::render::theme_names() {
+            assert_eq!(
+                corner_bg(name),
+                Color::Reset,
+                "{name} painted the terminal's background"
+            );
         }
     }
 

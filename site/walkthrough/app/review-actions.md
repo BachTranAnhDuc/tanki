@@ -52,21 +52,18 @@ Option<TypeAnswerState>)`.
 
 `enter_front` is called every time a new card needs to be shown — from
 `advance_deck_or_finish`, `grade_advance`, and the undo path in
-`handle_review`. It stops any audio left over from the previous card
-first (a comment marks this "Fix B": without it, a clip from a card
-with audio could keep playing silently over a card with none, since
-`play_all` no-ops when the new side has nothing to play). It then calls
-`build_type_answer` to detect a `[[type:Field]]` token and strip it
+`handle_review`. It calls `build_type_answer` to detect a `[[type:Field]]` token and strip it
 from the HTML before rendering, renders the front via `render_side`,
-autoplays its audio if configured, and — if a `Picker` (the image
+and — if a `Picker` (the image
 protocol picker, not the deck picker) and a front image both exist —
 loads and resizes the image into `self.image`.
 
 `handle_review` is `handle_picker`'s counterpart for `Screen::Review`,
 dispatching on `Action`. A few branches carry real history:
 
-- `Action::Replay` (`r`) re-plays the *current side's* audio — back if
-  revealed, front otherwise. `Action::Reveal` (space/enter) is the one
+- `Action::Replay` (`r`) calls `gui_play_audio`, so Anki replays the
+  side it is on, which is always tanki's side too. A failure is ignored:
+  a silent card must not end the session. `Action::Reveal` (space/enter) is the one
   with the most commentary: a leading comment marks it "Fix A" — the
   spec's keybinding table says space/enter reveals the front, then
   grades Good once already on the back, but without the extra branch
@@ -98,8 +95,7 @@ the one currently on screen. For a type-answer card, this is also
 where the diff against what the reviewer typed gets computed (see
 excerpt below), and where the `[[type:…]]` token is stripped from the
 answer HTML so it never renders raw. It also handles back-side images
-and audio (playing only newly-introduced back audio, filtered against
-what the front already played), and resets `scroll` to 0 so a scrolled
+and resets `scroll` to 0 so a scrolled
 front never carries its offset onto the answer ("Fix H").
 
 `grade(ease)` first re-derives `buttons_len` from the card in scope —
