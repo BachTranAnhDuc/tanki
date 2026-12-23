@@ -143,7 +143,7 @@ pub(super) fn chip(
     value_style: Style,
     theme: &Theme,
 ) -> Vec<Span<'static>> {
-    let on = |style: Style| style.patch(theme.raised);
+    let on = |style: Style| theme.raised.patch(style);
     vec![
         Span::styled(format!(" {} ", label.to_uppercase()), on(theme.dim)),
         Span::styled(format!("{value} "), on(value_style)),

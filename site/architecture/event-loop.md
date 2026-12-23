@@ -24,7 +24,7 @@ sequenceDiagram
     Note over R,P: protocol detection writes an escape<br/>sequence and reads the reply — must<br/>happen before raw mode
     R->>T: enable_raw_mode / EnterAlternateScreen
     R->>R: install panic hook
-    R->>A: App#58;#58;with_omarchy(client, config, media_dir, omarchy dir)
+    R->>A: App#58;#58;with_omarchy(client, config, media_dir, omarchy dir, truecolor)
     R->>A: app.picker = picker
     R->>A: app.start() — propagates on error
     loop event_loop
@@ -57,7 +57,7 @@ crossterm, ratatui and `ratatui_image::picker::Picker`.
 
 **Negative boundary.** `run` knows nothing about card content. It never
 sees HTML, a `CurrentCard`, a `RenderedSide`, a deck name or an image;
-it imports nothing from `render` but `omarchy::current_dir`, which says where to look for Omarchy's selected theme, and nothing from `media`. Its only AnkiConnect calls are
+it imports nothing from `render` but `omarchy::current_dir`, which says where to look for Omarchy's selected theme, and `supports_truecolor`, and nothing from `media`. Its only AnkiConnect calls are
 the two in `preflight` — `version` and `media_dir` — and both happen
 before the terminal is touched. Every other round-trip is made by `app`
 underneath `handle`.

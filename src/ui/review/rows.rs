@@ -326,10 +326,15 @@ fn pill_row(
     let left = (inner - content_w) / 2;
     let right = inner - content_w - left;
     let mut out = vec![
-        Span::styled(RAIL, rail.patch(theme.raised)),
+        Span::styled(RAIL, theme.raised.patch(rail)),
         Span::styled(" ".repeat(left), theme.raised),
     ];
-    out.extend(content.into_iter().map(|s| s.patch_style(theme.raised)));
+    // The tint goes under each span's own colour, which outranks the tint's.
+    out.extend(
+        content
+            .into_iter()
+            .map(|s| Span::styled(s.content, theme.raised.patch(s.style))),
+    );
     out.push(Span::styled(" ".repeat(right), theme.raised));
     out
 }
@@ -401,7 +406,7 @@ pub(super) fn reveal_pill(
         Vec::new(),
     ];
     rows.into_iter()
-        .map(|content| Line::from(pill_row(content, theme.state_front, width as usize, theme)))
+        .map(|content| Line::from(pill_row(content, theme.state, width as usize, theme)))
         .collect()
 }
 
@@ -557,7 +562,7 @@ mod tests {
         for width in 1u16..=120 {
             for state in ["QUESTION", "ANSWER"] {
                 let line = compact_line(
-                    Span::styled(state, theme.state_front),
+                    Span::styled(state, theme.state),
                     deck,
                     chip,
                     (12, 40),
@@ -598,7 +603,7 @@ mod tests {
         // clock, in that order, on one row.
         let theme = Theme::default();
         let line = compact_line(
-            Span::styled("ANSWER", theme.state_back),
+            Span::styled("ANSWER", theme.state),
             "Word Skills::02 - SENSES::2.2 - Taste",
             "cloze 2/3",
             (12, 40),

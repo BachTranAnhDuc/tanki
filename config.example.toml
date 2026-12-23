@@ -1,9 +1,9 @@
 # Copy to ~/.config/tanki/config.toml
 anki_url = "http://127.0.0.1:8765"
 default_code_language = "JavaScript"
-# Colour theme: "omarchy" (the default) follows the theme Omarchy has selected
-# (catppuccin, tokyo-night or kanagawa; catppuccin on any other), or name one:
-# "catppuccin" (Mocha), "tokyo-night" or "kanagawa".
+# Colour theme: "omarchy" (the default) uses the colours of the theme Omarchy
+# has selected, whichever it is, and follows a switch. Or pin one by name:
+# "catppuccin" (also used when there is no Omarchy), "tokyo-night" or "kanagawa".
 # The themes only tint the card, deck list, pills and selected row over your
 # terminal's own background.
 # Truecolor when COLORTERM advertises it, otherwise snapped to the nearest of

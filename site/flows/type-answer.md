@@ -27,7 +27,7 @@ with a dim note and an ordinary reveal.
   [Event loop](/architecture/event-loop).
 - The three render inputs (`Theme`, `ClassMap`, `Highlighter`) were
   built in `App::new` (and are rebuilt together if Omarchy switches theme,
-  which does not touch a card already on screen) — see
+  which also recolours the card on screen and keeps the typed text) — see
   [Rendering pipeline](/architecture/rendering-pipeline).
 
 ## Sequence
@@ -64,10 +64,10 @@ sequenceDiagram
 
 | Step | Trigger | AnkiConnect call | App mutation | Drawn |
 |---|---|---|---|---|
-| 1. detect the token | `enter_front` calls `build_type_answer(&card, ord_closure)` | — | none yet; `parse_type_field` returns `TypeField { name, cloze }` plus the question HTML with the *first* matching token cut out | — |
+| 1. detect the token | `enter_front` calls `build_type_answer(&card, ord_closure)` | — | none yet; `parse_type_field` returns `TypeField { name, cloze }` | — |
 | 2. resolve the ordinal (cloze only) | the `ord` closure `build_type_answer` was handed, evaluated only when `tf.cloze` | `cardsInfo` with `{ "cards": [card_id] }`, reading `CardInfo::ord` off the first result | none | — |
 | 3. build the expected text | `cloze_expected(&fv.value, ord)` for a cloze token, `expected_answer(&fv.value)` otherwise, against `card.fields[&tf.name]` | — | `TypeAnswerState { field, expected, input: String::new(), comparison: None, unsupported: None }` moves into `Screen::Review::type_answer` | — |
-| 4. render the front | `render_side` on the *stripped* HTML from step 1 | — | `Screen::Review { side: Side::Front, front, back: None, type_answer }`; `scroll` reset to 0, `image`/`image_label` refreshed from `front.images` | question body with no raw token; the card's type chip gains `· type-in` (shown uppercased in the panel header); input strip is a raised tinted field with an accent `❯ ` prompt and an accent `▌` cursor; the reveal pill reads `ENTER  CHECK ANSWER` rather than `SPACE  SHOW ANSWER`, and without pills the hint row leads with `enter check` rather than `space reveal` |
+| 4. render the front | `App::render`: `render_side` on the question HTML with the *first* matching token cut out | — | `Screen::Review { side: Side::Front, front, back: None, type_answer }`; `scroll` reset to 0, `image`/`image_label` refreshed from `front.images` | question body with no raw token; the card's type chip gains `· type-in` (shown uppercased in the panel header); input strip is a raised tinted field with an accent `❯ ` prompt and an accent `▌` cursor; the reveal pill reads `ENTER  CHECK ANSWER` rather than `SPACE  SHOW ANSWER`, and without pills the hint row leads with `enter check` rather than `space reveal` |
 | 5. a printable key | `type_key`, `KeyCode::Char(c)` | — | `ta.input.push(c)` — including `' '`, which is why space does not reveal here | the strip's input run grows |
 | 6. backspace | `type_key`, `KeyCode::Backspace` | — | `ta.input.pop()` | one character shorter |
 | 7. scroll while typing | `type_key`, `KeyCode::Up` / `Down` | — | `self.scroll` saturating ∓1 | the card body scrolls; the strip does not move |
@@ -163,8 +163,7 @@ returning a note string rather than an `Error`.
   exits. Without that ordering, `c` would be swallowed as input and the
   universal exit would not work on a type card.
 - **Cards that are not type cards.** `parse_type_field` returns `None`,
-  `build_type_answer` hands back `card.question` unchanged with
-  `type_answer: None`, `review_rows` is told the strip is zero
+  so does `build_type_answer`, `review_rows` is told the strip is zero
   rows, and none of the above runs — see
   [Review session](/flows/review-session).
 

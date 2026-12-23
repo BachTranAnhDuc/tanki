@@ -9,6 +9,8 @@ mod review;
 mod text;
 
 #[cfg(test)]
+mod colour_tests;
+#[cfg(test)]
 mod testsupport;
 
 pub use draw::draw;

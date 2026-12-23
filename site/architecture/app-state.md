@@ -261,9 +261,8 @@ costs at the process level. What this module adds:
   `while let Some(deck) = self.deck_queue.pop()` loop, so an `All due`
   session with several capped decks pays one `gui_deck_review` plus one
   poll budget *per deck* before it can conclude the session is over.
-- **Per card, allocated.** `build_type_answer` clones the question HTML
-  (`card.question.clone()` for non-type cards, the stripped copy
-  otherwise); `render_side` builds an owned `Text<'static>` plus the
+- **Per card, allocated.** `render` copies the HTML of a type card to strip
+  its token; `render_side` builds an owned `Text<'static>` plus the
   image filename vector; `reveal` clones `card.answer` to end the
   borrow before it re-matches `self.screen` mutably. All of it is dropped when the next `Screen::Review` replaces
   the last.
@@ -275,8 +274,8 @@ costs at the process level. What this module adds:
 - **Once per process, bar a theme switch.** The `Theme`, `Highlighter` and
   `ClassMap` are built in `App::new` and reused for every
   `render_side` call for the rest of the run, except that with
-  `theme = "omarchy"` `refresh_theme` rebuilds all three together when
-  Omarchy switches theme; `picker` is probed once
+  `theme = "omarchy"` `refresh_theme` rebuilds all three together, and
+  renders the card on screen again, when Omarchy switches theme; `picker` is probed once
   in `run` before raw mode. The `cardsInfo` round-trip is the one call
   gated behind laziness: `build_type_answer` takes `ord` as an
   `impl FnOnce`, evaluated only for cloze type-in cards, which

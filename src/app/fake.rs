@@ -232,6 +232,33 @@ pub fn app_with_config(queue: Vec<Option<CurrentCard>>, config: Config) -> App<F
     app
 }
 
+/// `app_with`, following the Omarchy theme selected in `omarchy`.
+pub fn app_on_omarchy(
+    omarchy: &crate::render::omarchy::fixture::Current,
+    truecolor: bool,
+    queue: Vec<Option<CurrentCard>>,
+) -> App<FakeClient> {
+    // Two decks, so the picker has a row in every queue colour besides the
+    // selected one.
+    let busy = DeckStat {
+        new_count: 12,
+        learn_count: 5,
+        ..deck("French", 7)
+    };
+    let client = FakeClient::new(vec![busy, deck("Spanish", 3)], queue);
+    let dir = Some(omarchy.path().to_path_buf());
+    let mut app = App::with_omarchy(
+        client,
+        Config::default(),
+        PathBuf::from("/tmp"),
+        dir,
+        truecolor,
+    )
+    .expect("default config has no style overrides to reject");
+    app.start().unwrap();
+    app
+}
+
 /// The default app: one `Spanish` deck with three cards due, parked on the
 /// picker, over `queue`.
 pub fn app_with(queue: Vec<Option<CurrentCard>>) -> App<FakeClient> {

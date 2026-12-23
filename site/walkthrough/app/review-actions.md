@@ -45,18 +45,22 @@ function `fn image_pane_label(picker: &ratatui_image::picker::Picker,
 img: &image::DynamicImage) -> String`.
 In `src/app/state/typing.rs`, alongside the two `pub` methods above:
 the `pub(super)` free function `fn build_type_answer(card:
-&CurrentCard, ord: impl FnOnce() -> Option<u32>) -> (String,
-Option<TypeAnswerState>)`.
+&CurrentCard, ord: impl FnOnce() -> Option<u32>) ->
+Option<TypeAnswerState>`.
 
 ## Internal walkthrough
 
 `enter_front` is called every time a new card needs to be shown — from
 `advance_deck_or_finish`, `grade_advance`, and the undo path in
-`handle_review`. It calls `build_type_answer` to detect a `[[type:Field]]` token and strip it
-from the HTML before rendering, renders the front via `render_side`,
-and — if a `Picker` (the image
+`handle_review`. It calls `build_type_answer` to detect a `[[type:Field]]` token,
+renders the front with the private `render` (which strips that token and calls
+`render_side`), and — if a `Picker` (the image
 protocol picker, not the deck picker) and a front image both exist —
 loads and resizes the image into `self.image`.
+
+`recolour_card` renders the sides of the card on screen again with the same
+`render`, from the HTML the card already holds. `App::refresh_theme` calls it
+after a theme switch; everything but the text's colours stays as it was.
 
 `handle_review` is `handle_picker`'s counterpart for `Screen::Review`,
 dispatching on `Action`. A few branches carry real history:
@@ -128,8 +132,7 @@ that happens to contain a space must be able to type it.
 `build_type_answer` is the free function `enter_front` calls to detect
 and construct type-answer state. It looks for a `[[type:Field]]` token
 in the card's `question` HTML via `typeans::parse_type_field`; if none
-is found, the card is a normal reveal card and it returns `(question,
-None)` unchanged. If found, it looks up the named field on the card;
+is found, the card is a normal reveal card and it returns `None`. If found, it looks up the named field on the card;
 missing it degrades straight to `unsupported`. The interesting branch is
 cloze: **the ordinal is resolved lazily**, via the `ord: impl FnOnce()
 -> Option<u32>` closure parameter, and only when the field is actually

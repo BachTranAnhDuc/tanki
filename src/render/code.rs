@@ -1,24 +1,27 @@
+use crate::render::palette::rgb_of;
+use crate::render::theme::Theme;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use syntect::easy::HighlightLines;
-use syntect::highlighting::{Style as SynStyle, ThemeSet};
+use syntect::highlighting::{
+    Color as SynColor, Style as SynStyle, StyleModifier, Theme as SynTheme, ThemeItem,
+    ThemeSettings,
+};
 use syntect::parsing::SyntaxSet;
 
 pub struct Highlighter {
     syntaxes: SyntaxSet,
-    themes: ThemeSet,
     default_language: String,
-    /// Name of a built-in syntect theme; see `Theme::syntax_theme`.
-    syntax_theme: String,
+    colours: SynTheme,
 }
 
 impl Highlighter {
-    pub fn new(default_language: &str, syntax_theme: &str) -> Highlighter {
+    /// A highlighter that draws code in `theme`'s colours.
+    pub fn new(default_language: &str, theme: &Theme) -> Highlighter {
         Highlighter {
             syntaxes: SyntaxSet::load_defaults_newlines(),
-            themes: ThemeSet::load_defaults(),
             default_language: default_language.to_string(),
-            syntax_theme: syntax_theme.to_string(),
+            colours: syntect_theme(theme),
         }
     }
 
@@ -27,12 +30,7 @@ impl Highlighter {
             .and_then(|l| self.syntaxes.find_syntax_by_token(l))
             .or_else(|| self.syntaxes.find_syntax_by_name(&self.default_language))
             .unwrap_or_else(|| self.syntaxes.find_syntax_plain_text());
-        let theme = self
-            .themes
-            .themes
-            .get(&self.syntax_theme)
-            .unwrap_or(&self.themes.themes["base16-ocean.dark"]);
-        let mut hl = HighlightLines::new(syntax, theme);
+        let mut hl = HighlightLines::new(syntax, &self.colours);
 
         let mut out = Vec::new();
         for line in code.split_inclusive('\n') {
@@ -43,6 +41,51 @@ impl Highlighter {
             out.push(Line::default());
         }
         out
+    }
+}
+
+/// The theme's code colours as syntect takes them: a colour per scope, the
+/// names its grammars give the parts of a program.
+fn syntect_theme(theme: &Theme) -> SynTheme {
+    let color = |style: Style| {
+        let (r, g, b) = style.fg.and_then(rgb_of)?;
+        Some(SynColor { r, g, b, a: 0xff })
+    };
+    let syntax = &theme.syntax;
+    // The most specific scope wins, so an operator, which is a kind of
+    // keyword to these grammars, can be plain text again.
+    let scopes = [
+        ("keyword, storage", syntax.keyword),
+        ("keyword.operator", syntax.text),
+        (
+            "entity.name.function, support.function, variable.function",
+            syntax.function,
+        ),
+        (
+            "constant, support.type, support.class, entity.name.type, \
+             entity.name.class, entity.name.struct, entity.name.enum, \
+             entity.other.inherited-class",
+            syntax.constant,
+        ),
+        ("string", syntax.string),
+        ("comment", syntax.comment),
+    ];
+    SynTheme {
+        settings: ThemeSettings {
+            foreground: color(syntax.text),
+            ..ThemeSettings::default()
+        },
+        scopes: scopes
+            .into_iter()
+            .map(|(scope, style)| ThemeItem {
+                scope: scope.parse().expect("a scope selector written above"),
+                style: StyleModifier {
+                    foreground: color(style),
+                    ..StyleModifier::default()
+                },
+            })
+            .collect(),
+        ..SynTheme::default()
     }
 }
 
@@ -74,57 +117,9 @@ fn to_ratatui(s: SynStyle) -> Style {
 mod tests {
     use super::*;
 
-    /// WCAG relative luminance of an sRGB colour.
-    fn luminance(r: u8, g: u8, b: u8) -> f64 {
-        let lin = |v: u8| {
-            let v = f64::from(v) / 255.0;
-            if v <= 0.03928 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-    }
-
-    #[test]
-    fn highlighted_code_is_readable_on_every_themes_panel() {
-        // Code is drawn on the theme's `surface`. A dark syntax theme's pale
-        // inks vanish on the light theme's cream, so each theme names its
-        // own syntax theme and this holds for all of them.
-        let code = "const a = 1; // note\nfunction f(x) { return 'text' + x; }";
-        for name in crate::render::theme_names() {
-            let theme = crate::render::Theme::named(name, true).unwrap();
-            let Some(ratatui::style::Color::Rgb(br, bg, bb)) = theme.surface.bg else {
-                panic!("{name}: surface is not RGB");
-            };
-            let panel = luminance(br, bg, bb);
-            let h = Highlighter::new("JavaScript", theme.syntax_theme);
-            for line in h.highlight(code, None) {
-                for span in line.spans {
-                    let Some(ratatui::style::Color::Rgb(r, g, b)) = span.style.fg else {
-                        continue;
-                    };
-                    let ink = luminance(r, g, b);
-                    let (hi, lo) = if ink > panel {
-                        (ink, panel)
-                    } else {
-                        (panel, ink)
-                    };
-                    let contrast = (hi + 0.05) / (lo + 0.05);
-                    assert!(
-                        contrast >= 2.5,
-                        "{name}: {:?} is unreadable on the panel (contrast {contrast:.1})",
-                        span.content
-                    );
-                }
-            }
-        }
-    }
-
     #[test]
     fn highlight_preserves_text_and_lines() {
-        let h = Highlighter::new("JavaScript", "base16-ocean.dark");
+        let h = Highlighter::new("JavaScript", &Theme::default());
         let lines = h.highlight("const a = 1;\nconst b = 2;", None);
         assert_eq!(lines.len(), 2);
         let first: String = lines[0].spans.iter().map(|s| s.content.as_ref()).collect();
@@ -133,7 +128,7 @@ mod tests {
 
     #[test]
     fn unknown_language_falls_back_to_default() {
-        let h = Highlighter::new("JavaScript", "base16-ocean.dark");
+        let h = Highlighter::new("JavaScript", &Theme::default());
         // language "nope" is unknown; must not panic, still returns the line
         let lines = h.highlight("x = 1", Some("nope"));
         assert_eq!(lines.len(), 1);
