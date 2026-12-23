@@ -1,7 +1,7 @@
 // This module is only ever compiled under test: `src/app/mod.rs` declares it
 // as `#[cfg(test)] mod fake;`. (An inner `#![cfg(test)]` here too would just
 // duplicate that gate and trip clippy::duplicated_attributes.)
-use crate::anki::{AnkiClient, CardInfo, CurrentCard, DeckStat, FieldValue};
+use crate::anki::{AnkiClient, CardInfo, CurrentCard, DeckStat};
 use crate::app::{App, DeckRow, Screen};
 use crate::config::{Action, Config};
 use crate::error::Result;
@@ -222,7 +222,7 @@ pub fn app_with_decks(decks: Vec<DeckStat>, queue: Vec<Option<CurrentCard>>) -> 
 }
 
 /// `app_with` with an explicit `Config`, for tests whose claim is arithmetic
-/// about a geometry config controls -- the image pane's width share. Those
+/// about a geometry config controls -- the picture's width share. Those
 /// tests must pin it rather than move whenever the default is retuned.
 pub fn app_with_config(queue: Vec<Option<CurrentCard>>, config: Config) -> App<FakeClient> {
     let client = FakeClient::new(vec![deck("Spanish", 3)], queue);
@@ -292,28 +292,3 @@ pub fn enter_type_front(queue: Vec<Option<CurrentCard>>) -> App<FakeClient> {
     app.handle(Action::Reveal).unwrap(); // select deck -> type-card front
     app
 }
-
-/// A type card whose answer is far too long to share the strip's one row
-/// with what was typed.
-pub fn some_long_type_card(id: i64) -> Option<CurrentCard> {
-    let mut fields = std::collections::BTreeMap::new();
-    fields.insert(
-        "Answer".to_string(),
-        FieldValue {
-            value: LONG_ANSWER.into(),
-            order: 1,
-        },
-    );
-    Some(CurrentCard {
-        card_id: id,
-        question: "<p>Recite: [[type:Answer]]</p>".into(),
-        answer: format!("<p>{LONG_ANSWER} [[type:Answer]]</p>"),
-        deck_name: "Deck".into(),
-        buttons: vec![1, 2, 3, 4],
-        next_reviews: vec!["<1m".into(), "<10m".into(), "1d".into(), "4d".into()],
-        fields,
-        model_name: "Typing".into(),
-    })
-}
-
-pub const LONG_ANSWER: &str = "the receptors for taste are found in the taste buds";

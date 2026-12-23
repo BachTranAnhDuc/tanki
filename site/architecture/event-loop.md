@@ -91,7 +91,7 @@ caller rather than being logged and dropped.
   switch would mean coordinating that exchange with a terminal already
   under ratatui's control. Its failure is deliberately non-fatal —
   `.ok()` discards the error, and a terminal without graphics support
-  just gets no image pane. A terminal that drops the query leaves the
+  just gets no pictures. A terminal that drops the query leaves the
   query's worker thread blocked on stdin; that thread would later
   restore cooked mode over raw mode, so `detect_picker` wakes it with a
   DA1 query and waits 300 ms before raw mode is turned on.
@@ -148,10 +148,10 @@ caller rather than being logged and dropped.
 | Anki not running | `Error::Unreachable(url)` from `version()` | `run`'s `match preflight(&client)` arm | the error plus "Start Anki (with the AnkiConnect add-on) and try again.", exit **2** |
 | AnkiConnect older than 6 | `Error::BadResponse("AnkiConnect version {v} < 6")` | same arm | the version message, exit 1 |
 | `media_dir` round-trip fails | whatever `media_dir()` returns | same arm | same, exit 1 |
-| Graphics protocol detection fails | swallowed by `.ok()` in `detect_picker` | `run` | no image pane; nothing is reported |
+| Graphics protocol detection fails | swallowed by `.ok()` in `detect_picker` | `run` | no pictures; nothing is reported |
 | Unknown `theme` name, or unparseable `[styles.*]` colour | `Error::Config` from `ThemeSource::new` or `ClassMap::new` | `App::with_omarchy(...)?` returns from `run` directly, after the alt screen has been entered and before the teardown block | nothing, and the alt screen is not restored; exit 1 |
 | `app.start()` fails (initial `getDeckStats`) | any `Error` | `app.start()?` **propagates** — it is above the funnel | no error screen at all; teardown restores the shell, nothing is printed, exit 1 (2 for `Unreachable`) |
-| Any action error under `handle`/`type_key` | any `Error` | `event_loop`'s funnel: `app.screen = Screen::Error { message }` | the error panel, loop continues |
+| Any action error under `handle`/`type_key` | any `Error` | `event_loop`'s funnel: `app.screen = Screen::Error { message }` | the error screen, loop continues |
 | `terminal.draw`, `event::poll` or `event::read` fails | `Error::Io` via `?` | propagates out of `event_loop`, ends the loop | teardown runs, nothing is printed, exit 1 |
 | Panic anywhere | not an `Error` | the panic hook restores the terminal, then the default hook prints | the normal Rust panic message on a usable shell |
 

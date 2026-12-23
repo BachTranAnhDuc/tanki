@@ -36,6 +36,9 @@ pub struct ClassRule {
     pub style: Style,
     pub prefix: String,
     pub suffix: String,
+    /// Put between the element's children, for a row of items the template
+    /// spaces apart in CSS alone.
+    pub separator: &'static str,
 }
 
 impl ClassRule {
@@ -218,8 +221,15 @@ fn builtin(theme: &Theme) -> Vec<(String, ClassRule)> {
         ("chip--register", theme.chip_register),
         ("chip", theme.chip),
     ] {
-        push(chip, ClassRule::styled(style).affix("[", "] "));
+        push(chip, ClassRule::styled(style));
     }
+    push(
+        "meta-row",
+        ClassRule {
+            separator: " \u{b7} ",
+            ..ClassRule::default().block()
+        },
+    );
 
     push("cloze", ClassRule::styled(theme.cloze));
     push(
@@ -247,7 +257,6 @@ fn builtin(theme: &Theme) -> Vec<(String, ClassRule)> {
         "section-body",
         "book-section",
         "book-tip",
-        "meta-row",
         "typeans",
     ] {
         push(block, ClassRule::default().block());
@@ -311,16 +320,8 @@ mod tests {
     #[test]
     fn specific_chip_wins_over_general_chip() {
         let m = map();
-        let rule = m.rule_for("chip chip--ref").expect("chip rule");
-        // Distinguishable only by identity, so compare against the entry the
-        // table holds for `chip--ref` versus a plain `chip`.
-        assert_eq!(rule.prefix, "[");
-        let specific = m.rule_for("chip--ref").expect("chip--ref rule");
-        assert_eq!(rule.style, specific.style);
-        assert!(
-            m.table.iter().position(|(n, _)| n == "chip--ref")
-                < m.table.iter().position(|(n, _)| n == "chip")
-        );
+        let rule = m.rule_for("chip chip--pos").expect("chip rule");
+        assert_eq!(rule.style, Theme::default().chip_pos);
     }
 
     #[test]
@@ -359,8 +360,6 @@ mod tests {
         assert_eq!(rule.style.fg, Some(Color::LightBlue));
         assert!(rule.style.add_modifier.contains(Modifier::BOLD));
         // Untouched fields survive.
-        assert_eq!(rule.prefix, "[");
-        assert_eq!(rule.suffix, "] ");
         assert!(!rule.hidden);
         // The general `chip` entry is unchanged and still loses.
         let general = m.rule_for("chip").expect("chip rule");

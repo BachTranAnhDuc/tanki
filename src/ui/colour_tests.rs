@@ -273,9 +273,9 @@ fn too_faint(fixture: &Fixture, truecolor: bool) -> Vec<String> {
 fn a_theme_tanki_was_never_told_about_colours_the_screen() {
     let omarchy = Current::with_palette(MIASMA.name, MIASMA.palette);
     let mut app = app_on_omarchy(&omarchy, true, vec![]);
-    // Row 6 is `All due`, the selected row: miasma's `selection`.
+    // Row 1 is `All due`, the selected row: miasma's `selection`.
     assert_eq!(
-        drawn(&mut app, 80, 14)[(30, 6)].bg,
+        drawn(&mut app, 80, 14)[(30, 1)].bg,
         Color::Rgb(0x38, 0x38, 0x38)
     );
 }
@@ -285,9 +285,9 @@ fn a_theme_whose_colours_are_numbered_is_used_too() {
     let (_omarchy, mut app) = on_the_back(&NUMBERED, true);
     let screen = drawn(&mut app, 88, 44);
     for (word, color) in [
-        ("HARD", Color::Rgb(0xf1, 0xfa, 0x8c)),     // yellow: color3
-        ("GOOD", Color::Rgb(0x50, 0xfa, 0x7b)),     // green: color2
-        ("EASY", Color::Rgb(0xbd, 0x93, 0xf9)),     // blue: color4
+        ("Hard", Color::Rgb(0xf1, 0xfa, 0x8c)),     // yellow: color3
+        ("Good", Color::Rgb(0x50, 0xfa, 0x7b)),     // green: color2
+        ("Easy", Color::Rgb(0xbd, 0x93, 0xf9)),     // blue: color4
         ("show off", Color::Rgb(0xff, 0xff, 0xa5)), // bright yellow: color11
     ] {
         assert_eq!(ink_of(&screen, word), color, "{word}");
@@ -362,16 +362,16 @@ fn a_corrected_colour_keeps_its_hue() {
     // The grade words on the back: `red`, `yellow`, `green` and `blue`, all
     // too faint as these two themes have them.
     let miasma = [
-        ("AGAIN", (0x68, 0x57, 0x42)),
-        ("HARD", (0xb3, 0x6d, 0x43)),
-        ("GOOD", (0x5f, 0x87, 0x5f)),
-        ("EASY", (0x78, 0x82, 0x4b)),
+        ("Again", (0x68, 0x57, 0x42)),
+        ("Hard", (0xb3, 0x6d, 0x43)),
+        ("Good", (0x5f, 0x87, 0x5f)),
+        ("Easy", (0x78, 0x82, 0x4b)),
     ];
     let latte = [
-        ("AGAIN", (0xd2, 0x0f, 0x39)),
-        ("HARD", (0xdf, 0x8e, 0x1d)),
-        ("GOOD", (0x40, 0xa0, 0x2b)),
-        ("EASY", (0x1e, 0x66, 0xf5)),
+        ("Again", (0xd2, 0x0f, 0x39)),
+        ("Hard", (0xdf, 0x8e, 0x1d)),
+        ("Good", (0x40, 0xa0, 0x2b)),
+        ("Easy", (0x1e, 0x66, 0xf5)),
     ];
     for (fixture, grades) in [(MIASMA, miasma), (LATTE, latte)] {
         let (_omarchy, mut app) = on_the_back(&fixture, true);

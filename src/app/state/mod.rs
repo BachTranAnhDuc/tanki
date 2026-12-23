@@ -38,6 +38,17 @@ pub struct TypeAnswerState {
     pub unsupported: Option<String>,
 }
 
+impl TypeAnswerState {
+    /// Whether the typed answer was right. `None` when there is nothing to
+    /// say: the card is unanswered, cannot be checked, or was turned over
+    /// without typing anything.
+    pub fn matched(&self) -> Option<bool> {
+        let checked = self.unsupported.is_none() && !self.input.trim().is_empty();
+        let comparison = self.comparison.as_ref().filter(|_| checked)?;
+        Some(comparison.exact)
+    }
+}
+
 // `Review`'s payload (CurrentCard + rendered sides) is legitimately larger
 // than the other variants; that's the fixed interface shape later tasks bind
 // to, so we accept the size difference rather than add Box indirection here.
@@ -117,14 +128,14 @@ pub struct App<C: AnkiClient> {
     /// session shorter than it was.
     last_ease: Option<u8>,
     pub scroll: u16,
+    /// Set by typing and cleared by scrolling: the next frame moves `scroll`
+    /// just far enough to show the input, which sits in the card's text and
+    /// can be below what fits. Only the drawing knows where that is.
+    pub follow_input: bool,
     /// Tree shape and selection to restore when returning to the picker: the
     /// expanded paths plus the selected row index.
     saved_picker: Option<(Vec<String>, usize)>,
     pub image: Option<ratatui_image::protocol::StatefulProtocol>,
-    /// Protocol and pixel size of the image currently held in `image`, for the
-    /// image pane's frame. Kept in lockstep with `image`: a label without an
-    /// image would render a claim about a picture that is not there.
-    pub image_label: Option<String>,
     pub picker: Option<ratatui_image::picker::Picker>,
 }
 
@@ -178,9 +189,9 @@ impl<C: AnkiClient> App<C> {
             grades: [0; 4],
             last_ease: None,
             scroll: 0,
+            follow_input: false,
             saved_picker: None,
             image: None,
-            image_label: None,
             picker: None,
         })
     }
@@ -211,7 +222,8 @@ impl<C: AnkiClient> App<C> {
         Ok(true)
     }
 
-    /// Config's image-pane width share, for `ui::review`'s horizontal split.
+    /// Config's share of the card for a picture, for `ui::review`'s horizontal
+    /// split.
     /// `draw` has no `Config`, and the clamp lives with the layout code that
     /// knows what a usable pane is.
     pub fn image_width_percent(&self) -> u16 {

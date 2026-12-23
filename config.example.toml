@@ -4,16 +4,16 @@ default_code_language = "JavaScript"
 # Colour theme: "omarchy" (the default) uses the colours of the theme Omarchy
 # has selected, whichever it is, and follows a switch. Or pin one by name:
 # "catppuccin" (also used when there is no Omarchy), "tokyo-night" or "kanagawa".
-# The themes only tint the card, deck list, pills and selected row over your
-# terminal's own background.
+# Everything is drawn on your terminal's own background, with a tint only under
+# the buttons, the keys and the selected deck.
 # Truecolor when COLORTERM advertises it, otherwise snapped to the nearest of
 # the 256 xterm colours. An unknown name stops tanki at startup.
 theme = "omarchy"
-# Percent of the card row the image pane takes on a card with a picture; the
-# rest is card text. Clamped to 10..=60. Terminals with no graphics protocol
-# (including panes inside a multiplexer that does not forward one) fall back
-# to half-blocks, whose "pixels" are terminal cells: there a wider pane means
-# a blockier picture, not a more detailed one.
+# Percent of the card's width a picture takes; the rest is card text. Clamped
+# to 10..=60. Terminals with no graphics protocol (including panes inside a
+# multiplexer that does not forward one) fall back to half-blocks, whose
+# "pixels" are terminal cells: there a wider picture means a blockier one, not a
+# more detailed one.
 image_width_percent = 30
 
 [keys]
@@ -44,8 +44,8 @@ collapse = ["h", "left"]
 back = ["esc"]
 
 # Type-in-the-answer cards ({{type:Field}}).
-# On these cards, letters/space/digits are typed into the input row under the
-# card; press `enter` to check (space types a space, it does not reveal).
+# On these cards, letters/space/digits are typed after the `❯` in the card;
+# press `enter` to check (space types a space, it does not reveal).
 [type]
 ignore_case = false        # true = case-insensitive comparison
 ignore_whitespace = false  # true = trim and collapse whitespace before comparing
@@ -65,8 +65,7 @@ ignore_whitespace = false  # true = trim and collapse whitespace before comparin
 #
 # [styles."chip"]
 # prefix = "("
-# suffix = ") "
+# suffix = ")"
 
-# The interface's own colours — the `QUESTION` / `ANSWER` state, the queue
-# counts, the four grades — come from `theme` above and are not configurable
-# one by one. `[styles."<class>"]` reaches card HTML classes only.
+# The interface's own colours — the outline, the queue counts, the four grades —
+# come from `theme` above and are not configurable one by one. `[styles."<class>"]` reaches card HTML classes only.

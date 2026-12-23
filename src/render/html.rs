@@ -1,6 +1,7 @@
 use crate::render::class_style::{ClassMap, ClassRule, RULE_SENTINEL};
 use crate::render::media_refs::extract_images;
 use crate::render::theme::Theme;
+use crate::render::typeans::TYPE_SENTINEL;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 use scraper::{Html, Node};
@@ -8,6 +9,9 @@ use scraper::{Html, Node};
 pub struct RenderedSide {
     pub text: Text<'static>,
     pub images: Vec<String>,
+    /// What this side shows in place of the text it asks for: `[...]`, or the
+    /// deletion's hint in brackets.
+    pub blanks: Vec<String>,
 }
 
 struct Ctx<'a> {
@@ -16,6 +20,7 @@ struct Ctx<'a> {
     classes: &'a ClassMap,
     lines: Vec<Line<'static>>,
     current: Vec<Span<'static>>,
+    blanks: Vec<String>,
     /// Depth of enclosing `uppercase` classes; label classes must uppercase
     /// every descendant's text, not just their own immediate children.
     upper: usize,
@@ -27,7 +32,7 @@ impl<'a> Ctx<'a> {
             return;
         }
         // `collapse_ws` only squeezes runs *within* one text node, but HTML
-        // collapses across inline element boundaries too: a chip's `"] "`
+        // collapses across inline element boundaries too: a `"] "`
         // suffix followed by the newline between two `<span>`s must render as
         // one space, not two, and a line never opens with one.
         if text.chars().all(char::is_whitespace) {
@@ -57,6 +62,14 @@ impl<'a> Ctx<'a> {
             self.theme.rule,
         )));
     }
+
+    /// A whole-line placeholder for the typed answer, which is not the card's
+    /// to render.
+    fn push_type_mark(&mut self) {
+        self.ensure_block_break();
+        self.lines.push(Line::from(TYPE_SENTINEL));
+    }
+
     fn break_line(&mut self) {
         let spans = std::mem::take(&mut self.current);
         self.lines.push(Line::from(spans));
@@ -92,6 +105,7 @@ pub fn render_side(
         classes,
         lines: Vec::new(),
         current: Vec::new(),
+        blanks: vec!["[...]".into()],
         upper: 0,
     };
     let root = fragment.tree.root();
@@ -106,6 +120,7 @@ pub fn render_side(
     RenderedSide {
         text: Text::from(ctx.lines),
         images,
+        blanks: ctx.blanks,
     }
 }
 
@@ -150,8 +165,9 @@ fn walk_ruled(
             ctx.upper += 1;
         }
     }
-    for c in node.children() {
-        walk(c, style, ctx);
+    match rule {
+        Some(r) if !r.separator.is_empty() => walk_joined(node, style, ctx, r.separator),
+        _ => descend(node, style, ctx),
     }
     if let Some(r) = rule {
         if r.uppercase {
@@ -163,6 +179,27 @@ fn walk_ruled(
     }
     if block {
         ctx.ensure_block_break();
+    }
+}
+
+/// Renders an element's children on one line with `separator` between them. The
+/// white space a template has there goes: it stands for the gap the separator
+/// now fills.
+fn walk_joined(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx, separator: &str) {
+    let mut joining = false;
+    for c in node.children() {
+        if matches!(c.value(), Node::Text(t) if t.trim().is_empty()) {
+            continue;
+        }
+        let at = ctx.current.len();
+        walk(c, style, ctx);
+        if ctx.current.len() > at {
+            if joining {
+                let separator = Span::styled(separator.to_string(), ctx.theme.dim);
+                ctx.current.insert(at, separator);
+            }
+            joining = true;
+        }
     }
 }
 
@@ -178,8 +215,12 @@ fn strip_av_tags(text: &str) -> std::borrow::Cow<'_, str> {
 fn walk(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
     match node.value() {
         Node::Text(t) => {
-            let collapsed = collapse_ws(&strip_av_tags(t));
-            ctx.push_span(&collapsed, style);
+            for (i, text) in t.split(TYPE_SENTINEL).enumerate() {
+                if i > 0 {
+                    ctx.push_type_mark();
+                }
+                ctx.push_span(&collapse_ws(&strip_av_tags(text)), style);
+            }
         }
         Node::Element(el) => {
             let name = el.name();
@@ -191,12 +232,24 @@ fn walk(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
             if el.attr("style").is_some_and(is_display_none) {
                 return;
             }
+            // Anki keeps the text a blank stands for on the blank itself.
+            if el.attr("data-cloze").is_some() {
+                let blank = collapse_ws(&node_text(node));
+                if !blank.trim().is_empty() {
+                    ctx.blanks.push(blank);
+                }
+            }
             let rule = el
                 .attr("class")
                 .filter(|c| !c.is_empty())
                 .and_then(|c| ctx.classes.rule_for(c));
             if let Some(r) = rule {
                 if r.hidden {
+                    // What is hidden is the template's own input box; the
+                    // place it holds is where tanki's goes.
+                    if holds_type_mark(node) {
+                        ctx.push_type_mark();
+                    }
                     return;
                 }
                 if r.rule {
@@ -219,11 +272,17 @@ fn walk(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
                     for line in ctx.hl.highlight(&code_text, lang) {
                         ctx.lines.push(line);
                     }
+                    if holds_type_mark(node) {
+                        ctx.push_type_mark();
+                    }
                 }
                 "table" => {
                     ctx.ensure_block_break();
                     for line in render_table(node) {
                         ctx.lines.push(line);
+                    }
+                    if holds_type_mark(node) {
+                        ctx.push_type_mark();
                     }
                 }
                 _ => {
@@ -246,14 +305,21 @@ fn descend(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
     }
 }
 
+/// The text in `node`, for the elements that render it as one piece. A
+/// [`TYPE_SENTINEL`] is not text; see [`holds_type_mark`].
 fn node_text(node: ego_tree::NodeRef<Node>) -> String {
     let mut s = String::new();
     for n in node.descendants() {
         if let Node::Text(t) = n.value() {
-            s.push_str(t);
+            s.push_str(&t.replace(TYPE_SENTINEL, ""));
         }
     }
     s
+}
+
+fn holds_type_mark(node: ego_tree::NodeRef<Node>) -> bool {
+    node.descendants()
+        .any(|n| matches!(n.value(), Node::Text(t) if t.contains(TYPE_SENTINEL)))
 }
 
 fn language_from_class(class: &str) -> Option<&str> {
@@ -410,17 +476,14 @@ mod tests {
     }
 
     #[test]
-    fn chips_are_bracketed_and_dim() {
+    fn a_row_of_chips_is_joined_with_dots() {
         let r = render(
-            r#"<div class="meta-row"><span class="chip chip--ref">2.2</span>
-               <span class="chip chip--topic">Taste</span></div>"#,
+            r#"<div class="meta-row">
+               <span class="chip chip--ref">2.2</span>
+               <span class="chip chip--topic">Taste</span>
+               </div><p>a word (<span class="chip chip--register">INF</span>, rude)</p>"#,
         );
-        assert_eq!(plain(&r), "[2.2] [Taste] ");
-        assert_eq!(
-            r.text.lines[0].spans[1].style.fg,
-            Theme::default().chip.fg,
-            "chip content takes the chip colour"
-        );
+        assert_eq!(plain(&r), "2.2 \u{b7} Taste\na word (INF, rude)");
     }
 
     #[test]

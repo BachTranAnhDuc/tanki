@@ -1,98 +1,50 @@
-//! The failure screen: `Screen::Error`. A tinted panel holding the message
-//! Anki sent, with the way out of it below.
+//! The failure screen: `Screen::Error`. A red box holding the message Anki
+//! sent, with the way out of it below.
 
 use crate::render::Theme;
-use crate::ui::chrome::{
-    centred_block, column, hint_line, label_fit, panel, NARROW_MAX, PANEL_LEFT, PANEL_RIGHT,
-};
-use crate::ui::text::cell_width;
+use crate::ui::chrome::{centred_block, column, edge, hint_line, outline, padded, NARROW_MAX, PAD};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Modifier;
-use ratatui::text::Line;
+use ratatui::text::Span;
 use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::Frame;
 
-/// Rows the panel spends on everything but the message: padding, the title
-/// and a gap above it, padding below.
-const PANEL_CHROME: u16 = 4;
-
-/// Rows `line` takes when word-wrapped to `width` cells: words fill a row
-/// greedily, and a word wider than a row is broken across as many as it
-/// needs. Slightly generous is fine; short is not, because the tail of an
-/// AnkiConnect message is often the part that names the cause.
-fn wrapped_rows(line: &str, width: usize) -> usize {
-    let width = width.max(1);
-    let mut rows = 1;
-    let mut used = 0;
-    for word in line.split(' ') {
-        let w = cell_width(word);
-        let need = if used == 0 { w } else { used + 1 + w };
-        if need <= width {
-            used = need;
-            continue;
-        }
-        if used > 0 {
-            rows += 1;
-        }
-        rows += w.saturating_sub(1) / width;
-        used = if w == 0 { 0 } else { (w - 1) % width + 1 };
-    }
-    rows
-}
-
 /// A failed action, with a way out of it. The message is Anki's own words and
 /// is reproduced verbatim -- it is the whole diagnostic -- so the colour goes
-/// on the title and the rail instead.
+/// on the outline instead.
 ///
-/// The title says `ERROR`, not `not connected`: this screen catches every
+/// The title says `Error`, not `not connected`: this screen catches every
 /// action failure, and naming a cause the message may contradict would be
 /// worse than naming none.
 pub(super) fn draw_error(frame: &mut Frame, message: &str, theme: &Theme, area: Rect) {
     let area = column(area, NARROW_MAX);
-    // A long AnkiConnect error is wrapped rather than clipped. The panel is
-    // sized to the wrapped message, with a row of slack.
-    let text_width = usize::from(area.width.saturating_sub(PANEL_LEFT + PANEL_RIGHT));
-    let message_rows: usize = message
-        .lines()
-        .map(|l| wrapped_rows(l, text_width))
-        .sum::<usize>()
-        .max(1)
-        + 1;
-    let message_rows = u16::try_from(message_rows).unwrap_or(u16::MAX);
-    let panel_rows = message_rows.saturating_add(PANEL_CHROME);
-    let area = centred_block(area, panel_rows.saturating_add(2));
+    // A long AnkiConnect error is wrapped rather than clipped, and the box is
+    // as tall as the wrapped message: its tail is often the part that names
+    // the cause.
+    let message = Paragraph::new(message.to_string()).wrap(Wrap { trim: false });
+    let rows = message.line_count(area.width.saturating_sub(2 + 2 * PAD));
+    let rows = u16::try_from(rows).unwrap_or(u16::MAX).max(1);
+    let area = centred_block(area, rows.saturating_add(4));
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Min(3),    // panel
+            Constraint::Min(3),    // box
             Constraint::Length(1), // gap
-            Constraint::Length(1), // keymap
+            Constraint::Length(1), // keys
         ])
         .split(area);
-    let inner = panel(frame, chunks[0], Some(theme.type_bad), theme);
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1), // padding
-            Constraint::Length(1), // title
-            Constraint::Length(1), // gap
-            Constraint::Min(1),    // message
-        ])
-        .split(inner);
-
-    frame.render_widget(
-        Paragraph::new(Line::from(label_fit(
-            "error",
-            theme.type_bad.add_modifier(Modifier::BOLD),
-            rows[1].width,
-        ))),
-        rows[1],
-    );
-    frame.render_widget(
-        Paragraph::new(message.to_string()).wrap(Wrap { trim: false }),
-        rows[3],
-    );
+    let between = chunks[0].width.saturating_sub(2);
+    let line = theme.wrong;
+    let title = vec![Span::styled("Error", line.add_modifier(Modifier::BOLD))];
+    let inner = padded(outline(
+        frame,
+        chunks[0],
+        line,
+        edge(title, vec![], between, line),
+        edge(vec![], vec![], between, line),
+    ));
+    frame.render_widget(message, inner);
     frame.render_widget(
         Paragraph::new(hint_line(
             &[("r", "retry"), ("q", "quit")],

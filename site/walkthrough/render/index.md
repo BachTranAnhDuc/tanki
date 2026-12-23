@@ -24,7 +24,7 @@ data out, with no `App`, no `AnkiClient`, no I/O.
 | `pub use palette::theme_names;` | the names `theme = "…"` accepts besides `omarchy` |
 | `pub use theme::{supports_truecolor, Theme};` | the theme struct, and the `COLORTERM` probe `run` passes to `App::with_omarchy` |
 | `pub use source::ThemeSource;` | turns the config's `theme` into a `Theme` and, for `omarchy`, follows Omarchy's selected theme (`src/render/source.rs`; Omarchy's state is read by `src/render/omarchy.rs`) |
-| `pub use typeans::{CompareOpts, DiffKind, DiffSpan, TypeComparison, TypeField};` | type-answer types |
+| `pub use typeans::{CompareOpts, DiffKind, DiffSpan, TypeComparison, TypeField, TYPE_SENTINEL};` | type-answer types, and the mark for where the answer goes |
 
 ## Internal walkthrough
 

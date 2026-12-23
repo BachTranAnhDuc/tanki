@@ -107,7 +107,7 @@ whole sessions with a scripted card queue — see
 Negatively: `app` never touches the terminal. It holds no `Frame`, no
 `Rect`, does no layout and no drawing; the single width fact it exposes
 is `image_width_percent`, and even that clamp lives in `ui` with the
-code that knows what a usable pane is. It also does not decide what a
+code that knows what a usable width is. It also does not decide what a
 key means — it receives an `Action`.
 
 ## Types across the boundary
@@ -122,7 +122,7 @@ key means — it receives an `Action`.
 | `pub fn render_side(html: &str, theme: &Theme, hl: &Highlighter, classes: &ClassMap) -> RenderedSide` | out | `src/render/html.rs` | pure; `app` supplies the three long-lived tables it built in `App::new` |
 | `DeckTree` (opaque roots) and `pub struct DeckRow { pub path: String, pub leaf: String, pub depth: usize, pub due: u32, pub new: u32, pub learn: u32, pub review: u32, pub has_children: bool, pub expanded: bool }` | in | [`src/app/deck_tree.rs`](/walkthrough/app/deck-tree) | `DeckTree` lives inside `Screen::Picker`; `DeckRow` is produced fresh by `visible_rows()` and is what both `handle_picker` and `draw_picker` work from |
 | `Vec<DeckStat>` | in | [`src/anki/types.rs`](/walkthrough/anki/types) | the only input to `DeckTree::build`, and the source of `session_total`/`queue_new`/`queue_learn`/`queue_review` |
-| `Option<ratatui_image::picker::Picker>` and `Option<ratatui_image::protocol::StatefulProtocol>` | `Picker` in from `run`; both out to `ui` | `ratatui_image` | `picker` is the probed terminal protocol, `None` when the probe failed (no image pane, ever). `image` is one card side's encoded picture; `ui` renders it through `StatefulImage` |
+| `Option<ratatui_image::picker::Picker>` and `Option<ratatui_image::protocol::StatefulProtocol>` | `Picker` in from `run`; both out to `ui` | `ratatui_image` | `picker` is the probed terminal protocol, `None` when the probe failed (no pictures, ever). `image` is one card side's encoded picture; `ui` renders it through `StatefulImage` |
 | `pub enum Action { Reveal, Grade(u8), Replay, Undo, Suspend, Quit, ScrollUp, ScrollDown, Expand, Collapse, Back }` | in | [`src/config.rs`](/walkthrough/config) | the entire vocabulary `handle` dispatches on. `Grade(u8)` carries an ease that `grade` still validates against `card.buttons.len()` |
 | `crossterm::event::KeyEvent` | in | `crossterm` | the one raw-key path, `type_key`, used only while `is_typing()` — every printable key is literal text there, so no `Action` mapping can apply |
 
@@ -142,11 +142,14 @@ key means — it receives an `Action`.
   suspend must not roll back the *previous* card's answer — Anki never
   un-answered it. Pinned by
   `undo_after_a_suspend_leaves_the_earlier_grade_on_the_tally`.
-- **`image` and `image_label` move together.** Both are cleared at the
-  top of the image block in `enter_front` and again in `reveal`, and
-  both are set only after `load_image` succeeded. A label without an
-  image would frame a claim about a picture that is not there, and the
-  pane's title is drawn from `image_label` alone.
+- **`image` belongs to one side.** It is cleared at the top of the
+  image block in `enter_front` and again in `reveal`, and set only
+  after `load_image` succeeded, so a side never shows the other's
+  picture.
+- **`follow_input` is set by typing and cleared by scrolling.** While it
+  is set, `draw_review` keeps the line being typed on in view; the arrow
+  keys, a new card and `reveal` clear it, so a scroll of yours is never
+  undone by a redraw.
 - **`saved_picker` is written on the way in, consumed on the way out.**
   `handle_picker` stores `(tree.expanded_paths(), selected)` at the
   moment a deck is chosen; `return_to_picker` refetches `deck_stats`
@@ -183,7 +186,7 @@ key means — it receives an `Action`.
   difference is accepted rather than paid for with `Box` indirection on
   every match.
 - **Both ways out of a session go through `leave_card`.** It drops
-  `image`/`image_label`, zeroes `scroll`, clears `deck_queue`, and
+  `image`, zeroes `scroll`, clears `deck_queue`, and
   returns Anki's own window to the deck browser — so neither exit can
   leave the desktop UI parked on a card nobody is looking at.
 - **`esc` and `r` are not the same teardown.** `esc` (`Action::Back`)
@@ -236,8 +239,8 @@ key means — it receives an `Action`.
 | `cards_info` fails for a `[[type:cloze:Field]]` card | **swallowed**: `.ok().and_then(…)` collapses it to `None` | the `ord` closure `enter_front` hands to `build_type_answer` | `unsupported: Some("cloze ordinal unavailable")` — the note is shown and this one card degrades to a plain reveal rather than ending the session. Pinned by `cards_info_failure_degrades_one_card_not_the_session` |
 | the `[[type:Field]]` token names a field the note does not have | not an error | `build_type_answer` | `unsupported: Some("type field '…' not found")`, plain reveal |
 | no `cN` deletion at the resolved ordinal | not an error | `build_type_answer` | `unsupported: Some("no cN deletion in '…'")`, plain reveal |
-| `load_image` fails or the file is unreadable | **swallowed**: `if let Ok(img) = …` | `enter_front` and `reveal` | no image pane; the card text takes the full width, and `image_label` stays `None` with it |
-| no graphics protocol (`picker` is `None`) | not an error | the `if let (Some(picker), Some(file))` guard | no image pane for the whole session |
+| `load_image` fails or the file is unreadable | **swallowed**: `if let Ok(img) = …` | `enter_front` and `reveal` | no picture; the card text takes the full width |
+| no graphics protocol (`picker` is `None`) | not an error | the `if let (Some(picker), Some(file))` guard | no pictures for the whole session |
 
 `app` raises nothing else and catches nothing else. Every `Err` that
 leaves `App::handle` is somebody else's problem by design — see
@@ -261,8 +264,8 @@ costs at the process level. What this module adds:
   `while let Some(deck) = self.deck_queue.pop()` loop, so an `All due`
   session with several capped decks pays one `gui_deck_review` plus one
   poll budget *per deck* before it can conclude the session is over.
-- **Per card, allocated.** `render` copies the HTML of a type card to strip
-  its token; `render_side` builds an owned `Text<'static>` plus the
+- **Per card, allocated.** `render` copies the HTML of a type card to put
+  a mark in place of its token; `render_side` builds an owned `Text<'static>` plus the
   image filename vector; `reveal` clones `card.answer` to end the
   borrow before it re-matches `self.screen` mutably. All of it is dropped when the next `Screen::Review` replaces
   the last.
@@ -281,7 +284,7 @@ costs at the process level. What this module adds:
   `impl FnOnce`, evaluated only for cloze type-in cards, which
   non-cloze cards must not pay for.
 - **Cached and keyed.** `image` is a `StatefulProtocol`, which holds
-  its encoded output until the pane area changes — see
+  its encoded output until the picture's area changes — see
   [Media](/architecture/media). `Screen::Done` copies `reviewed`,
   `elapsed` and `grades` at construction, so the summary screen costs
   no call to Anki no matter how long it is left up.

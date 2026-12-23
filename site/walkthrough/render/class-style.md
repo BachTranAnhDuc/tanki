@@ -11,7 +11,7 @@ plain terminal text.
 | Item | Purpose |
 |---|---|
 | `pub const RULE_SENTINEL: &str` | placeholder text emitted for `<hr>`/`.divider`; expanded to a real-width rule later by the UI layer |
-| `pub struct ClassRule { pub hidden: bool, pub block: bool, pub rule: bool, pub inline: bool, pub uppercase: bool, pub style: Style, pub prefix: String, pub suffix: String }` | the resolved behaviour for one class |
+| `pub struct ClassRule { pub hidden: bool, pub block: bool, pub rule: bool, pub inline: bool, pub uppercase: bool, pub style: Style, pub prefix: String, pub suffix: String, pub separator: &'static str }` | the resolved behaviour for one class |
 | `pub struct StyleOverride { pub fg: Option<String>, pub bold: Option<bool>, pub italic: Option<bool>, pub dim: Option<bool>, pub underline: Option<bool>, pub uppercase: Option<bool>, pub prefix: Option<String>, pub suffix: Option<String>, pub hidden: Option<bool>, pub block: Option<bool>, pub inline: Option<bool> }` | a `[styles."<class>"]` config entry — every field optional, `None` leaves the built-in untouched |
 | `pub struct ClassMap { table: Vec<(String, ClassRule)> }` | the resolved, ordered class table (fields private) |
 | `impl ClassMap { pub fn new(theme: &Theme, overrides: &BTreeMap<String, StyleOverride>) -> Result<ClassMap> }` | builds the built-in table and layers config overrides on top |
@@ -20,7 +20,7 @@ plain terminal text.
 
 ## Internal walkthrough
 
-`ClassRule` is a plain data bag; its `impl` block (lines 41-76) is a small
+`ClassRule` is a plain data bag; its `impl` block is a small
 builder API — `hidden()`, `styled(style)`, `.block()`, `.inline()`,
 `.uppercase()`, `.affix(prefix, suffix)` — used purely to keep the `builtin`
 table below readable as a sequence of `push("name", ClassRule::...)` calls
@@ -30,7 +30,7 @@ rather than struct literals with every field spelled out.
 `#[serde(default, deny_unknown_fields)]`, so a `[styles."chip--ref"]` TOML
 table can set just `fg` and leave everything else at the built-in default —
 and a typo'd key name is a hard config error rather than silently ignored.
-`StyleOverride::apply` (line 100) is the merge step: it patches `rule.style`
+`StyleOverride::apply` is the merge step: it patches `rule.style`
 field-by-field (`fg` via `parse_color`, each of bold/italic/dim/underline as
 an independent `add_modifier`/`remove_modifier` toggle) and copies over any
 other `Some` field, in place, so the entry's *position* in the table — and
@@ -47,24 +47,27 @@ pushes `chip--ref` before the generic `chip`, so an element with
 `class="chip chip--ref"` gets the specific rule even though `chip` also
 matches.
 
-`builtin` (line 184) is the actual class vocabulary, built with a local
+`builtin` is the actual class vocabulary, built with a local
 `push` closure. Reading it top to bottom: `hidden-audio`/`prompt-row` are
 dropped outright (audio holders and the input-prompt row have no terminal
 value); `breadcrumb-mark`/`breadcrumb-text`/`law-breadcrumb` cooperate to
 keep a `›` marker and its text on one line even though the template marks
 it up with `<div>`s (`inline` cancels the block-break a `<div>` would
 otherwise force); `prompt-mark`/`input-wrap`/`audio-link` are hidden
-because tanki draws its own input strip and replay hint rather than
+because tanki draws its own input and replay hint rather than
 reusing the template's; `audio-row` gets a `♪ r: replay` prefix since its
-only visible child is the (hidden) link. The `chip*` family all get
-`["`/`"] "` affixes; the part-of-speech chip (`chip--pos`) and the register
-chip (`chip--register`) have colours of their own and the rest are dim. `cloze` gets the cloze style; `divider` sets `rule:
+only visible child is the (hidden) link. The `chip*` family are
+words in a colour: the part-of-speech chip (`chip--pos`) and the register
+chip (`chip--register`) have their own and the rest are dim. What sets them
+apart is `meta-row`, the row templates put them in and space out in CSS: its
+`separator` joins its children with ` · `. The separator is not
+configurable. `cloze` gets the cloze style; `divider` sets `rule:
 true`. `tip-label`/`section-label` are `.block().uppercase()` in the same
 colour (separate entries, so a config can style a tip apart), and
 `term-label`/`syn-label`/`ant-label` are uppercase but not forced to their
 own block (they sit inline before a value). A batch of container classes
 (`cloze-text`, `definition`, `section-body`, `book-section`, `book-tip`,
-`meta-row`, `typeans`) are marked `.block()` with no other styling — they
+`typeans`) are marked `.block()` with no other styling — they
 exist purely to force layout breaks. `typeGood`/`typeBad`/`typeMissed`
 map straight to the matching `Theme` fields, styling Anki's own type-answer
 feedback spans when they appear in rendered HTML.

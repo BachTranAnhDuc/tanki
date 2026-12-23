@@ -5,9 +5,9 @@ use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier, Style};
 
 /// Every colour the interface and the card renderer draw with, resolved from
-/// one [`Palette`]. It lays `surface` / `raised` / `selected` tints over
-/// whatever background the terminal already has, never a full-screen fill, so
-/// a transparent terminal and kitty graphics both keep working.
+/// one [`Palette`]. Everything sits on whatever background the terminal
+/// already has, so a transparent terminal and kitty graphics both keep
+/// working; only buttons and the selected row carry a tint of their own.
 #[derive(Debug, Clone)]
 pub struct Theme {
     pub cloze: Style,
@@ -17,7 +17,10 @@ pub struct Theme {
     pub bold: Style,
     pub italic: Style,
     pub type_good: Style,
-    /// Struck through as well as coloured, so colour is not the only cue.
+    /// The red of anything wrong: a missed card's outline, an error's.
+    pub wrong: Style,
+    /// [`Theme::wrong`] as typed text, struck through so that colour is not
+    /// the only cue.
     pub type_bad: Style,
     /// Underlined as well as coloured, for the same reason.
     pub type_missed: Style,
@@ -30,24 +33,18 @@ pub struct Theme {
     /// The register chip (`formal`, `spoken`, …).
     pub chip_register: Style,
     pub rule: Style,
-    /// The accent as a bar: the progress fill, the type-in cursor.
+    /// The accent as a line: the outline, the progress fill, the type-in
+    /// cursor.
     pub accent: Style,
-    /// The accent as a word: the question / answer title and its rail.
-    pub state: Style,
     /// again / hard / good / easy.
     pub grades: [Style; 4],
     pub queue_new: Style,
     pub queue_learn: Style,
     pub queue_review: Style,
-    /// Accent-bold key letters outside a keycap: the pills' keys and the
-    /// type-in prompt.
+    /// The accent as a word: an outline's title, a key to press, the type-in
+    /// prompt.
     pub key: Style,
-    /// A key drawn as a keycap: accent letters on a raised tint.
-    pub keycap: Style,
-    /// A panel (the card, the deck list, the summary) and the text on it.
-    pub surface: Style,
-    /// Anything sitting on a panel (pills, the type-in field, count chips)
-    /// and the text on it.
+    /// A button or a key's cap, and the text on it.
     pub raised: Style,
     /// The selected picker row and the text on it.
     pub selected: Style,
@@ -71,9 +68,7 @@ pub struct Syntax {
     pub comment: Style,
 }
 
-/// How far a panel, and anything raised on one, sits from the background
-/// toward the foreground.
-const SURFACE: f64 = 0.04;
+/// How far a button's tint sits from the background toward the foreground.
 const RAISED: f64 = 0.08;
 
 /// True when `COLORTERM` advertises 24-bit colour. Read once at startup.
@@ -123,10 +118,9 @@ impl Theme {
     /// on; see [`readable`].
     pub fn new(palette: &Palette, truecolor: bool) -> Theme {
         let p = palette;
-        let surface = shown(mix(p.background, p.foreground, SURFACE), truecolor);
         let raised = shown(mix(p.background, p.foreground, RAISED), truecolor);
         let selection = shown(p.selection, truecolor);
-        let anywhere = [p.background, surface, raised];
+        let anywhere = [p.background, raised];
 
         let ink = |c: Rgb, minimum: f64| {
             let c = readable(c, &anywhere, minimum, |c| shown(c, truecolor));
@@ -150,6 +144,7 @@ impl Theme {
             bold: Style::default().add_modifier(bold),
             italic: Style::default().add_modifier(Modifier::ITALIC),
             type_good: fg(p.bright_green),
+            wrong: fg(p.bright_red),
             type_bad: fg(p.bright_red).add_modifier(Modifier::CROSSED_OUT),
             type_missed: fg(p.bright_magenta).add_modifier(Modifier::UNDERLINED),
             label: fg(p.bright_yellow).add_modifier(bold),
@@ -159,14 +154,11 @@ impl Theme {
             chip_register: fg(p.bright_yellow),
             rule: ink(p.muted, SHAPE),
             accent: ink(p.accent, SHAPE),
-            state: fg(p.accent).add_modifier(bold),
             grades: [fg(p.red), fg(p.yellow), fg(p.green), fg(p.blue)],
             queue_new: fg(p.blue),
             queue_learn: fg(p.red),
             queue_review: fg(p.green),
             key: fg(p.accent).add_modifier(bold),
-            keycap: fg(p.accent).bg(tone(raised, truecolor)).add_modifier(bold),
-            surface: on(surface),
             raised: on(raised),
             selected: on(selection),
             syntax: Syntax {

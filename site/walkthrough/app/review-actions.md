@@ -40,9 +40,7 @@ In `src/app/state/review.rs`, all `pub(super)`:
 `fn App::grade_advance(&mut self) -> Result<()>` — plus
 `fn App::leave_card(&mut self)`, which lives here but is described
 with the navigation methods on
-[App state](/walkthrough/app/state), and the file-private free
-function `fn image_pane_label(picker: &ratatui_image::picker::Picker,
-img: &image::DynamicImage) -> String`.
+[App state](/walkthrough/app/state).
 In `src/app/state/typing.rs`, alongside the two `pub` methods above:
 the `pub(super)` free function `fn build_type_answer(card:
 &CurrentCard, ord: impl FnOnce() -> Option<u32>) ->
@@ -53,7 +51,7 @@ Option<TypeAnswerState>`.
 `enter_front` is called every time a new card needs to be shown — from
 `advance_deck_or_finish`, `grade_advance`, and the undo path in
 `handle_review`. It calls `build_type_answer` to detect a `[[type:Field]]` token,
-renders the front with the private `render` (which strips that token and calls
+renders the front with the private `render` (which puts a mark in place of that token and calls
 `render_side`), and — if a `Picker` (the image
 protocol picker, not the deck picker) and a front image both exist —
 loads and resizes the image into `self.image`.
@@ -97,8 +95,8 @@ explicit about *why* it doesn't re-query `gui_current_card()` here:
 that call would hand back the *next* queued card once one exists, not
 the one currently on screen. For a type-answer card, this is also
 where the diff against what the reviewer typed gets computed (see
-excerpt below), and where the `[[type:…]]` token is stripped from the
-answer HTML so it never renders raw. It also handles back-side images
+excerpt below), and `render` puts a mark in place of the `[[type:…]]` token
+in the answer's HTML so it never renders raw. It also handles back-side images
 and resets `scroll` to 0 so a scrolled
 front never carries its offset onto the answer ("Fix H").
 
@@ -121,7 +119,9 @@ falling through to `advance_deck_or_finish`.
 a `Some(ta)` type-answer state whose `unsupported` is `None`. `type_key`
 is the input router used while `is_typing()` is true: printable
 characters append to `ta.input`, backspace pops, `Enter` calls
-`reveal()`, up/down scroll, and `Esc` returns to the picker. The reason
+`reveal()`, up/down scroll, and `Esc` returns to the picker. Typing and
+backspace set `follow_input`, which has `draw_review` keep the input in
+view on a long card; up/down clear it. The reason
 space is a literal keystroke instead of triggering reveal (as it does
 outside typing mode) is structural, not a special case: `type_key` only
 recognizes `KeyCode::Enter`, `Up`, `Down`, and `Esc` as control keys —
@@ -203,7 +203,7 @@ dispatched from `handle()` in `src/app/state/mod.rs`, also on the
 `parse_type_field`/`compare`/`cloze_expected`/`expected_answer`, into
 [`render::render_side`](/walkthrough/render/html) for both card faces,
 and into [`media::load_image`](/walkthrough/media/images) for the
-image pane.
+picture.
 
 ## Tests
 
