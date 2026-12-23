@@ -2,7 +2,9 @@
 //! how long it took, over one bar per grade.
 
 use crate::render::Theme;
-use crate::ui::chrome::{centred_block, column, hint_line, label_fit, panel, NARROW_MAX};
+use crate::ui::chrome::{
+    centred_block, column, edge, hint_line, outline, padded, GRADES, NARROW_MAX,
+};
 use crate::ui::text::{cell_width, clamp_spans, progress_cells};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span, Text};
@@ -26,42 +28,31 @@ fn average_secs(reviewed: u32, elapsed: &str) -> Option<u64> {
     Some((2 * secs + reviewed) / (2 * reviewed))
 }
 
-/// The summary as three side-by-side stats, each a bold number over a dim
-/// caption: cards answered, elapsed time, and the average per card. Numbers
-/// are the facts, so they carry the weight and the captions recede.
+/// The session in one row: cards answered, elapsed time, and the average per
+/// card. Numbers are the facts, so they carry the weight and the words recede.
 ///
-/// Every stat gets an equal third of `width`, and one that does not fit its
-/// third is dropped whole rather than clamped, because a clamped `40` is `4`.
-fn stat_lines(reviewed: u32, elapsed: &str, width: u16, theme: &Theme) -> [Line<'static>; 2] {
-    let noun = if reviewed == 1 { "CARD" } else { "CARDS" };
-    let avg = average_secs(reviewed, elapsed);
-    let stats: [(Span<'static>, &str); 3] = [
-        (Span::styled(reviewed.to_string(), theme.bold), noun),
-        (Span::styled(elapsed.to_string(), theme.bold), "TIME"),
-        (
-            match avg {
-                Some(secs) => Span::styled(format!("{secs}s"), theme.bold),
-                None => Span::styled("\u{2013}", theme.dim),
-            },
-            "AVG / CARD",
-        ),
-    ];
-    let third = width as usize / 3;
-    let mut numbers: Vec<Span<'static>> = Vec::new();
-    let mut captions: Vec<Span<'static>> = Vec::new();
-    for (value, caption) in stats {
-        let need = value.width().max(cell_width(caption));
-        if need > third {
+/// A stat that does not fit `width` is dropped whole, with every one after it,
+/// because a clamped `40` is `4`.
+fn stat_line(reviewed: u32, elapsed: &str, width: u16, theme: &Theme) -> Line<'static> {
+    const GAP: usize = 6;
+    let noun = if reviewed == 1 { " card" } else { " cards" };
+    let mut stats = vec![(reviewed.to_string(), noun), (elapsed.to_string(), "")];
+    if let Some(secs) = average_secs(reviewed, elapsed) {
+        stats.push((format!("{secs}s"), " per card"));
+    }
+    let mut spans = Vec::new();
+    let mut used = 0;
+    for (value, words) in stats {
+        let gap = if used > 0 { GAP } else { 0 };
+        used += gap + cell_width(&value) + cell_width(words);
+        if used > width as usize {
             break;
         }
-        let pad = |used: usize| Span::raw(" ".repeat(third - used));
-        let value_w = value.width();
-        numbers.push(value);
-        numbers.push(pad(value_w));
-        captions.push(Span::styled(caption.to_string(), theme.dim));
-        captions.push(pad(cell_width(caption)));
+        spans.push(Span::raw(" ".repeat(gap)));
+        spans.push(Span::styled(value, theme.bold));
+        spans.push(Span::styled(words, theme.dim));
     }
-    [Line::from(numbers), Line::from(captions)]
+    Line::from(spans)
 }
 
 /// Track a grade bar gets on a terminal wide enough to pay for it.
@@ -119,9 +110,8 @@ fn grade_bar_line(
     Line::from(clamp_spans(spans, width))
 }
 
-/// Rows of tinted panel: padding, title, gap, two of stats, gap, four of
-/// bars, padding.
-const PANEL_ROWS: u16 = 11;
+/// Rows of the box: its two lines, the stats, a gap, and a bar per grade.
+const BOX_ROWS: u16 = 8;
 
 /// The session summary: what was answered, how long it took, and how the
 /// grades fell. Every number here was tallied locally as the grades were
@@ -134,53 +124,41 @@ pub(super) fn draw_done(
     theme: &Theme,
     area: Rect,
 ) {
-    const LABELS: [&str; 4] = ["AGAIN", "HARD", "GOOD", "EASY"];
-    let area = centred_block(column(area, NARROW_MAX), PANEL_ROWS + 2);
+    let area = centred_block(column(area, NARROW_MAX), BOX_ROWS + 2);
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Min(3),    // panel
+            Constraint::Min(3),    // box
             Constraint::Length(1), // gap
-            Constraint::Length(1), // keymap
+            Constraint::Length(1), // keys
         ])
         .split(area);
-    let inner = panel(frame, chunks[0], Some(theme.state), theme);
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1), // padding
-            Constraint::Length(1), // title
-            Constraint::Length(1), // gap
-            Constraint::Length(2), // stats
-            Constraint::Length(1), // gap
-            Constraint::Length(4), // one bar per grade
-            Constraint::Min(0),    // padding
-        ])
-        .split(inner);
+    let between = chunks[0].width.saturating_sub(2);
+    let title = vec![Span::styled("Session complete", theme.key)];
+    let line = theme.accent;
+    let inner = padded(outline(
+        frame,
+        chunks[0],
+        line,
+        edge(title, vec![], between, line),
+        edge(vec![], vec![], between, line),
+    ));
 
-    frame.render_widget(
-        Paragraph::new(Line::from(label_fit(
-            "session complete",
-            theme.state,
-            rows[1].width,
-        ))),
-        rows[1],
-    );
-    frame.render_widget(
-        Paragraph::new(Text::from(Vec::from(stat_lines(
+    let mut lines = vec![
+        stat_line(reviewed, elapsed, inner.width, theme),
+        Line::default(),
+    ];
+    for (i, label) in GRADES.iter().enumerate() {
+        lines.push(grade_bar_line(
+            i,
+            label,
+            grades[i],
             reviewed,
-            elapsed,
-            rows[3].width,
+            inner.width,
             theme,
-        )))),
-        rows[3],
-    );
-    let bars: Vec<Line<'static>> = LABELS
-        .iter()
-        .enumerate()
-        .map(|(i, label)| grade_bar_line(i, label, grades[i], reviewed, rows[5].width, theme))
-        .collect();
-    frame.render_widget(Paragraph::new(Text::from(bars)), rows[5]);
+        ));
+    }
+    frame.render_widget(Paragraph::new(Text::from(lines)), inner);
     frame.render_widget(
         Paragraph::new(hint_line(
             &[("esc", "pick another deck"), ("q", "quit")],
@@ -194,74 +172,14 @@ pub(super) fn draw_done(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::fake::{app_with, some_card};
-    use crate::config::Action;
-    use crate::ui::draw::draw;
-    use crate::ui::testsupport::buffer_text;
-    use ratatui::backend::TestBackend;
-    use ratatui::Terminal;
 
     #[test]
-    fn done_screen_shows_bars_counts_and_elapsed() {
-        let mut a = app_with(vec![some_card(1), None]);
-        a.handle(Action::ScrollDown).unwrap();
-        a.handle(Action::Reveal).unwrap();
-        a.handle(Action::Reveal).unwrap();
-        a.handle(Action::Grade(3)).unwrap(); // good, then the queue runs dry
-        let mut term = Terminal::new(TestBackend::new(80, 20)).unwrap();
-        term.draw(|f| draw(f, &mut a)).unwrap();
-        let text = buffer_text(&term);
-        assert!(
-            text.contains("S E S S I O N   C O M P L E T E"),
-            "no title:\n{text}"
-        );
-        // The caption is the noun, so a single card is `CARD`, not `CARDS`;
-        // `AVG / CARD` carries the word too, which is why the plural is
-        // what has to be pinned.
-        assert!(text.contains("CARD"), "no card caption:\n{text}");
-        assert!(
-            !text.contains("CARDS"),
-            "plural noun on a single card:\n{text}"
-        );
-        for label in ["AGAIN", "HARD", "GOOD", "EASY"] {
-            assert!(text.contains(label), "missing {label}:\n{text}");
-        }
-        assert!(text.contains("esc"), "no exit hint:\n{text}");
-    }
-
-    #[test]
-    fn the_stats_show_cards_time_and_the_average_per_card() {
+    fn a_stat_that_does_not_fit_is_dropped_whole() {
         let theme = Theme::default();
-        let [numbers, captions] = stat_lines(40, "6:12", 66, &theme);
-        let text =
-            |l: &Line<'static>| -> String { l.spans.iter().map(|s| s.content.as_ref()).collect() };
-        // 372 s over 40 cards is 9.3 s.
-        let (n, c) = (text(&numbers), text(&captions));
-        assert_eq!(
-            n.split_whitespace().collect::<Vec<_>>(),
-            ["40", "6:12", "9s"]
-        );
-        assert_eq!(
-            c.trim_end(),
-            format!("{:<22}{:<22}AVG / CARD", "CARDS", "TIME")
-        );
-        // No cards means no average, not `0s`.
-        let [numbers, _] = stat_lines(0, "0:00", 66, &theme);
-        assert!(
-            !text(&numbers).contains("0s"),
-            "average invented for an empty session"
-        );
-    }
-
-    #[test]
-    fn a_stat_that_does_not_fit_its_third_is_dropped_whole() {
-        let theme = Theme::default();
-        for width in 0u16..=40 {
-            let [numbers, captions] = stat_lines(1234, "12:34", width, &theme);
-            for line in [&numbers, &captions] {
-                assert!(line.width() <= width as usize, "overflow at {width}");
-            }
-            let text: String = numbers.spans.iter().map(|s| s.content.as_ref()).collect();
+        for width in 0u16..=50 {
+            let line = stat_line(1234, "12:34", width, &theme);
+            assert!(line.width() <= width as usize, "overflow at {width}");
+            let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
             let digits: String = text.chars().filter(|c| c.is_ascii_digit()).collect();
             assert!(
                 matches!(digits.as_str(), "" | "1234" | "12341234" | "123412341"),

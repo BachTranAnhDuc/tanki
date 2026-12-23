@@ -26,7 +26,7 @@ fn shared_fontdb() -> Arc<usvg::fontdb::Database> {
 /// one, and the SVG's declared `width`/`height` is the wrong pick: Anki's
 /// rubik diagrams declare 200x200, and `ratatui_image::Resize::Fit` never
 /// *enlarges* an image (`min(area, image)`), so a 200px raster lands as a
-/// 16x8-cell stamp in an image pane several times that size -- and what pane
+/// 16x8-cell stamp in an area several times that size -- and what pane
 /// rounding it does get is nearest-neighbour, which smears a diagram's thin
 /// strokes. 1024 covers the largest pane a review screen can offer (a
 /// 240-column terminal at 13x27px cells gives a ~1400x1080px pane, and these
@@ -100,7 +100,7 @@ mod tests {
         f.write_all(svg.as_bytes()).unwrap();
 
         // A 20x10 declaration is a hint, not a resolution: the raster has to
-        // out-measure the image pane or `Resize::Fit` renders a stamp.
+        // out-measure the picture's area or `Resize::Fit` renders a stamp.
         let img = load_image(&dir, "box.svg").unwrap();
         assert_eq!((img.width(), img.height()), (1024, 512));
         // The enlarged pixmap must actually be *painted* at the new scale --

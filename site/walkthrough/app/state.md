@@ -16,7 +16,7 @@ covered separately in
 | Item | Purpose |
 |---|---|
 | `pub enum Side { Front, Back }` | which face of the current card is showing |
-| `pub struct TypeAnswerState { field, expected, input, comparison, unsupported }` | per-card type-in-the-answer state |
+| `pub struct TypeAnswerState { field, expected, input, comparison, unsupported }` | per-card type-in-the-answer state; `matched()` says whether what was typed is right, `None` when nothing was |
 | `pub enum Screen { Picker { tree, selected }, Review { card, side, front, back, type_answer }, Done { reviewed, elapsed, grades }, Error { message } }` | the four top-level UI states |
 | `pub struct App<C: AnkiClient> { .. }` | the whole application; most fields private, several `pub` (see below) |
 | `pub fn App::new(client: C, config: Config, media_dir: PathBuf) -> Result<App<C>>` | constructs the app, builds the theme, highlighter and class map from config |
@@ -30,7 +30,7 @@ covered separately in
 
 `App<C>`'s `pub` fields: `screen`, `reviewed`, `session_total`,
 `queue_new`, `queue_learn`, `queue_review`, `started`, `grades`,
-`scroll`, `image`, `image_label`, `picker`. Private fields relevant to
+`scroll`, `follow_input`, `image`, `picker`. Private fields relevant to
 this page: `last_ease: Option<u8>` and
 `saved_picker: Option<(Vec<String>, usize)>` (see below). Those
 private fields are private to the whole `state` module, not to

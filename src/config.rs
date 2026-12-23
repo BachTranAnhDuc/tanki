@@ -41,12 +41,12 @@ pub struct Config {
     pub keys: Keymap,
     #[serde(rename = "type")]
     pub type_cfg: TypeConfig,
-    /// Share of the card's width, in percent, given to the image pane.
-    /// Clamped to 10..=60 by `ui::review::layout::image_area_and_body`: a pane below
-    /// 10% cannot hold a framed picture, and above 60% the card text is the
-    /// thing that gets squeezed. Terminals without a graphics protocol draw
-    /// images as half-blocks, whose "pixels" are cells -- there a wide pane
-    /// buys blockier output, not more detail, so the default is modest.
+    /// Share of the card's width, in percent, given to its picture.
+    /// Clamped to 10..=60 by `ui::review::layout::text_and_picture`: below 10 a
+    /// picture is too small to make out, and above 60 the card text is what
+    /// gets squeezed. Terminals with no graphics protocol draw images as
+    /// half-blocks, whose "pixels" are cells -- there a wide picture means a
+    /// blocky one, not detail.
     pub image_width_percent: u16,
     /// `[styles."<class>"]` tables, retuning or extending the built-in
     /// class → terminal-style map used to render card HTML.

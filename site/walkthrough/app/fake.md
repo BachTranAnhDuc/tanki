@@ -15,8 +15,6 @@ Anki instance or AnkiConnect server.
 | `pub fn some_cloze_card(id: i64) -> Option<CurrentCard>` | a supported <code v-pre>{{type:cloze:Text}}</code> card |
 | `pub fn some_missing_field_card(id: i64) -> Option<CurrentCard>` | an unsupported type card (token names a field the note doesn't have) |
 | `impl AnkiClient for FakeClient` | every trait method, scripted or trivially successful |
-| `pub fn some_long_type_card(id: i64) -> Option<CurrentCard>` | a supported type card whose answer is too long to share the strip's one row |
-| `pub const LONG_ANSWER: &str` | that card's expected answer, so a render test can assert on it verbatim |
 | `pub fn deck(name: &str, review: u32) -> DeckStat` | a `DeckStat` with everything in the review queue — the shape almost every test wants |
 | `pub fn app_with(queue: Vec<Option<CurrentCard>>) -> App<FakeClient>` | the default app: one `Spanish` deck, three cards due, parked on the picker |
 | `pub fn app_with_decks(decks: Vec<DeckStat>, queue: Vec<Option<CurrentCard>>) -> App<FakeClient>` | an app started over an arbitrary deck list and card queue |
@@ -64,14 +62,13 @@ a plain reveal instead of crashing the session; `fail_replay` makes
 assert that leaving a session also leaves Anki's own reviewer, and
 `replays` does the same for `r`.
 
-The five `some_*_card` builders are fixtures, not client behavior:
+The four `some_*_card` builders are fixtures, not client behavior:
 each returns a `CurrentCard` shaped to exercise one specific code
 path (see [Review actions](/walkthrough/app/review-actions)) — plain
 reveal, a supported literal-field type card, a supported cloze type
-card mirroring a real "Word Skills" note, an unsupported type card
-whose token names a field absent from `fields`, and one whose answer
-(`LONG_ANSWER`) is deliberately too long for the type strip to fit on
-one row.
+card mirroring a real "Word Skills" note, and an unsupported type card
+whose token names a field absent from `fields`. The cards the
+whole-screen tests draw are built in `src/ui/look_tests.rs` instead.
 
 The rest of the free functions are *app* builders rather than card
 fixtures, and they exist so no test repeats the four-line
@@ -81,7 +78,7 @@ construct-and-start dance. `app_with_decks` is the base: build a
 the picker. `app_with_config` is the same over one `Spanish` deck with
 an explicit `Config` — that is the entry point for any test whose
 claim is arithmetic about a config-controlled geometry, such as the
-image pane's width share, which must be pinned rather than move when
+picture's width share, which must be pinned rather than move when
 the default is retuned. `app_with` is `app_with_config` with the
 default config, and `picker_app` is `app_with_decks` with an empty
 queue, for tests about the tree rather than about reviewing. `deck`

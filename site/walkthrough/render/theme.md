@@ -1,8 +1,8 @@
 # src/render/theme.rs
 
 Defines `Theme`, the single struct of ratatui `Style`s tanki draws its own
-chrome with — queue counts, grade pills, question/answer state labels,
-panel tints, type-answer diff colours — kept apart from `class_style.rs`'s
+chrome with — the outline, queue counts, grades, buttons, type-answer
+diff colours — kept apart from `class_style.rs`'s
 per-CSS-class table because these colours have no HTML class behind them at
 all; they're UI decisions, not card-content decisions.
 
@@ -10,7 +10,7 @@ Three files share the work:
 
 - `palette.rs` reads a theme's raw colours from a `colors.toml` in Omarchy's
   format, and holds the colour arithmetic, including the contrast correction.
-- `theme.rs` decides which colour paints what, and on which surface.
+- `theme.rs` decides which colour paints what, and on which background.
 - `source.rs` picks the palette from the config's `theme` key, which names one
   or says `omarchy` (the default); with `omarchy.rs` it follows the theme the
   Omarchy desktop has selected. See [Following Omarchy](#following-omarchy).
@@ -19,7 +19,7 @@ Three files share the work:
 
 | Item | Purpose |
 |---|---|
-| `pub struct Theme { … }` | every named style tanki uses, in one place: `cloze`, `code`, `link`, `bold`, `italic`, `type_good`, `type_bad`, `type_missed`, `label`, `dim`, `chip`, `chip_pos`, `chip_register`, `rule`, `accent`, `state`, `grades: [Style; 4]`, `queue_new`, `queue_learn`, `queue_review`, `key`, `keycap`, `surface`, `raised`, `selected`, plus `syntax: Syntax` for code blocks and `truecolor: bool` |
+| `pub struct Theme { … }` | every named style tanki uses, in one place: `cloze`, `code`, `link`, `bold`, `italic`, `type_good`, `wrong`, `type_bad`, `type_missed`, `label`, `dim`, `chip`, `chip_pos`, `chip_register`, `rule`, `accent`, `grades: [Style; 4]`, `queue_new`, `queue_learn`, `queue_review`, `key`, `raised`, `selected`, plus `syntax: Syntax` for code blocks and `truecolor: bool` |
 | `pub struct Syntax { text, keyword, function, constant, string, comment }` | the styles of a highlighted code block, which [Code highlighting](/walkthrough/render/code) hands to syntect |
 | `pub fn Theme::new(palette: &Palette, truecolor: bool) -> Theme` | the theme a palette makes, corrected for contrast: RGB when `truecolor`, otherwise snapped to the xterm-256 palette |
 | `pub fn Theme::on_selected(&self, style: Style) -> Style` | a style corrected again for the selected picker row, whose background is a colour of its own |
@@ -53,24 +53,24 @@ background and foreground, and the rest to the foreground. Values that are not
 
 | Role | Palette colour |
 |---|---|
-| `accent`, `state`, `key`, `keycap` | `accent` |
+| `accent`, `key` | `accent` |
 | `selected` | `selection`, as the background |
-| `surface` / `raised` | `background` moved 4% / 8% toward `foreground`, as the background |
+| `raised` | `background` moved 8% toward `foreground`, as the background |
 | `dim`, `chip`, `rule` | `muted` |
 | `grades` (again, hard, good, easy) | `red`, `yellow`, `green`, `blue` |
 | `queue_new` / `queue_learn` / `queue_review` | `blue` / `red` / `green` |
 | `cloze`, `label`, `chip_register` | `bright_yellow` |
 | `chip_pos` | `bright_blue` |
-| `type_good` / `type_bad` / `type_missed` | `bright_green` / `bright_red` / `bright_magenta` |
+| `type_good` / `wrong`, `type_bad` / `type_missed` | `bright_green` / `bright_red` / `bright_magenta` |
 | `code` / `link` | `cyan` / `blue` |
 | `syntax` keyword, function, constant, string, comment | `magenta`, `blue`, `yellow`, `green`, `muted` |
 
 `type_bad` is also struck through, and `type_missed` underlined, so colour is
 never the only cue.
 
-`surface`, `raised` and `selected` set a text colour as well as a background.
+`raised` and `selected` set a text colour as well as a background.
 Text on the terminal's own background is left in the terminal's own colour.
-There is no whole-screen fill: every theme lays its tints over whatever
+Nothing else has a background of its own: everything sits on whatever
 background the terminal already has, so a transparent terminal and kitty
 graphics both keep working.
 
@@ -78,7 +78,7 @@ graphics both keep working.
 
 Many themes have colours too faint to read as text: Kanagawa's `red` on its own
 background is 3.2:1. `Theme::new` passes each colour through `readable`, with
-the surfaces it can land on (the terminal's background, `surface` and `raised`)
+the surfaces it can land on (the terminal's background and `raised`)
 and the contrast it needs: 4.5:1 for text, 3:1 for `rule` and `accent`, which
 draw lines and bars. A colour that already passes is used as it is. Otherwise
 `readable` takes it to OKLab and steps the lightness toward white or black,
@@ -116,12 +116,12 @@ do double duty as the `typeGood`/`typeBad`/`typeMissed` CSS-class colours
 (Anki's own template feedback) and the colours of `render::typeans::compare`'s
 `DiffKind::Good`/`Bad`/`Missed` in the UI layer.
 
-The rest is UI chrome with no HTML path: `accent` is the progress fill and the
-type-in cursor; `state` is the accent in bold, for the state word, the card's
-left rail and the picker's; `key` is the same for key letters, and `keycap` puts
-it on the `raised` background for the keycap hints. `surface` tints panels (the
-card, the deck list, the summary), `raised` anything sitting on a panel (pills,
-the type-in field, count chips), and `selected` the selected picker row.
+The rest is UI chrome with no HTML path. `accent` draws lines: the outline, the
+progress on it and the type-in cursor. `key` is the accent as a bold word: an
+outline's title, a key to press, the `❯` prompt. `wrong` is the red outline of a
+missed card and of an error; `type_bad` is the same red struck through, for what
+was typed. `raised` is the tint under a button or a key, and `selected` the
+selected picker row.
 
 ## Following Omarchy
 

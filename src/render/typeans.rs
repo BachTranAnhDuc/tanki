@@ -12,6 +12,10 @@ pub struct TypeField {
     pub cloze: bool,
 }
 
+/// Stands in rendered card text, as a line of its own, for where the template
+/// puts the typed answer; `draw_review` puts the input or the result there.
+pub const TYPE_SENTINEL: &str = "\u{1}tanki-type\u{1}";
+
 static TYPE_TOKEN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[\[type:(?:(cloze):)?([^\]]+)\]\]").unwrap());
 
@@ -25,17 +29,16 @@ static CLOZE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)\{\{c(\d+)::(.+?)\}\}").unwrap());
 
 /// Detects the first `[[type:Field]]` / `[[type:cloze:Field]]` token Anki
-/// embeds in rendered card HTML. Returns the field plus the HTML with that
-/// token removed, or `None` when the card is not a type-answer card.
+/// embeds in rendered card HTML. Returns the field plus the HTML with a
+/// [`TYPE_SENTINEL`] for that token, or `None` when the card is not a
+/// type-answer card.
 pub fn parse_type_field(html: &str) -> Option<(TypeField, String)> {
     let caps = TYPE_TOKEN_RE.captures(html)?;
     let cloze = caps.get(1).is_some();
     let name = caps.get(2)?.as_str().trim().to_string();
     let m = caps.get(0)?;
-    let mut stripped = String::with_capacity(html.len());
-    stripped.push_str(&html[..m.start()]);
-    stripped.push_str(&html[m.end()..]);
-    Some((TypeField { name, cloze }, stripped))
+    let marked = [&html[..m.start()], TYPE_SENTINEL, &html[m.end()..]].concat();
+    Some((TypeField { name, cloze }, marked))
 }
 
 /// Reduces a note field's raw value to the plain text Anki compares against:
@@ -318,10 +321,10 @@ mod tests {
 
     #[test]
     fn parse_plain_type_token() {
-        let (tf, stripped) = parse_type_field("<p>Spell: [[type:Answer]]</p>").unwrap();
+        let (tf, marked) = parse_type_field("<p>Spell: [[type:Answer]]</p>").unwrap();
         assert_eq!(tf.name, "Answer");
         assert!(!tf.cloze);
-        assert_eq!(stripped, "<p>Spell: </p>");
+        assert_eq!(marked, format!("<p>Spell: {TYPE_SENTINEL}</p>"));
     }
 
     #[test]
@@ -338,16 +341,16 @@ mod tests {
 
     #[test]
     fn parse_token_at_start_of_string() {
-        let (tf, stripped) = parse_type_field("[[type:Answer]]<p>rest</p>").unwrap();
+        let (tf, marked) = parse_type_field("[[type:Answer]]<p>rest</p>").unwrap();
         assert_eq!(tf.name, "Answer");
-        assert_eq!(stripped, "<p>rest</p>");
+        assert_eq!(marked, format!("{TYPE_SENTINEL}<p>rest</p>"));
     }
 
     #[test]
     fn parse_token_at_end_of_string() {
-        let (tf, stripped) = parse_type_field("<p>Spell: </p>[[type:Answer]]").unwrap();
+        let (tf, marked) = parse_type_field("<p>Spell: </p>[[type:Answer]]").unwrap();
         assert_eq!(tf.name, "Answer");
-        assert_eq!(stripped, "<p>Spell: </p>");
+        assert_eq!(marked, format!("<p>Spell: </p>{TYPE_SENTINEL}"));
     }
 
     #[test]

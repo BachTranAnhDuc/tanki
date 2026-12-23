@@ -10,7 +10,7 @@ extraction) exists to feed it.
 
 | Item | Purpose |
 |---|---|
-| `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String> }` | the rendered output: styled lines plus the image filenames found in the HTML |
+| `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String>, pub blanks: Vec<String> }` | the rendered output: styled lines, the image filenames found in the HTML, and what the card shows in place of each word it hides (`[...]`, or a hint like `[animal]`) |
 | `pub fn render_side(html: &str, theme: &Theme, hl: &crate::render::code::Highlighter, classes: &ClassMap) -> RenderedSide` | the entry point — renders one card side |
 
 ## Internal walkthrough
@@ -33,7 +33,7 @@ one-shot flag. `Ctx::push_span` is where text actually lands, and it does
 double duty: it applies `.to_uppercase()` when `upper > 0`, and it collapses
 whitespace *across* element boundaries (see Key excerpts below).
 
-`walk` (line 181) is the recursive DOM visitor and the file's real
+`walk` is the recursive DOM visitor and the file's real
 dispatch table. Text nodes go through `strip_av_tags` (drops Anki's
 internal `[anki:play:q:0]` / `[anki:play:a:0]` player directives — a
 different thing from the `[sound:…]` tokens `media_refs` reads) and then
@@ -64,18 +64,28 @@ or a hardcoded list of block-level tag names (`p`, `div`, `h1`, `h2`, `h3`,
 
 `walk_ruled` is where a `ClassRule`'s `prefix`/`suffix` affixes get emitted
 — note it resets `ctx.upper` to 0 before pushing an affix and restores it
-after, so a literal decoration like a chip's `"["` never gets uppercased
-along with content it's not part of. `render_table` and `collapse_ws` are
+after, so a literal decoration never gets uppercased along with content it's
+not part of. A rule with a `separator` hands its children to `walk_joined`,
+which puts the separator between the ones that produced any text, so an empty
+chip leaves no stray dot. `render_table` and `collapse_ws` are
 straightforward: the former shells out to `comfy_table` for box-drawing,
 the latter squeezes any run of whitespace characters in one text node down
 to a single space (leading/trailing runs included — cross-node collapsing
 is `Ctx::push_span`'s job, not this function's).
 
+Two things on a card are left for the screen that draws it. A
+`TYPE_SENTINEL` in a text node, which `parse_type_field` puts where the
+template asks for the typed answer, is pushed as a line of its own
+(`push_type_mark`); inside a `<pre>` or a table there is no line to give it,
+so `node_text` drops it. And `blanks` collects the text of each cloze that is
+still hidden, which is how the back tells a sentence it repeats from one it
+does not.
+
 ## Key excerpt(s)
 
 Whitespace collapsing across inline element boundaries — `collapse_ws`
-handles one text node, but two adjacent inline elements (e.g. a chip's
-`"] "` suffix immediately followed by the whitespace text node between two
+handles one text node, but two adjacent inline elements (e.g. a span ending
+in a space immediately followed by the whitespace text node between two
 `<span>`s) each produce their own already-collapsed single space, which
 would double up without this check in `push_span`:
 
@@ -100,7 +110,8 @@ Called from [Review actions](/walkthrough/app/review-actions) (`enter_front` and
 [Theme](/walkthrough/render/theme) for base styles, [Code highlighting](/walkthrough/render/code)
 for `<pre>` blocks, and [Media refs](/walkthrough/render/media-refs) for the
 image filename list. The `RULE_SENTINEL` lines it emits are expanded
-to real width later by `expand_rules` in [UI layout helpers](/walkthrough/ui/layout-helpers).
+to real width later by `expand_rules` in [UI layout helpers](/walkthrough/ui/layout-helpers),
+and the `TYPE_SENTINEL` line and `blanks` are used by [Review screen](/walkthrough/ui/review).
 
 ## Tests
 
@@ -111,8 +122,7 @@ indented `<div>` wrapping produces no leading/trailing blank line),
 `<img>` stripping plus recording into `RenderedSide::images`, `<hr>` →
 `RULE_SENTINEL`, `<script>`/`<style>` body suppression, `display:none`
 and `.hidden-audio` subtree hiding (so a `[sound:…]` filename never leaks
-into visible text), chip bracketing and
-colour, uppercasing
+into visible text), a row of chips joined with dots, uppercasing
 scope, the audio-row replay hint, `[anki:play:...]` stripping, and the
 `inline` override keeping a breadcrumb marker and its text on one line.
 

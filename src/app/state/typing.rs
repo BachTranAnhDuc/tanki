@@ -31,6 +31,7 @@ impl<C: AnkiClient> App<C> {
                 } = &mut self.screen
                 {
                     ta.input.push(c);
+                    self.follow_input = true;
                 }
             }
             KeyCode::Backspace => {
@@ -40,11 +41,18 @@ impl<C: AnkiClient> App<C> {
                 } = &mut self.screen
                 {
                     ta.input.pop();
+                    self.follow_input = true;
                 }
             }
             KeyCode::Enter => self.reveal()?,
-            KeyCode::Up => self.scroll = self.scroll.saturating_sub(1),
-            KeyCode::Down => self.scroll = self.scroll.saturating_add(1),
+            KeyCode::Up => {
+                self.scroll = self.scroll.saturating_sub(1);
+                self.follow_input = false;
+            }
+            KeyCode::Down => {
+                self.scroll = self.scroll.saturating_add(1);
+                self.follow_input = false;
+            }
             KeyCode::Esc => self.return_to_picker()?,
             _ => {}
         }

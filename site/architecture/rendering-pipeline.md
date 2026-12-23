@@ -83,7 +83,7 @@ tests call `parse_type_field` / `cloze_expected` / `compare` on plain
 | `pub fn Highlighter::highlight(&self, code: &str, language: Option<&str>) -> Vec<Line<'static>>` | within | `src/render/code.rs` | `<pre>` only |
 | `pub struct Theme { … }`, `Theme::new(&Palette, truecolor)`, `Theme::quantise`, `impl Default` | in | `src/render/theme.rs` | one flat struct of `Style` fields built from a `Palette` (`src/render/palette.rs`), each colour corrected for contrast and rendered either as RGB or its xterm-256 quantisation. The palette is picked by `Config::theme` through `ThemeSource`: one of three compiled in (`theme_names()`), or for `theme = "omarchy"` the one in Omarchy's selected theme. `Default` is Catppuccin in truecolor. `ui::draw` calls `quantise` after each frame to snap the RGB that is left (highlighted code, `#rrggbb` overrides) on a 256-colour terminal |
 | `pub fn extract_images(html: &str) -> Vec<String>` | within | `src/render/media_refs.rs` | `render_side` is the only caller in `src`; re-exported from `render` |
-| `pub fn parse_type_field(html: &str) -> Option<(TypeField, String)>` | in | `src/render/typeans.rs` | returns the field plus the HTML with the first `[[type:…]]` token removed |
+| `pub fn parse_type_field(html: &str) -> Option<(TypeField, String)>` | in | `src/render/typeans.rs` | returns the field plus the HTML with `TYPE_SENTINEL` in place of the first `[[type:…]]` token |
 | `pub struct TypeField { pub name: String, pub cloze: bool }` | out | `src/render/typeans.rs` | `cloze` is set by the optional `cloze:` capture group |
 | `pub fn expected_answer(field_value: &str) -> String` | in | `src/render/typeans.rs` | non-cloze expected text |
 | `pub fn cloze_expected(field_value: &str, ord: u32) -> Option<String>` | in | `src/render/typeans.rs` | `None` means nothing to compare against |
@@ -115,7 +115,11 @@ which callers reach as `typeans::…`.
   another span or appending to its line silently turns it back into
   literal text. `ui::review::draw_review` also emits one itself, under
   the back side's dim question recap, precisely so it goes through the
-  same expansion. **This page is the only place on the site that
+  same expansion. `TYPE_SENTINEL` works the same way for the place where
+  a template asks for the typed answer: `parse_type_field` puts it in the
+  HTML, the walk gives it a line of its own (or drops it inside a `<pre>`
+  or a table, where a line cannot be spliced in), and `draw_review` puts
+  the input or the result there. **This page is the only place on the site that
   explains the mechanism**;
   [render/html.rs](/walkthrough/render/html) says it emits one and
   [UI layout helpers](/walkthrough/ui/layout-helpers) says it expands
@@ -133,11 +137,11 @@ which callers reach as `typeans::…`.
   would be clobbered by the inner of two nested labels and would
   restore the wrong value on the way out. The same function resets
   `upper` to `0` around a rule's `prefix`/`suffix` and restores it
-  after, because an affix is literal decoration — a chip's `[` is not
-  part of the content it brackets.
+  after, because an affix is literal decoration, not part of the content
+  it surrounds.
 - **Whitespace collapses across inline element boundaries, not only
   within a text node.** `collapse_ws` squeezes runs inside one text
-  node; that is not enough, because a chip's `"] "` suffix followed by
+  node; that is not enough, because a span ending in a space followed by
   the newline text node between two `<span>`s yields two independently
   collapsed single spaces. `Ctx::push_span` therefore drops an
   all-whitespace push when the previous span already ends in
@@ -146,8 +150,8 @@ which callers reach as `typeans::…`.
   returns immediately for `script`, `style`, `noscript`, `head` and
   `title`, and for any element whose inline `style` attribute satisfies
   `is_display_none`. A `<script>` body is a text node like any other,
-  so descending into it would dump JavaScript source into the card
-  pane. `is_display_none` splits the attribute on `;` and `:` by hand
+  so descending into it would dump JavaScript source into the
+  card. `is_display_none` splits the attribute on `;` and `:` by hand
   rather than adding a CSS parser for one property.
 - **`render` hides audio markup and never reads it.** `strip_av_tags`
   removes `[anki:play:q:0]`-style directives from every text node before
@@ -173,7 +177,7 @@ which callers reach as `typeans::…`.
   panic — `recap_line` and `expand_rules` both tolerate an empty
   `Text` — the point is that a side which renders to no visible text
   is drawn as one blank row rather than as nothing at all, so an empty
-  template reads as an empty card instead of as a pane that failed to
+  template reads as an empty card instead of as one that failed to
   draw. An empty `<pre>` keeps its row for the same reason.
 
 ## Failure modes
@@ -189,7 +193,7 @@ which callers reach as `typeans::…`.
 | syntect's `highlight_line` returns `Err` | **swallowed** in `line_spans_or_fallback` | one unstyled `Span` carrying the raw line | that line keeps its text but loses its colour; `unwrap_or_default()` here would have dropped the content instead |
 | a `<tr>` whose children include no `<td>`/`<th>` | not a failure | skipped by `render_table` before `add_row` | that row is absent from the box drawing |
 | malformed or unbalanced card HTML | not a failure | html5ever error-corrects inside `Html::parse_fragment` | best-effort text; no error path exists to take |
-| an `[[type:…]]` token naming a field the note lacks, an unresolvable cloze ordinal, or no deletion at that ordinal | not a failure | `build_type_answer` in `src/app/state/typing.rs` sets `unsupported: Some(note)` | a dim note in place of the input strip, and that one card falls back to a plain reveal — see [Type answer](/flows/type-answer) |
+| an `[[type:…]]` token naming a field the note lacks, an unresolvable cloze ordinal, or no deletion at that ordinal | not a failure | `build_type_answer` in `src/app/state/typing.rs` sets `unsupported: Some(note)` | a dim note in place of the input, and that one card falls back to a plain reveal — see [Type answer](/flows/type-answer) |
 
 `ThemeSource::new` and `ClassMap::new` are the module's only fallible entry
 points, and both run at startup (and again, with a theme that already built, when Omarchy switches theme). That is the design: a bad theme name
@@ -235,8 +239,7 @@ Per construct rather than per card: a `comfy_table::Table` for each
 highlighting.
 
 Downstream, the drawing end pays per frame, not per card:
-`draw_review` clones `front.text` on the back side for the dim question
-recap, and `expand_rules` rebuilds the whole `Text` every redraw.
+`draw_review` clones the text of the side on screen, and `expand_rules` rebuilds the whole `Text` every redraw.
 `render` itself never blocks on I/O, but it runs on the same single
 thread as the draw loop, at the redraw cadence described under
 [Blocking model](/architecture/overview#blocking-model).
@@ -279,7 +282,7 @@ thread as the draw loop, at the redraw cadence described under
   neither.
 - **Change answer-diff semantics.** `compare` and `CompareOpts` in
   [render/typeans.rs](/walkthrough/render/typeans) for the comparison
-  itself; `diff_spans` and `type_strip_lines` in
+  itself; `diff_spans` and `typed_lines` in
   `src/ui/review/typing.rs` ([ui/review/](/walkthrough/ui/review)) for how the two span runs are
   drawn. The flow across both ends is [Type answer](/flows/type-answer).
 

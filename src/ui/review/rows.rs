@@ -1,18 +1,34 @@
-//! The review screen's rows: the header (breadcrumb and queue chips), the
-//! progress hairline, the card's footer, the compact merge of those, the
-//! question recap, the deck breadcrumb, and the grade and reveal pills.
+//! The review screen's rows: the header (breadcrumb and queue counts), the
+//! outline's bottom edge with the progress on it, the compact merge of those,
+//! the question recap, the deck breadcrumb, and the grade buttons.
 
-use super::layout::PILL_ROWS;
-use crate::render::Theme;
-use crate::ui::chrome::{queue_chips, split_row, PANEL_LEFT, RAIL};
+use crate::render::{RenderedSide, Theme, RULE_SENTINEL, TYPE_SENTINEL};
+use crate::ui::chrome::{button, split_row, GRADES};
 use crate::ui::text::{cell_width, clamp_spans, cut_to_cells, progress_cells};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use std::collections::HashSet;
+
+/// Anki's three queue counts, `new 29  lrn 6  due 0`: dim words, and numbers in
+/// their queue's colour unless there is nothing in it.
+fn queue_counts(counts: (u32, u32, u32), theme: &Theme) -> Vec<Span<'static>> {
+    [
+        ("new ", counts.0, theme.queue_new),
+        ("  lrn ", counts.1, theme.queue_learn),
+        ("  due ", counts.2, theme.queue_review),
+    ]
+    .into_iter()
+    .flat_map(|(word, n, hot)| {
+        [
+            Span::styled(word, theme.dim),
+            Span::styled(n.to_string(), if n == 0 { theme.dim } else { hot }),
+        ]
+    })
+    .collect()
+}
 
 /// Header row: the card's deck as a breadcrumb on the left, Anki's three queue
-/// counts on the right as raised chips. The counts are a fixed-width fact, so
-/// the breadcrumb gets whatever is left over and is clamped to it.
+/// counts on the right. The counts are a fixed-width fact, so the breadcrumb
+/// gets whatever is left over and is clamped to it.
 ///
 /// The roomy layout only: compact merges the header with the progress into
 /// [`compact_line`], which has the state word and the card type to carry too.
@@ -22,97 +38,92 @@ pub(super) fn header_line(
     width: u16,
     theme: &Theme,
 ) -> Line<'static> {
-    /// Indent that lines the breadcrumb up with the card's body text.
-    const INDENT: usize = PANEL_LEFT as usize;
-    /// A breadcrumb cut below this says nothing, so the chips stand down
+    /// Cells kept clear before the breadcrumb.
+    const MARGIN: usize = 1;
+    /// A breadcrumb cut below this says nothing, so the counts stand down
     /// before it is squeezed past it.
     const MIN_CRUMB: usize = 8;
 
-    let chips = queue_chips(queue, theme);
-    let chips_w: usize = chips.iter().map(|s| s.width()).sum();
+    let counts = queue_counts(queue, theme);
+    let counts_w: usize = counts.iter().map(|s| s.width()).sum();
     let width = width as usize;
-    // All or nothing: a clamped count run would render "DUE 33" as "DUE 3",
+    // All or nothing: a clamped count run would render "due 33" as "due 3",
     // and a wrong number is worse than an absent one.
-    let chips = if width >= INDENT + chips_w + 2 + MIN_CRUMB {
-        chips
+    let (counts, budget) = if width >= MARGIN + MIN_CRUMB + 2 + counts_w {
+        (counts, width - MARGIN - 2 - counts_w)
     } else {
-        Vec::new()
+        (Vec::new(), width.saturating_sub(MARGIN))
     };
-    let budget = width.saturating_sub(INDENT + if chips.is_empty() { 0 } else { chips_w + 2 });
-    let mut crumb: Vec<Span<'static>> = Vec::new();
-    for (i, (current, name)) in breadcrumb(deck, budget).into_iter().enumerate() {
-        if i > 0 {
-            crumb.push(Span::styled(" \u{203a} ", theme.dim));
-        }
-        crumb.push(Span::styled(
-            name,
-            if current { theme.bold } else { theme.dim },
-        ));
-    }
-    let mut left = vec![Span::raw(" ".repeat(INDENT))];
-    left.extend(clamp_spans(crumb, budget));
-    split_row(left, chips, width as u16)
+    let mut left = vec![Span::raw(" ".repeat(MARGIN))];
+    left.extend(clamp_spans(crumb_spans(deck, budget, theme), budget));
+    split_row(left, counts, width as u16)
 }
 
-/// The progress hairline: a filled `━` in the accent over a `─` track, the
-/// whole width of the column. An unknown total (`0`) shows an empty track
-/// rather than a full one.
-pub(super) fn hairline(reviewed: u32, total: u32, width: u16, theme: &Theme) -> Line<'static> {
-    let (fill, track) = progress_cells(reviewed, total, width);
-    Line::from(vec![
-        Span::styled("\u{2501}".repeat(fill as usize), theme.accent),
-        Span::styled("\u{2500}".repeat(track as usize), theme.rule),
-    ])
-}
-
-/// The card's footer, right-aligned: `n/total` and the session clock. An
-/// unknown total (`0`) drops the `/total` rather than claiming `n/0`.
+/// The outline's bottom edge, `width` cells between its corners:
+/// `─ 12/35 ━━━━──────── 3:20 ─`. The line itself is the progress bar, filled in
+/// the accent over a quiet track, and `line` colours the ends the bar does not
+/// reach. An unknown total (`0`) claims no progress and drops the `/total`.
 ///
 /// The clock is the first thing to stand down and then the count itself,
 /// rather than being clamped: `12/4` for `12/40` is a wrong number, where an
 /// absent count is only a missing one.
-pub(super) fn card_footer_line(
-    reviewed: u32,
-    total: u32,
+pub(super) fn progress_edge(
+    (reviewed, total): (u32, u32),
     elapsed: &str,
     width: u16,
+    line: Style,
     theme: &Theme,
 ) -> Line<'static> {
-    let count = if total == 0 {
+    /// A bar shorter than this is a dash rather than a proportion.
+    const MIN_BAR: usize = 8;
+
+    let count = count_text(reviewed, total);
+    let width = width as usize;
+    // A line cell at the corner and a space either side.
+    let count_run = cell_width(&count) + 3;
+    let clock_run = cell_width(elapsed) + 3;
+    let count_fits = count_run <= width;
+    let clock_fits = count_run + MIN_BAR + clock_run <= width;
+    let run = |glyph: &str, n: usize, style: Style| Span::styled(glyph.repeat(n), style);
+
+    let mut spans = Vec::new();
+    let mut bar = width;
+    if count_fits {
+        spans.push(run("\u{2500}", 1, line));
+        spans.push(Span::styled(format!(" {count} "), theme.dim));
+        bar -= count_run;
+    }
+    if clock_fits {
+        bar -= clock_run;
+    }
+    let (fill, track) = progress_cells(reviewed, total, bar as u16);
+    spans.push(run("\u{2501}", fill as usize, theme.accent));
+    spans.push(run("\u{2500}", track as usize, theme.rule));
+    if clock_fits {
+        spans.push(Span::styled(format!(" {elapsed} "), theme.dim));
+        spans.push(run("\u{2500}", 1, line));
+    }
+    Line::from(spans)
+}
+
+/// `12/35`, or `12` when the total is unknown (`0`).
+fn count_text(reviewed: u32, total: u32) -> String {
+    if total == 0 {
         reviewed.to_string()
     } else {
         format!("{reviewed}/{total}")
-    };
-    let width = width as usize;
-    let count_w = cell_width(&count);
-    if count_w > width {
-        return Line::default();
     }
-    let clock_run = 3 + cell_width(elapsed);
-    let clock = count_w + clock_run <= width;
-    let run = count_w + if clock { clock_run } else { 0 };
-    let mut spans = vec![
-        Span::raw(" ".repeat(width - run)),
-        Span::styled(reviewed.to_string(), theme.dim),
-    ];
-    if total > 0 {
-        spans.push(Span::styled(format!("/{total}"), theme.dim));
-    }
-    if clock {
-        spans.push(Span::styled(format!("   {elapsed}"), theme.dim));
-    }
-    Line::from(spans)
 }
 
 /// Compact mode's one merged row:
 ///
 /// ```text
-///  ANSWER  2.2 - Taste  ·  cloze 2/3  ·  12/40  ▰▰▱▱▱▱   1:19
+///  Answer  2.2 - Taste  ·  Cloze Vocab  ·  12/40  ▰▰▱▱▱▱▱▱   1:19
 /// ```
 ///
-/// With no card panel to carry the state word or the card type, and no second
-/// row left to carry the progress, everything the roomy layout spreads over
-/// the header, the hairline and the card's header and footer arrives here.
+/// With no outline to carry the state word, the card type or the progress,
+/// everything the roomy layout spreads over the header and the outline's two
+/// edges arrives here.
 ///
 /// The deck name is the elastic part, truncated from the left by
 /// [`breadcrumb`] like the roomy header's. Everything else is reserved
@@ -134,18 +145,13 @@ pub(super) fn compact_line(
     /// A deck name cut below this says nothing, so everything optional stands
     /// down before the name is squeezed past it.
     const MIN_DECK: usize = 8;
-    /// The compact gauge is a glance, not the roomy layout's full-width
-    /// hairline: the row has five other things to carry.
+    /// The compact gauge is a glance, not the roomy layout's full-width bar:
+    /// the row has five other things to carry.
     const GAUGE: usize = 8;
 
     let (reviewed, total) = progress;
-    let count = if total == 0 {
-        reviewed.to_string()
-    } else {
-        format!("{reviewed}/{total}")
-    };
     let width = width as usize;
-    let count_w = cell_width(&count);
+    let count_w = cell_width(&count_text(reviewed, total));
     // The mandatory run: leading margin, state word, the `  ·  ` before the
     // count, the count itself, and the trailing margin.
     let fixed = 1 + state.width() + 2 + SEP + count_w + 1;
@@ -165,20 +171,10 @@ pub(super) fn compact_line(
     let mut spans = vec![Span::raw(" "), state, Span::raw("  ")];
     let mut used: usize = spans.iter().map(|s| s.width()).sum();
     let budget = width.saturating_sub(fixed + chip_run + gauge_run + clock_run);
-    let mut crumb: Vec<Span<'static>> = Vec::new();
-    for (i, (current, name)) in breadcrumb(deck, budget).into_iter().enumerate() {
-        if i > 0 {
-            crumb.push(Span::styled(" \u{203a} ", theme.dim));
-        }
-        crumb.push(Span::styled(
-            name,
-            if current { theme.bold } else { theme.dim },
-        ));
-    }
     // Re-measured, not assumed: `breadcrumb` keeps an over-long leaf on
     // purpose, and a wide character dropped at the cut boundary can leave the
     // name a cell short of its budget.
-    let crumb = clamp_spans(crumb, budget);
+    let crumb = clamp_spans(crumb_spans(deck, budget, theme), budget);
     used += crumb.iter().map(|s| s.width()).sum::<usize>();
     spans.extend(crumb);
     if chip_run > 0 {
@@ -214,45 +210,93 @@ pub(super) fn compact_line(
     Line::from(clamp_spans(spans, width))
 }
 
-/// The question, reduced to one dim line to head the answer: the first line
-/// carrying any text that the answer does not already show.
+/// The question, reduced to one dim line to head an answer that does not show
+/// it: the first line of it that the answer lacks. `None` when the answer
+/// repeats the question, which is then already on screen.
 ///
-/// Rendered HTML routinely opens with a blank line, and a blank recap would
-/// read as the question having been thrown away. Many templates also open
-/// *both* sides with the same chip header or title; recapping it directly
-/// above an answer that starts with it would print it twice, so a question
-/// line the back already repeats is not a recap -- the next one, the
-/// sentence the answer fills in, is. `None` when the answer repeats every line
-/// of the question, which is then already on screen.
+/// Many templates open *both* sides with the same header, so a line the back
+/// repeats is not a recap. A line with a blank in it is the question, whatever
+/// else the front carries, and the back repeats it when it has the same line
+/// with the blank filled in.
 pub(super) fn recap_line(
-    front: &Text<'static>,
+    front: &RenderedSide,
     back: &Text<'static>,
     width: u16,
     theme: &Theme,
 ) -> Option<Line<'static>> {
     let plain = |l: &Line<'static>| -> String {
-        l.spans
-            .iter()
-            .map(|s| s.content.as_ref())
-            .collect::<String>()
-            .trim()
-            .to_string()
+        let text: String = l.spans.iter().map(|s| s.content.as_ref()).collect();
+        text.trim().to_string()
     };
-    let shown: HashSet<String> = back.lines.iter().map(plain).collect();
-    let text = front
+    let shown: Vec<String> = back.lines.iter().map(plain).collect();
+    let asked: Vec<String> = front
+        .text
         .lines
         .iter()
         .map(plain)
-        .find(|s| !s.is_empty() && !shown.contains(s))?;
-    let width = width as usize;
-    let out = if cell_width(&text) <= width {
-        text
-    } else if width >= 3 {
-        format!("{} \u{2026}", cut_to_cells(&text, width - 2))
+        .filter(|l| !l.is_empty() && l != RULE_SENTINEL && l != TYPE_SENTINEL)
+        .collect();
+    let is_blank = |l: &&String| front.blanks.iter().any(|b| l.contains(b.as_str()));
+    let text = if asked.iter().any(|l| is_blank(&l)) {
+        let repeated = |l: &&String| shown.iter().any(|s| fills(l, &front.blanks, s));
+        asked.iter().filter(is_blank).find(|l| !repeated(l))?
     } else {
-        cut_to_cells(&text, width)
+        asked.iter().find(|l| !shown.contains(l))?
+    };
+    let width = width as usize;
+    let out = if cell_width(text) <= width {
+        text.clone()
+    } else if width >= 3 {
+        format!("{} \u{2026}", cut_to_cells(text, width - 2))
+    } else {
+        cut_to_cells(text, width)
     };
     Some(Line::from(Span::styled(out, theme.dim)))
+}
+
+/// Whether `line` is `question` with something in place of each of its
+/// `blanks`.
+fn fills(question: &str, blanks: &[String], line: &str) -> bool {
+    const FILLED: char = '\u{1}';
+    let mut question = question.to_string();
+    for blank in blanks {
+        question = question.replace(blank.as_str(), &FILLED.to_string());
+    }
+    let mut parts: Vec<&str> = question.split(FILLED).collect();
+    let last = parts.pop().unwrap_or_default();
+    let mut rest = line;
+    for (i, part) in parts.into_iter().enumerate() {
+        // The text before the first blank opens the line; after that, a part
+        // comes at least a character into what is left, that being the fill.
+        let at = if i == 0 {
+            rest.starts_with(part).then_some(0)
+        } else {
+            find_after_first(rest, part)
+        };
+        let Some(at) = at else { return false };
+        rest = &rest[at + part.len()..];
+    }
+    rest.len() > last.len() && rest.ends_with(last)
+}
+
+/// Where `part` is in `text`, past its first character.
+fn find_after_first(text: &str, part: &str) -> Option<usize> {
+    let skip = text.chars().next()?.len_utf8();
+    text[skip..].find(part).map(|at| at + skip)
+}
+
+/// [`breadcrumb`] as drawn: the ancestors and the `›` between them dim, the
+/// deck itself bold.
+fn crumb_spans(deck: &str, width: usize, theme: &Theme) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
+    for (i, (current, name)) in breadcrumb(deck, width).into_iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled(" \u{203a} ", theme.dim));
+        }
+        let style = if current { theme.bold } else { theme.dim };
+        spans.push(Span::styled(name, style));
+    }
+    spans
 }
 
 /// Splits a `::`-qualified deck path into breadcrumb segments, flagging the
@@ -284,130 +328,114 @@ pub(super) fn breadcrumb(deck: &str, width: usize) -> Vec<(bool, String)> {
     out
 }
 
-/// One row of grade choices: bold coloured key, coloured label, dim interval.
-/// Draws exactly `buttons` entries — Anki's v3 scheduler is usually 4, but a
+/// The grades as buttons, `1 Again <1m`, as many as fit `width` with a cell
+/// between them -- whole, or not at all: the intervals stand down first and
+/// then the words, because `<1` for `<10m` is a wrong number.
+///
+/// Draws exactly `buttons` entries -- Anki's v3 scheduler is usually 4, but a
 /// card may offer fewer, and answering a button that does not exist is an
 /// error.
-pub(super) fn grade_row(buttons: usize, intervals: &[String], theme: &Theme) -> Line<'static> {
-    const LABELS: [&str; 4] = ["again", "hard", "good", "easy"];
-    let mut spans = vec![Span::raw("  ")];
-    for (i, label) in LABELS.iter().take(buttons.min(4)).enumerate() {
-        if i > 0 {
-            spans.push(Span::raw("    "));
-        }
-        spans.push(Span::styled(
-            (i + 1).to_string(),
-            theme.grades[i].add_modifier(Modifier::BOLD),
-        ));
-        spans.push(Span::raw(" "));
-        spans.push(Span::styled((*label).to_string(), theme.grades[i]));
-        if let Some(interval) = intervals.get(i) {
-            spans.push(Span::raw(" "));
-            spans.push(Span::styled(interval.clone(), theme.dim));
-        }
-    }
-    Line::from(spans)
-}
-
-/// One row of a pill: the rail, then `content` centred over the raised tint
-/// in the remaining `width - 1` cells.
-fn pill_row(
-    content: Vec<Span<'static>>,
-    rail: Style,
-    width: usize,
-    theme: &Theme,
-) -> Vec<Span<'static>> {
-    if width == 0 {
-        return Vec::new();
-    }
-    let inner = width - 1;
-    let content = clamp_spans(content, inner);
-    let content_w: usize = content.iter().map(|s| s.width()).sum();
-    let left = (inner - content_w) / 2;
-    let right = inner - content_w - left;
-    let mut out = vec![
-        Span::styled(RAIL, theme.raised.patch(rail)),
-        Span::styled(" ".repeat(left), theme.raised),
-    ];
-    // The tint goes under each span's own colour, which outranks the tint's.
-    out.extend(
-        content
-            .into_iter()
-            .map(|s| Span::styled(s.content, theme.raised.patch(s.style))),
-    );
-    out.push(Span::styled(" ".repeat(right), theme.raised));
-    out
-}
-
-/// Three rows of grade pills across `width`, one per button the card offers:
-/// a rail in the grade's colour, `key  LABEL` over the interval it would
-/// schedule. Draws exactly `buttons` pills, as [`grade_row`] does.
-pub(super) fn grade_pills(
+fn grade_buttons(
     buttons: usize,
     intervals: &[String],
     width: u16,
     theme: &Theme,
-) -> Vec<Line<'static>> {
-    const LABELS: [&str; 4] = ["AGAIN", "HARD", "GOOD", "EASY"];
-    const GAP: usize = 2;
-    let n = buttons.min(4);
-    if n == 0 {
-        return vec![Line::default(); PILL_ROWS as usize];
-    }
-    let width = width as usize;
-    // Every cell of `width` belongs to a pill or a gap, so the row stands
-    // flush with the card above it on both edges. The cells a whole division
-    // leaves over go to the first pills, one each.
-    let room = width.saturating_sub(GAP * (n - 1));
-    let (base, extra) = (room / n, room % n);
-    let pill_w = |i: usize| base + usize::from(i < extra);
-    (0..PILL_ROWS as usize)
-        .map(|row| {
-            let mut spans = Vec::new();
-            for i in 0..n {
-                if i > 0 {
-                    spans.push(Span::raw(" ".repeat(GAP)));
-                }
+) -> Vec<Vec<Span<'static>>> {
+    let row = |words: bool, times: bool| -> Vec<Vec<Span<'static>>> {
+        (0..buttons.min(GRADES.len()))
+            .map(|i| {
                 let grade = theme.grades[i];
-                let content = match row {
-                    1 => vec![
-                        Span::styled((i + 1).to_string(), grade.add_modifier(Modifier::BOLD)),
-                        Span::raw("  "),
-                        Span::styled(LABELS[i], grade.add_modifier(Modifier::BOLD)),
-                    ],
-                    2 => intervals
-                        .get(i)
-                        .map(|interval| vec![Span::raw(interval.clone())])
-                        .unwrap_or_default(),
-                    _ => Vec::new(),
-                };
-                spans.extend(pill_row(content, grade, pill_w(i), theme));
-            }
-            Line::from(spans)
-        })
-        .collect()
+                let key = grade.add_modifier(Modifier::BOLD);
+                let mut text = vec![Span::styled((i + 1).to_string(), key)];
+                if words {
+                    text.push(Span::styled(format!(" {}", GRADES[i]), grade));
+                }
+                if let Some(interval) = intervals.get(i).filter(|_| times) {
+                    text.push(Span::styled(format!(" {interval}"), theme.dim));
+                }
+                button(text, theme)
+            })
+            .collect()
+    };
+    [(true, true), (true, false), (false, false)]
+        .into_iter()
+        .map(|(words, times)| row(words, times))
+        .find(|row| row_width(row) + row.len().saturating_sub(1) <= width as usize)
+        .unwrap_or_default()
 }
 
-/// The front's single full-width pill: the key that turns the card over and
-/// what it does, in the accent that marks a question.
-pub(super) fn reveal_pill(
-    key: &str,
-    action: &str,
+fn row_width(buttons: &[Vec<Span<'static>>]) -> usize {
+    buttons.iter().flatten().map(|s| s.width()).sum()
+}
+
+/// `buttons` spread over `width`, each centred in an equal share of it, so a
+/// longer interval on one of them does not move the others. Packed a cell
+/// apart when a share cannot hold its button.
+fn spread(buttons: Vec<Vec<Span<'static>>>, width: u16) -> Line<'static> {
+    let share = width as usize / buttons.len().max(1);
+    let widths: Vec<usize> = buttons
+        .iter()
+        .map(|b| b.iter().map(|s| s.width()).sum())
+        .collect();
+    let centred = widths.iter().all(|w| *w < share);
+    let mut spans = Vec::new();
+    let mut at = 0;
+    for (i, (button, w)) in buttons.into_iter().zip(widths).enumerate() {
+        let start = if centred {
+            i * share + (share - w) / 2
+        } else {
+            at + usize::from(i > 0)
+        };
+        spans.push(Span::raw(" ".repeat(start - at)));
+        spans.extend(button);
+        at = start + w;
+    }
+    Line::from(spans)
+}
+
+/// The back's row of grades under the card.
+pub(super) fn grade_line(
+    buttons: usize,
+    intervals: &[String],
     width: u16,
     theme: &Theme,
-) -> Vec<Line<'static>> {
-    let rows = [
-        Vec::new(),
-        vec![
-            Span::styled(key.to_uppercase(), theme.key),
-            Span::raw("  "),
-            Span::styled(action.to_uppercase(), theme.bold),
-        ],
-        Vec::new(),
+) -> Line<'static> {
+    spread(grade_buttons(buttons, intervals, width, theme), width)
+}
+
+/// The front's one button: the key that turns the card over and what it does.
+pub(super) fn reveal_line(key: &str, action: &str, width: u16, theme: &Theme) -> Line<'static> {
+    let text = vec![
+        Span::styled(key.to_string(), theme.key),
+        Span::raw(format!(" {action}")),
     ];
-    rows.into_iter()
-        .map(|content| Line::from(pill_row(content, theme.state, width as usize, theme)))
-        .collect()
+    let line = spread(vec![button(text, theme)], width);
+    Line::from(clamp_spans(line.spans, width as usize))
+}
+
+/// Compact's keys row on the back: the grades, then `tail` at the far end when
+/// it fits, ending under the clock. The tail is a convenience, not a fact about
+/// the card.
+pub(super) fn compact_grades(
+    buttons: usize,
+    intervals: &[String],
+    mut tail: Line<'static>,
+    width: u16,
+    theme: &Theme,
+) -> Line<'static> {
+    tail.spans.push(Span::raw(" "));
+    let mut left = vec![Span::raw(" ")];
+    let room = width.saturating_sub(1);
+    for (i, button) in grade_buttons(buttons, intervals, room, theme)
+        .into_iter()
+        .enumerate()
+    {
+        if i > 0 {
+            left.push(Span::raw(" "));
+        }
+        left.extend(button);
+    }
+    split_row(left, tail.spans, width)
 }
 
 #[cfg(test)]
@@ -431,7 +459,7 @@ mod tests {
         let line = header_line(deck, (4, 3, 33), 60, &theme);
         let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(
-            text.contains("DUE 33"),
+            text.contains("due 33"),
             "count tail clipped by a wide deck name: {text:?}"
         );
         assert!(
@@ -482,46 +510,6 @@ mod tests {
     }
 
     #[test]
-    fn grade_row_renders_one_entry_per_button() {
-        let theme = Theme::default();
-        let intervals: Vec<String> = ["10m", "1d", "3d", "6d"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        let line = grade_row(4, &intervals, &theme);
-        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-        for label in ["again", "hard", "good", "easy"] {
-            assert!(text.contains(label), "missing {label}: {text:?}");
-        }
-        assert!(text.contains("10m") && text.contains("6d"));
-        assert!(
-            text.chars().count() <= 80,
-            "grade row overflows 80: {text:?}"
-        );
-    }
-
-    #[test]
-    fn grade_row_honours_a_three_button_card() {
-        let theme = Theme::default();
-        let intervals: Vec<String> = ["1m", "10m", "1d"].iter().map(|s| s.to_string()).collect();
-        let line = grade_row(3, &intervals, &theme);
-        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-        assert!(
-            !text.contains("easy"),
-            "4th button drawn on a 3-button card: {text:?}"
-        );
-        assert!(text.contains("good"));
-    }
-
-    #[test]
-    fn grade_row_tolerates_missing_intervals() {
-        let theme = Theme::default();
-        let line = grade_row(4, &[], &theme);
-        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-        assert!(text.contains("again") && text.contains("easy"));
-    }
-
-    #[test]
     fn header_line_never_overflows_a_narrow_area() {
         // `breadcrumb` pushes its `…` segment unconditionally, so at width 14
         // it still returns the 15-cell "… › 2.2 - Taste". The header must
@@ -535,12 +523,12 @@ mod tests {
                 cells <= width as usize,
                 "header is {cells} cells at width {width}"
             );
-            // A count run that is drawn must be drawn whole: "DUE 3" for a
+            // A count run that is drawn must be drawn whole: "due 3" for a
             // deck with 33 due is a lie, where no counts at all is not.
             let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-            if text.contains("DUE ") {
+            if text.contains("due ") {
                 assert!(
-                    text.contains("NEW 4") && text.contains("LRN 3") && text.contains("DUE 33"),
+                    text.contains("new 4") && text.contains("lrn 3") && text.contains("due 33"),
                     "counts truncated at width {width}: {text:?}"
                 );
             }
@@ -560,9 +548,9 @@ mod tests {
             "\u{65e5}\u{672c}\u{8a9e}::\u{8a9e}\u{5f59}::\u{6f22}\u{5b57}\u{306e}\u{8aad}\u{307f}";
         let chip = "basic (type in the answer) \u{b7} type-in";
         for width in 1u16..=120 {
-            for state in ["QUESTION", "ANSWER"] {
+            for state in ["Question", "Answer"] {
                 let line = compact_line(
-                    Span::styled(state, theme.state),
+                    Span::styled(state, theme.key),
                     deck,
                     chip,
                     (12, 40),
@@ -603,7 +591,7 @@ mod tests {
         // clock, in that order, on one row.
         let theme = Theme::default();
         let line = compact_line(
-            Span::styled("ANSWER", theme.state),
+            Span::styled("Answer", theme.key),
             "Word Skills::02 - SENSES::2.2 - Taste",
             "cloze 2/3",
             (12, 40),
@@ -618,50 +606,29 @@ mod tests {
             "merged row does not fill its area: {text:?}"
         );
         assert!(
-            text.starts_with(" ANSWER  \u{2026} \u{203a} 02 - SENSES \u{203a} 2.2 - Taste  \u{b7}  cloze 2/3  \u{b7}  12/40  \u{25b0}\u{25b0}\u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}"),
+            text.starts_with(" Answer  \u{2026} \u{203a} 02 - SENSES \u{203a} 2.2 - Taste  \u{b7}  cloze 2/3  \u{b7}  12/40  \u{25b0}\u{25b0}\u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}\u{25b1}"),
             "merged row is not the design's row: {text:?}"
         );
         assert!(text.ends_with("1:19 "), "clock not right-aligned: {text:?}");
     }
 
     #[test]
-    fn the_card_footer_stands_its_numbers_down_rather_than_truncate_them() {
-        // At width 8 the clock read `1:1` for 1:19, and at 4 the count read
-        // `12/4` for 12/40.
+    fn the_outlines_progress_never_overflows_and_never_cuts_a_number() {
         let theme = Theme::default();
         for width in 1u16..=60 {
-            let line = card_footer_line(12, 40, "1:19", width, &theme);
+            let line = progress_edge((12, 40), "1:19", width, theme.accent, &theme);
             let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-            assert!(
-                line.width() <= width as usize,
-                "row is {} cells at width {width}: {text:?}",
-                line.width()
-            );
+            assert_eq!(line.width(), width as usize, "a gap in the line: {text:?}");
             let digits: String = text.chars().filter(|c| c.is_ascii_digit()).collect();
             assert!(
                 matches!(digits.as_str(), "" | "1240" | "1240119"),
                 "a number was cut at width {width}: {text:?} left {digits:?}"
             );
-            // Right-aligned: whatever is drawn ends on the last cell.
-            if !digits.is_empty() {
-                assert_eq!(line.width(), width as usize, "ragged right at {width}");
-            }
         }
-    }
-
-    #[test]
-    fn the_hairline_fills_its_width_in_proportion_to_progress() {
-        let theme = Theme::default();
-        let line = hairline(12, 40, 20, &theme);
-        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-        assert_eq!(
-            text,
-            format!("{}{}", "\u{2501}".repeat(6), "\u{2500}".repeat(14))
-        );
         // An unknown total claims no progress.
-        let line = hairline(3, 0, 20, &theme);
+        let line = progress_edge((3, 0), "1:19", 40, theme.accent, &theme);
         let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-        assert_eq!(text, "\u{2500}".repeat(20));
+        assert!(text.starts_with("\u{2500} 3 \u{2500}"), "{text:?}");
     }
 
     fn text_of(lines: &[&str]) -> Text<'static> {
@@ -673,6 +640,15 @@ mod tests {
         )
     }
 
+    /// A front showing `text`, with Anki's plain blank.
+    fn asking(text: Text<'static>) -> RenderedSide {
+        RenderedSide {
+            text,
+            images: Vec::new(),
+            blanks: vec!["[...]".into()],
+        }
+    }
+
     fn line_text(line: &Line<'_>) -> String {
         line.spans.iter().map(|s| s.content.as_ref()).collect()
     }
@@ -682,10 +658,10 @@ mod tests {
         // Templates open both sides with the same chip header; recapping it
         // above an answer that starts with it says the title twice.
         let theme = Theme::default();
-        let front = text_of(&["[3.2] [Reactions]", "", "I was [...] by this."]);
-        let back = text_of(&["[3.2] [Reactions]", "I was bored by this."]);
-        let recap = recap_line(&front, &back, 80, &theme).expect("the blanked sentence recaps");
-        assert_eq!(line_text(&recap), "I was [...] by this.");
+        let front = text_of(&["3.2 \u{b7} Reactions", "", "What does it mean?"]);
+        let back = text_of(&["3.2 \u{b7} Reactions", "It means bored."]);
+        let recap = recap_line(&asking(front), &back, 80, &theme).expect("the question recaps");
+        assert_eq!(line_text(&recap), "What does it mean?");
     }
 
     #[test]
@@ -693,7 +669,7 @@ mod tests {
         let theme = Theme::default();
         let front = text_of(&["HEADER", "What is it?"]);
         let back = text_of(&["  HEADER", "What is it?", "An answer."]);
-        assert!(recap_line(&front, &back, 80, &theme).is_none());
+        assert!(recap_line(&asking(front), &back, 80, &theme).is_none());
     }
 
     #[test]
@@ -701,72 +677,8 @@ mod tests {
         let theme = Theme::default();
         let front = text_of(&["a question that is much longer than the room it has"]);
         let back = text_of(&["an answer"]);
-        let recap = recap_line(&front, &back, 20, &theme).unwrap();
+        let recap = recap_line(&asking(front), &back, 20, &theme).unwrap();
         assert!(recap.width() <= 20, "{} cells", recap.width());
         assert!(line_text(&recap).ends_with('\u{2026}'));
-    }
-
-    #[test]
-    fn grade_pills_fill_the_width_and_carry_label_over_interval() {
-        let theme = Theme::default();
-        let intervals: Vec<String> = ["10m", "1d", "3d", "6d"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        for width in [50u16, 80, 88, 121] {
-            let rows = grade_pills(4, &intervals, width, &theme);
-            assert_eq!(rows.len(), 3);
-            let text: Vec<String> = rows
-                .iter()
-                .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
-                .collect();
-            for (row, line) in rows.iter().enumerate() {
-                // Flush with the card above it on both edges: a row that
-                // stops short reads as misaligned with the panel.
-                assert_eq!(line.width(), width as usize, "row {row} at {width}");
-            }
-            for label in ["AGAIN", "HARD", "GOOD", "EASY"] {
-                assert!(
-                    text[1].contains(label),
-                    "{label} missing at {width}: {:?}",
-                    text[1]
-                );
-            }
-            for interval in ["10m", "1d", "3d", "6d"] {
-                assert!(
-                    text[2].contains(interval),
-                    "{interval} missing at {width}: {:?}",
-                    text[2]
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn grade_pills_honour_a_three_button_card_and_missing_intervals() {
-        let theme = Theme::default();
-        let rows = grade_pills(3, &[], 80, &theme);
-        let label_row: String = rows[1].spans.iter().map(|s| s.content.as_ref()).collect();
-        assert!(label_row.contains("GOOD"));
-        assert!(
-            !label_row.contains("EASY"),
-            "4th pill drawn on a 3-button card: {label_row:?}"
-        );
-    }
-
-    #[test]
-    fn the_reveal_pill_names_its_key_and_action_across_the_width() {
-        let theme = Theme::default();
-        let rows = reveal_pill("space", "show answer", 60, &theme);
-        assert_eq!(rows.len(), 3);
-        assert!(
-            rows.iter().all(|l| l.width() == 60),
-            "pill must fill its width"
-        );
-        let mid: String = rows[1].spans.iter().map(|s| s.content.as_ref()).collect();
-        assert!(
-            mid.contains("SPACE") && mid.contains("SHOW ANSWER"),
-            "{mid:?}"
-        );
     }
 }

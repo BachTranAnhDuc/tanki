@@ -16,4 +16,4 @@ pub use media_refs::extract_images;
 pub use palette::theme_names;
 pub use source::ThemeSource;
 pub use theme::{supports_truecolor, Theme};
-pub use typeans::{CompareOpts, DiffKind, DiffSpan, TypeComparison, TypeField};
+pub use typeans::{CompareOpts, DiffKind, DiffSpan, TypeComparison, TypeField, TYPE_SENTINEL};

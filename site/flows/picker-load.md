@@ -30,7 +30,7 @@ flowchart TD
     empty -->|yes| done["done_screen() → Screen#58;#58;Done"]
     empty -->|no| screen["Screen#58;#58;Picker with tree and selected"]
     screen --> rows["DeckTree#58;#58;visible_rows() — pre-order,<br/>descending only into expanded nodes"]
-    rows --> draw["draw_picker#58; wordmark and count chips, DECKS panel,<br/>column header, All due row, one row per DeckRow, hint row"]
+    rows --> draw["draw_picker#58; outline with the column names on it,<br/>All due row, one row per DeckRow, hint row"]
 ```
 
 ## Step by step
@@ -44,14 +44,12 @@ flowchart TD
 | Prune and sort | inside `build` | — | `prune` retains a node when `due > 0 \|\| !children.is_empty()`, children first; `sort_level` orders siblings by `leaf` with plain `String::cmp` | — |
 | Short-circuit or install | `App::start` | — | `tree.is_empty()` → `screen = self.done_screen()`; otherwise `screen = Screen::Picker { tree, selected: 0 }` | either the session summary or the picker |
 | Flatten | `draw_picker`, every redraw | — | none — `ui` reads `App` and never mutates it | `visible_rows()` in pre-order, descending only into `expanded` nodes, so a fresh tree shows roots alone |
-| Collection summary | `picker_summary_line` | — | none | the `T A N K I` wordmark and `PICK A DECK` on the left, `NEW N` `LRN N` `DUE N` chips right-aligned via `split_row` (dropped whole when they can't fit) — summed over the rows with `depth == 0`, and since a pruned branch had nothing to contribute that sum is the whole collection |
-| Deck panel | `paint` with `theme.surface`, then `split_row` | — | none | a borderless tinted panel inside the centred 88-cell column; after a padding row, the title row `D E C K S` with `1 deck` or `N decks` right-aligned, where `N` is `rows.len()` — the *visible* rows, so it changes as subtrees open; the count is dropped when both cannot fit |
-| Column header | `picker_header_line` | — | none | `  new  lrn  due`, right-aligned on the same geometry the rows use; blank below `RAIL_W + COUNTS_W + TICK_W` cells, where the rows print no columns either |
-| `All due` row | `draw_picker` | — | none | list item 0: the label `All due`, the three root-summed columns, then a blank line — one item, two lines, so `selected` still maps straight onto the item index |
-| Deck rows | `deck_row_line` per `DeckRow` | — | none | two cells of indent per `depth`, then `·` for a leaf, `▾` when `expanded`, `▸` when it has children and is closed; the leaf name goes bold when selected |
-| Count columns | `count_cols` inside `picker_row_line` | — | none | `new`, `learn`, `review` each formatted `{n:>5}` and coloured by queue, dimmed when zero; then a four-cell tick column carrying `✓` when the row's `due` is `0` |
-| Selection | `ListState::select(Some(selected))` | — | none | the selected row gets an accent `▎` rail, a `theme.selected` tint across the line and a bold name; `ListState` exists for the scrolling it owns on a large collection, not for the highlight |
-| Hints | `hint_line` | — | none | keycaps for `j/k move`, `space review`, `l/h open/close`, `q quit`; a hint that doesn't fit is dropped whole |
+| Outline | `outline`, with `edge` for its top and bottom | — | none | a square outline in the centred 88-cell column, as tall as the list or as the window allows; the top edge carries `Decks` and, over the numbers, `new   lrn   due`; the bottom edge `1 deck` or `N decks`, where `N` is `rows.len()` — the *visible* rows, so it changes as subtrees open |
+| `All due` row | `draw_picker` | — | none | list item 0: the label `All due`, the three root-summed columns (since a pruned branch had nothing to contribute, that is the whole collection), then a blank line — one item, two lines, so `selected` still maps straight onto the item index |
+| Deck rows | `deck_row_line` per `DeckRow` | — | none | two cells of indent per `depth`, then `▾` when `expanded`, `▸` when it has children and is closed, a blank for a leaf; the leaf name goes bold when selected |
+| Count columns | `count_cols` inside `picker_row_line` | — | none | `new`, `learn`, `review` each right-aligned in six cells and coloured by queue; a zero is a dim `·` |
+| Selection | `ListState::select(Some(selected))` | — | none | the selected row gets the `theme.selected` background across the line and a bold name; `ListState` exists for the scrolling it owns on a large collection, not for the highlight |
+| Hints | `hint_line` | — | none | `j/k move`, `space review`, `l/h open/close`, `q quit`; a hint that doesn't fit is dropped whole |
 
 ### Why two round-trips
 
@@ -131,10 +129,9 @@ client:
 - **A synthesized ancestor.** If a deck name has a `::` segment that is
   not itself a deck AnkiConnect reported, `insert` creates that node
   with zero counts. It behaves exactly like the previous case.
-- **A very narrow terminal.** Below `RAIL_W + COUNTS_W + TICK_W` cells
-  the count columns and the tick stand down entirely and the name takes
-  the whole row, because a rail with neither a name nor a number says
-  nothing. A name too long for its budget is cut and marked with `…`;
+- **A very narrow terminal.** When a name would be left with fewer than
+  eight cells (`shows_counts`), the count columns and their names on the
+  outline stand down entirely and the deck name takes the whole row. A name too long for its budget is cut and marked with `…`;
   the counts are never the thing truncated, since a clipped digit is a
   wrong number — see [Picker screen](/walkthrough/ui/picker).
 
@@ -152,8 +149,7 @@ In call order:
    `src/app/deck_tree.rs`
 6. `DeckTree::visible_rows` and `push_rows`, and the `DeckRow` fields
    they fill
-7. `draw_picker`, `picker_summary_line`, `picker_header_line`,
-   `picker_row_line`, `deck_row_line`, `count_cols` in
+7. `draw_picker`, `shows_counts`, `picker_row_line`, `deck_row_line`, `count_cols` in
    `src/ui/picker.rs`
 8. `row_at` and `handle_picker`'s navigation arms in
    `src/app/state/picker.rs`; `parent_path`, `set_expanded` and

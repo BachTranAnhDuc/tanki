@@ -113,10 +113,9 @@ itself; nothing else in the program holds state between iterations.
 | `quit: bool` | the loop's exit condition, read via `should_quit` | only `Action::Quit` sets it |
 | `screen: Screen` | the entire visible state: `Picker`/`Review`/`Done`/`Error` | replacing it drops the previous variant's payload — a `Review`'s `CurrentCard` and both `RenderedSide`s go with it |
 | `reviewed`, `session_total`, `queue_new`, `queue_learn`, `queue_review`, `started`, `grades`, `last_ease` | the session's counters and clock | reset together on deck entry and on retry from `Done`/`Error`; `last_ease` is `None` when there is nothing of ours left to undo |
-| `scroll: u16` | the review pane's scroll offset | zeroed in `enter_front`, in `reveal` (a scrolled front must not carry its offset onto the answer side) and in `leave_card` |
+| `scroll: u16` | the card's scroll offset | zeroed in `enter_front`, in `reveal` (a scrolled front must not carry its offset onto the answer side) and in `leave_card`; moved by `draw_review` to keep the input in view while `follow_input` is set |
 | `saved_picker: Option<(Vec<String>, usize)>` | expanded paths plus selected row, to restore the tree on `esc` | `None` means rebuild the tree from scratch |
-| `image: Option<StatefulProtocol>` | the decoded image plus the graphics protocol's cached encoding | kept **in lockstep** with `image_label` |
-| `image_label: Option<String>` | the protocol name and pixel size shown in the pane's frame | a label without an image would render a claim about a picture that is not there, so both are cleared together in `leave_card` |
+| `image: Option<StatefulProtocol>` | the decoded image plus the graphics protocol's cached encoding | one side's picture: dropped before the next side's is loaded, and in `leave_card` |
 | `picker: Option<Picker>` | the detected terminal graphics protocol | assigned by `run` after `App::new` and before the loop, because detection must happen before raw mode |
 
 Two construction details follow from this table:
@@ -213,9 +212,11 @@ See [Anki client](/architecture/anki-client),
   block?" would have no answer, and the blocking model above would be
   unenforceable.
 - **`ui` reads `App` and never mutates its session state.** `draw`
-  takes `&mut App<C>` for one reason: `render_stateful_widget` needs
-  `app.image.as_mut()`, because `StatefulProtocol` caches its encoded
-  output until the pane area changes. `draw_picker` takes `&App<C>`,
+  takes `&mut App<C>` for two reasons, neither of them session state:
+  `render_stateful_widget` needs `app.image.as_mut()`, because
+  `StatefulProtocol` caches its encoded output until the picture's area
+  changes, and only the drawing knows how wide the card is, so it is
+  what moves `app.scroll` to keep the line being typed on in view. `draw_picker` takes `&App<C>`,
   and every branch matches on `app.screen` rather than assigning to
   it. That is what makes the unconditional per-iteration redraw safe:
   a frame cannot advance the session.

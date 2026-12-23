@@ -90,7 +90,7 @@ The order is not incidental. Five constraints are load-bearing:
   passed in.** `App::new` is generic over `C: AnkiClient` and shared
   with the test suite, which has no terminal to query; `picker` is a
   plain `pub` field that defaults to `None`, so a test simply leaves it
-  unset, or plants a `Picker::halfblocks()` when it wants an image pane.
+  unset, or plants a `Picker::halfblocks()` when it wants a picture.
 - **`app.start()` runs inside `event_loop`, not in `run`.** It is the
   first statement of the loop function, ahead of the first
   `terminal.draw`, which is why the placeholder `Screen::Done` that
@@ -140,7 +140,7 @@ are the same call with two completely different user-visible outcomes.
   `None`. `.ok()` yields `None` only when the query itself fails at the
   I/O level — output not attached to a terminal, for instance — and
   then `App::picker` stays `None` and `enter_front` never even attempts
-  a decode: no image pane rather than a blocky one. See
+  a decode: no picture rather than a blocky one. See
   [Media](/architecture/media).
 - **Nothing due anywhere.** `DeckTree::build` prunes every branch with
   no due cards and no due descendant, so an all-caught-up collection

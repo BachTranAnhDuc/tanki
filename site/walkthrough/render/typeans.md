@@ -11,7 +11,8 @@ the model half of the type-answer feature, independent of how it's drawn.
 | Item | Purpose |
 |---|---|
 | `pub struct TypeField { pub name: String, pub cloze: bool }` | which field a `[[type:...]]` token names, and whether it's the cloze variant |
-| `pub fn parse_type_field(html: &str) -> Option<(TypeField, String)>` | finds the first `[[type:...]]` token in rendered HTML, returns it plus the HTML with the token removed |
+| `pub fn parse_type_field(html: &str) -> Option<(TypeField, String)>` | finds the first `[[type:...]]` token in rendered HTML, returns it plus the HTML with `TYPE_SENTINEL` in the token's place |
+| `pub const TYPE_SENTINEL: &str` | the mark `draw_review` replaces with the input or the result |
 | `pub fn expected_answer(field_value: &str) -> String` | reduces a raw note field to the plain text Anki compares against |
 | `pub fn cloze_expected(field_value: &str, ord: u32) -> Option<String>` | joins every cloze deletion matching a given card ordinal |
 | `pub enum DiffKind { Good, Bad, Missed }` | per-character diff classification |
@@ -32,10 +33,10 @@ does the job.
 
 `parse_type_field` is a single `Regex::captures` call: group 1 (present or
 not) tells cloze-vs-plain, group 2 is the field name (trimmed — Anki's own
-syntax tolerates `[[type: Answer ]]`), and the match's byte range is spliced
-out of the HTML by hand (`html[..m.start()]` + `html[m.end()..]`) rather
+syntax tolerates `[[type: Answer ]]`), and `TYPE_SENTINEL` is put in place of the
+match by hand (`html[..m.start()]`, the mark, `html[m.end()..]`) rather
 than via `replace` — the caller needs both the parsed token *and* the
-stripped HTML in one pass, and `replace` would need pattern reuse.
+marked HTML in one pass, and `replace` would need pattern reuse.
 
 `expected_answer` is Anki's own three-step reduction, applied in order:
 strip `[sound:...]` tokens first (a `<b>` inside a sound ref would otherwise

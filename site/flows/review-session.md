@@ -68,9 +68,9 @@ queue has as many entries as the chosen row has root decks under it.
 | Reset the counters | same call | — | `started = Instant::now()`, `reviewed = 0`, `grades = [0; 4]`, `last_ease = None` | — |
 | Walk the queue | `advance_deck_or_finish` | `guiDeckReview(path)` per popped deck | `deck_queue` shrinks by one per iteration | — |
 | Wait for the card | same iteration | `guiCurrentCard`, polled by `wait_for_current_card` | none | — |
-| Enter the front | `enter_front(card)` | `cardsInfo` only for a `[[type:cloze:…]]` card, lazily | `scroll = 0`, `image = None`, `image_label = None`, then `screen = Screen::Review { card, side: Side::Front, front, back: None, type_answer }` | question text, deck breadcrumb, the entry queue split, `reviewed`/`session_total` progress |
-| Load the image | inside `enter_front`, when `picker.is_some()` and `front.images.first()` is `Some` | — | `image = Some(picker.new_resize_protocol(img))` and `image_label = Some(label)`, set together | the image pane beside the card |
-| Reveal | `space`/`enter` on `Side::Front` → `reveal` | `guiShowAnswer` | `back = Some(render_side(card.answer))`, `side = Side::Back`, `scroll = 0`; `image`/`image_label` are dropped and rebuilt from the back's first image | answer text, the question recapped above it |
+| Enter the front | `enter_front(card)` | `cardsInfo` only for a `[[type:cloze:…]]` card, lazily | `scroll = 0`, `image = None`, then `screen = Screen::Review { card, side: Side::Front, front, back: None, type_answer }` | question text, deck breadcrumb, the entry queue split, `reviewed`/`session_total` progress |
+| Load the image | inside `enter_front`, when `picker.is_some()` and `front.images.first()` is `Some` | — | `image = Some(picker.new_resize_protocol(img))` | the picture inside the card, right of the text |
+| Reveal | `space`/`enter` on `Side::Front` → `reveal` | `guiShowAnswer` | `back = Some(render_side(card.answer))`, `side = Side::Back`, `scroll = 0`; `image` is dropped and rebuilt from the back's first image | answer text, with a dim line of the question above it if the answer does not repeat it |
 | Replay | `r` on either side | `guiPlayAudio` | none — Anki plays the side it is on, and its deck options decide whether a side also plays by itself | nothing; audio is out of band |
 | Grade, suspend, undo | `1`–`4`, `space` on the back, `s`, `u` | — | see [Grade / suspend / undo](/flows/grade-suspend-undo) | — |
 
@@ -83,10 +83,10 @@ on, and the answer for the card on screen is the one already in hand.
 
 `session_total` is a snapshot, not a countdown. It is written once, in
 `handle_picker`, and nothing in `grade` or `grade_advance` touches it.
-`card_footer_line` in `src/ui/review/rows.rs` renders `reviewed`/`session_total`
-in the card panel's footer and drops the `/total` entirely when
-`session_total` is `0`, because `12/0` claims a total that was never
-known; `hairline` draws an empty track for the same case.
+`progress_edge` in `src/ui/review/rows.rs` draws `reviewed`/`session_total`
+on the outline's bottom edge, which is also the progress bar. It drops the
+`/total` when `session_total` is `0`, because `12/0` claims a total that was
+never known, and leaves the bar empty.
 
 ## Error branches
 
@@ -101,7 +101,7 @@ known; `hairline` draws an empty track for the same case.
 | `wait_for_current_card` | transport or decode error | same funnel, `Screen::Error` |
 | `wait_for_current_card` | `"Gui review is not currently active."` | **swallowed** in `gui_current_card`, mapped to `Ok(None)`; the queue pops the next deck, or the session ends on `Done` |
 | `cards_info` for a cloze type-in card | any error | **swallowed** by the `.ok()` in `enter_front`'s closure; `build_type_answer` marks the card `unsupported` and it degrades to a plain reveal — see [Type-in-the-answer](/flows/type-answer) |
-| `media::load_image` | missing or undecodable file | **swallowed** by the `if let Ok(img)`; the card draws with no image pane — see [Image render](/flows/image-render) |
+| `media::load_image` | missing or undecodable file | **swallowed** by the `if let Ok(img)`; the card draws with no picture — see [Image render](/flows/image-render) |
 | `guiPlayAudio` | any error | **swallowed** by the `let _ =` in `handle_review`; the card is silent |
 | `guiShowAnswer` | any error | `Err` out of `reveal` → `handle_review` → `handle` → `Screen::Error`; the front stays rendered until the redraw replaces it |
 | `gui_deck_browser` on the way out | any error | **swallowed** by the `let _ =` in `leave_card`; Anki's own window stays on the card, tanki does not care |
@@ -129,7 +129,7 @@ known; `hairline` draws an empty track for the same case.
   picker can land straight on `Screen::Done` without ever drawing a
   card.
 - **`esc` mid-session.** `Action::Back` → `return_to_picker` →
-  `leave_card`, which drops `image`/`image_label`, resets `scroll`, **clears `deck_queue`** and best-effort returns Anki's own
+  `leave_card`, which drops `image`, resets `scroll`, **clears `deck_queue`** and best-effort returns Anki's own
   window to the deck browser. Counts are refetched, so the tree is
   rebuilt, and `saved_picker` is then consumed to re-expand the same
   paths and re-select the same index, clamped to the new
@@ -137,13 +137,13 @@ known; `hairline` draws an empty track for the same case.
   reset — the next `space` resets them.
 - **The entry snapshot does not tick down.** `queue_new`,
   `queue_learn` and `queue_review` are written once and read on every
-  redraw. Ten cards into a session the header's `NEW`/`LRN`/`DUE` chips
-  still show the split the session started from; only the progress
-  hairline and the card footer's count move.
-- **A terminal under 22 rows.** `draw_review` switches to the compact
-  layout below `COMPACT_ROWS`, dropping the card panel, the gaps and
-  the pills and merging the header, the progress and the card's state
-  word and type chip into one `compact_line`. The queue split is what
+  redraw. Ten cards into a session the header's `new`/`lrn`/`due` counts
+  still show the split the session started from; only the progress on the
+  outline moves.
+- **A terminal under 16 rows.** `draw_review` switches to the compact
+  layout below `COMPACT_ROWS`, dropping the outline, the gaps and
+  the row of buttons and merging the header, the progress, the state
+  word and the card type into one `compact_line`. The queue split is what
   that row cannot also hold, so `queue_new`/`queue_learn`/`queue_review`
   stop being drawn while `reviewed`/`session_total` survives — see
   [Review screen](/walkthrough/ui/review).
@@ -172,5 +172,5 @@ In call order, all in `src/app/state/` unless noted:
 9. `leave_card` (`state/review.rs`) and `return_to_picker`
    (`state/picker.rs`) — the two ways out
 10. `draw_review` in `src/ui/review/mod.rs`; `header_line`,
-    `hairline`, `card_footer_line` and `compact_line` in
+    `progress_edge` and `compact_line` in
     `src/ui/review/rows.rs`

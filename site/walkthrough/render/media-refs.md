@@ -17,7 +17,7 @@ that walk strips or hides the elements those filenames live in.
 applied with `captures_iter` and collected straight into a `Vec<String>` —
 no dedup, no filtering, because a card legitimately showing the same image
 twice should report it twice (callers that care about uniqueness, like the
-image pane, only ever look at the first entry).
+review screen, only ever look at the first entry).
 
 Audio has no counterpart here. Anki plays it, so tanki never needs a sound's
 filename — see [Media](/architecture/media).

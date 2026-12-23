@@ -16,7 +16,6 @@ impl<C: AnkiClient> App<C> {
     /// can leave the desktop UI parked on a card nobody is looking at.
     pub(super) fn leave_card(&mut self) {
         self.image = None;
-        self.image_label = None;
         self.scroll = 0;
         self.deck_queue.clear();
         // Best-effort: leaving Anki's own reviewer keeps the desktop UI in step,
@@ -25,10 +24,10 @@ impl<C: AnkiClient> App<C> {
     }
 
     /// One side of a card as styled text in the current theme. A type card's
-    /// `[[type:…]]` token is stripped: the type-in strip stands in for it.
+    /// `[[type:…]]` token leaves a mark, where the input or the result goes.
     fn render(&self, html: &str) -> RenderedSide {
-        let stripped = typeans::parse_type_field(html).map(|(_, stripped)| stripped);
-        let html = stripped.as_deref().unwrap_or(html);
+        let marked = typeans::parse_type_field(html).map(|(_, marked)| marked);
+        let html = marked.as_deref().unwrap_or(html);
         render_side(html, &self.theme, &self.highlighter, &self.classes)
     }
 
@@ -49,6 +48,7 @@ impl<C: AnkiClient> App<C> {
 
     pub(super) fn enter_front(&mut self, card: CurrentCard) {
         self.scroll = 0;
+        self.follow_input = false;
         let type_answer = build_type_answer(&card, || {
             self.client
                 .cards_info(&[card.card_id])
@@ -57,12 +57,9 @@ impl<C: AnkiClient> App<C> {
         });
         let front = self.render(&card.question);
         self.image = None;
-        self.image_label = None;
         if let (Some(picker), Some(file)) = (self.picker.as_mut(), front.images.first()) {
             if let Ok(img) = crate::media::load_image(&self.media_dir, file) {
-                let label = image_pane_label(picker, &img);
                 self.image = Some(picker.new_resize_protocol(img));
-                self.image_label = Some(label);
             }
         }
         self.screen = Screen::Review {
@@ -195,12 +192,9 @@ impl<C: AnkiClient> App<C> {
 
             let back = self.render(&answer_html);
             self.image = None;
-            self.image_label = None;
             if let (Some(picker), Some(file)) = (self.picker.as_mut(), back.images.first()) {
                 if let Ok(img) = crate::media::load_image(&self.media_dir, file) {
-                    let label = image_pane_label(picker, &img);
                     self.image = Some(picker.new_resize_protocol(img));
-                    self.image_label = Some(label);
                 }
             }
             if let Screen::Review { side, back: b, .. } = &mut self.screen {
@@ -210,6 +204,7 @@ impl<C: AnkiClient> App<C> {
             // Fix H: a scrolled front must not carry its offset onto the
             // answer side.
             self.scroll = 0;
+            self.follow_input = false;
         }
         Ok(())
     }
@@ -254,33 +249,12 @@ impl<C: AnkiClient> App<C> {
     }
 }
 
-/// `"kitty · 480×320"`: the graphics protocol in play plus the pixel size of
-/// the decoded image, measured before the protocol resizes it for the cell
-/// grid. For an SVG that is the size `media::images` rasterized it at, not
-/// the `width`/`height` the file declares -- a vector file has no pixels of
-/// its own, and the raster is what actually reaches the terminal.
-/// `ProtocolType` has no `Display`, so its `Debug` name is lowercased.
-fn image_pane_label(picker: &ratatui_image::picker::Picker, img: &image::DynamicImage) -> String {
-    let protocol = format!("{:?}", picker.protocol_type()).to_lowercase();
-    format!("{protocol} \u{b7} {}\u{d7}{}", img.width(), img.height())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::anki::DeckStat;
     use crate::app::fake::{app_with, app_with_decks, deck, some_card, FakeClient};
     use crate::config::Config;
-
-    #[test]
-    fn image_pane_label_names_the_protocol_and_the_pixel_size() {
-        let picker = ratatui_image::picker::Picker::halfblocks();
-        let img = image::DynamicImage::new_rgb8(480, 320);
-        assert_eq!(
-            image_pane_label(&picker, &img),
-            "halfblocks \u{b7} 480\u{d7}320"
-        );
-    }
 
     #[test]
     fn selecting_a_deck_enters_review_front() {
@@ -607,7 +581,7 @@ mod tests {
     }
 
     /// An error can be raised mid-review, so the retry that follows it is
-    /// abandoning a card: the clip must stop, the image pane must go, and
+    /// abandoning a card: the picture must go, and
     /// Anki's own reviewer must be left behind -- the same teardown `esc`
     /// does.
     #[test]
@@ -615,7 +589,8 @@ mod tests {
         let mut a = app_with(vec![some_card(1)]);
         a.handle(Action::ScrollDown).unwrap();
         a.handle(Action::Reveal).unwrap(); // enter review
-        a.image_label = Some("halfblocks \u{b7} 8\u{d7}8".into());
+        let picker = ratatui_image::picker::Picker::halfblocks();
+        a.image = Some(picker.new_resize_protocol(image::DynamicImage::new_rgb8(8, 8)));
         a.screen = Screen::Error {
             message: "boom".into(),
         };
@@ -625,7 +600,7 @@ mod tests {
             matches!(a.screen, Screen::Picker { .. }),
             "retry must reach the picker"
         );
-        assert!(a.image_label.is_none(), "image pane survived the retry");
+        assert!(a.image.is_none(), "the picture survived the retry");
         assert_eq!(
             *a.client.deck_browser_calls.borrow(),
             browsed + 1,

@@ -1,7 +1,7 @@
 # tanki: matching the Omarchy theme, and the UX fixes with it — design
 
 Date: 2026-12-23
-Status: design agreed; audio (#3) and theme (#4) done, look and UX not started
+Status: design agreed; audio (#3), theme (#4) and look (#5) done, UX (#6) not started
 
 ## Goal
 
