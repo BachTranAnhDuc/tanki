@@ -24,9 +24,14 @@ one, not a more detailed one.
 Each entry is a list of key strings (`"space"`, `"1"`, `"u"`,
 `"ctrl-z"`) bound to one `Action` (`src/config.rs`'s `Action` enum):
 `Reveal`, `Grade(1..=4)` (`again`/`hard`/`good`/`easy`), `Replay`,
-`Undo`, `Suspend`, `Quit`, `ScrollUp`, `ScrollDown`, `Expand` /
-`Collapse` (picker only), `Back`. Defaults live in `Keymap::default()`
+`Undo`, `Suspend`, `Hint`, `Quit`, `ScrollUp`, `ScrollDown`, `PageUp` /
+`PageDown` (reviewing only), `Expand` / `Collapse` (picker only), `Back`. Defaults live in `Keymap::default()`
 and match `config.example.toml`.
+
+These bindings do not apply while you type an answer, where a letter is a
+letter. The keys that work there are fixed: `enter` checks, `esc` leaves, `tab`
+opens the hint, the arrows and `pageup`/`pagedown` scroll, `ctrl-r` replays,
+`ctrl-s` suspends and `ctrl-c` quits.
 
 ## `[type]`
 

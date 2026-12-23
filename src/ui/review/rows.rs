@@ -2,7 +2,7 @@
 //! outline's bottom edge with the progress on it, the compact merge of those,
 //! the question recap, the deck breadcrumb, and the grade buttons.
 
-use crate::render::{RenderedSide, Theme, RULE_SENTINEL, TYPE_SENTINEL};
+use crate::render::{RenderedSide, Theme, RULE_SENTINEL, TABLE_SENTINEL, TYPE_SENTINEL};
 use crate::ui::chrome::{button, split_row, GRADES};
 use crate::ui::text::{cell_width, clamp_spans, cut_to_cells, progress_cells};
 use ratatui::style::{Modifier, Style};
@@ -60,16 +60,18 @@ pub(super) fn header_line(
 }
 
 /// The outline's bottom edge, `width` cells between its corners:
-/// `─ 12/35 ━━━━──────── 3:20 ─`. The line itself is the progress bar, filled in
-/// the accent over a quiet track, and `line` colours the ends the bar does not
-/// reach. An unknown total (`0`) claims no progress and drops the `/total`.
+/// `─ 12/35 ━━━━──────── ↓ 14 more ─ 3:20 ─`. The line itself is the progress
+/// bar, filled in the accent over a quiet track, and `line` colours the ends the
+/// bar does not reach. An unknown total (`0`) claims no progress and drops the
+/// `/total`. `below` is how many rows of the card are out of sight under it.
 ///
-/// The clock is the first thing to stand down and then the count itself,
-/// rather than being clamped: `12/4` for `12/40` is a wrong number, where an
-/// absent count is only a missing one.
+/// The clock is the first thing to stand down, then what is below and then the
+/// count, rather than being clamped: `12/4` for `12/40` is a wrong number,
+/// where an absent count is only a missing one.
 pub(super) fn progress_edge(
     (reviewed, total): (u32, u32),
     elapsed: &str,
+    below: usize,
     width: u16,
     line: Style,
     theme: &Theme,
@@ -82,8 +84,12 @@ pub(super) fn progress_edge(
     // A line cell at the corner and a space either side.
     let count_run = cell_width(&count) + 3;
     let clock_run = cell_width(elapsed) + 3;
+    let more = more_below(below, theme);
+    let more_run = more.as_ref().map_or(0, |m| m.width() + 3);
     let count_fits = count_run <= width;
-    let clock_fits = count_run + MIN_BAR + clock_run <= width;
+    let more_fits = more_run > 0 && count_run + MIN_BAR + more_run <= width;
+    let taken = count_run + if more_fits { more_run } else { 0 };
+    let clock_fits = taken + MIN_BAR + clock_run <= width;
     let run = |glyph: &str, n: usize, style: Style| Span::styled(glyph.repeat(n), style);
 
     let mut spans = Vec::new();
@@ -93,17 +99,29 @@ pub(super) fn progress_edge(
         spans.push(Span::styled(format!(" {count} "), theme.dim));
         bar -= count_run;
     }
+    if more_fits {
+        bar -= more_run;
+    }
     if clock_fits {
         bar -= clock_run;
     }
     let (fill, track) = progress_cells(reviewed, total, bar as u16);
     spans.push(run("\u{2501}", fill as usize, theme.accent));
     spans.push(run("\u{2500}", track as usize, theme.rule));
+    if let Some(more) = more.filter(|_| more_fits) {
+        spans.extend([Span::raw(" "), more, Span::raw(" ")]);
+        spans.push(run("\u{2500}", 1, line));
+    }
     if clock_fits {
         spans.push(Span::styled(format!(" {elapsed} "), theme.dim));
         spans.push(run("\u{2500}", 1, line));
     }
     Line::from(spans)
+}
+
+/// `↓ 14 more`, or nothing when the card ends on screen.
+pub(super) fn more_below(rows: usize, theme: &Theme) -> Option<Span<'static>> {
+    (rows > 0).then(|| Span::styled(format!("\u{2193} {rows} more"), theme.key))
 }
 
 /// `12/35`, or `12` when the total is unknown (`0`).
@@ -233,8 +251,12 @@ pub(super) fn recap_line(
         .text
         .lines
         .iter()
-        .map(plain)
-        .filter(|l| !l.is_empty() && l != RULE_SENTINEL && l != TYPE_SENTINEL)
+        .enumerate()
+        .filter(|(i, _)| !front.hints.iter().any(|h| h.contains(i)))
+        .map(|(_, l)| plain(l))
+        .filter(|l| {
+            !l.is_empty() && ![RULE_SENTINEL, TYPE_SENTINEL, TABLE_SENTINEL].contains(&l.as_str())
+        })
         .collect();
     let is_blank = |l: &&String| front.blanks.iter().any(|b| l.contains(b.as_str()));
     let text = if asked.iter().any(|l| is_blank(&l)) {
@@ -616,7 +638,7 @@ mod tests {
     fn the_outlines_progress_never_overflows_and_never_cuts_a_number() {
         let theme = Theme::default();
         for width in 1u16..=60 {
-            let line = progress_edge((12, 40), "1:19", width, theme.accent, &theme);
+            let line = progress_edge((12, 40), "1:19", 0, width, theme.accent, &theme);
             let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
             assert_eq!(line.width(), width as usize, "a gap in the line: {text:?}");
             let digits: String = text.chars().filter(|c| c.is_ascii_digit()).collect();
@@ -626,7 +648,7 @@ mod tests {
             );
         }
         // An unknown total claims no progress.
-        let line = progress_edge((3, 0), "1:19", 40, theme.accent, &theme);
+        let line = progress_edge((3, 0), "1:19", 0, 40, theme.accent, &theme);
         let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(text.starts_with("\u{2500} 3 \u{2500}"), "{text:?}");
     }
@@ -645,6 +667,8 @@ mod tests {
         RenderedSide {
             text,
             images: Vec::new(),
+            tables: Vec::new(),
+            hints: Vec::new(),
             blanks: vec!["[...]".into()],
         }
     }

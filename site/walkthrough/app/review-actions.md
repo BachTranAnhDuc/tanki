@@ -30,7 +30,7 @@ lets `state/mod.rs`'s `handle` dispatch into `handle_review` while
 | Item | Purpose |
 |---|---|
 | `pub fn App::is_typing(&self) -> bool` | true while the reviewer should be typing an answer (front side, supported type-answer card) |
-| `pub fn App::type_key(&mut self, key: crossterm::event::KeyEvent) -> Result<()>` | routes a raw key while typing: literal chars, backspace, enter reveals, arrows scroll, esc leaves |
+| `pub fn App::type_key(&mut self, key: crossterm::event::KeyEvent) -> Result<()>` | routes a raw key while typing: literal chars, backspace, enter reveals, arrows and page keys scroll, tab opens the hint, ctrl-r replays, ctrl-s suspends, esc leaves |
 
 In `src/app/state/review.rs`, all `pub(super)`:
 `fn App::enter_front(&mut self, card: CurrentCard)`,
@@ -59,6 +59,12 @@ loads and resizes the image into `self.image`.
 `recolour_card` renders the sides of the card on screen again with the same
 `render`, from the HTML the card already holds. `App::refresh_theme` calls it
 after a theme switch; everything but the text's colours stays as it was.
+
+`toggle_hint` opens the hint on the front or shuts it again: it flips
+`hint_open` and renders the front once more. It does nothing on the back or on a
+front whose `RenderedSide::hints` is empty, and Anki is not told, so a hint
+cannot change a grade. `scroll_by` moves the card for the arrows and the page keys
+and clears `follow_input`; it stops at the top, and the drawing stops it at the end.
 
 `handle_review` is `handle_picker`'s counterpart for `Screen::Review`,
 dispatching on `Action`. A few branches carry real history:
@@ -119,13 +125,15 @@ falling through to `advance_deck_or_finish`.
 a `Some(ta)` type-answer state whose `unsupported` is `None`. `type_key`
 is the input router used while `is_typing()` is true: printable
 characters append to `ta.input`, backspace pops, `Enter` calls
-`reveal()`, up/down scroll, and `Esc` returns to the picker. Typing and
+`reveal()`, up/down and the page keys scroll, `Tab` opens the hint, and `Esc`
+returns to the picker. A key held with ctrl or alt is never text: ctrl-r and
+ctrl-s replay and suspend, the rest are ignored. Typing and
 backspace set `follow_input`, which has `draw_review` keep the input in
-view on a long card; up/down clear it. The reason
+view on a long card; scrolling clears it. The reason
 space is a literal keystroke instead of triggering reveal (as it does
 outside typing mode) is structural, not a special case: `type_key` only
-recognizes `KeyCode::Enter`, `Up`, `Down`, and `Esc` as control keys —
-every other `KeyCode::Char`, space included, falls into the same
+recognizes keys that are not characters as control keys —
+every plain `KeyCode::Char`, space included, falls into the same
 `Char(c) => ta.input.push(c)` arm, because a reviewer typing an answer
 that happens to contain a space must be able to type it.
 

@@ -1,10 +1,12 @@
 use crate::render::class_style::{ClassMap, ClassRule, RULE_SENTINEL};
 use crate::render::media_refs::extract_images;
+use crate::render::table::{CardTable, TABLE_SENTINEL};
 use crate::render::theme::Theme;
 use crate::render::typeans::TYPE_SENTINEL;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
-use scraper::{Html, Node};
+use scraper::{ElementRef, Html, Node};
+use std::ops::Range;
 
 pub struct RenderedSide {
     pub text: Text<'static>,
@@ -12,6 +14,10 @@ pub struct RenderedSide {
     /// What this side shows in place of the text it asks for: `[...]`, or the
     /// deletion's hint in brackets.
     pub blanks: Vec<String>,
+    /// What each [`TABLE_SENTINEL`] in `text` stands for, in order.
+    pub tables: Vec<CardTable>,
+    /// The lines of `text` each `{{hint:…}}` takes, shut or open.
+    pub hints: Vec<Range<usize>>,
 }
 
 struct Ctx<'a> {
@@ -21,6 +27,15 @@ struct Ctx<'a> {
     lines: Vec<Line<'static>>,
     current: Vec<Span<'static>>,
     blanks: Vec<String>,
+    tables: Vec<CardTable>,
+    hints: Vec<Range<usize>>,
+    hints_open: bool,
+    /// A section has begun: the next line needs a blank one before it. Held
+    /// back until there is such a line, so an empty section leaves no gap.
+    gap: bool,
+    /// How many spans open `current` that only mark what follows them, like a
+    /// breadcrumb's `\u{203a}`. A line does not break after those alone.
+    lead: usize,
     /// Depth of enclosing `uppercase` classes; label classes must uppercase
     /// every descendant's text, not just their own immediate children.
     upper: usize,
@@ -35,15 +50,8 @@ impl<'a> Ctx<'a> {
         // collapses across inline element boundaries too: a `"] "`
         // suffix followed by the newline between two `<span>`s must render as
         // one space, not two, and a line never opens with one.
-        if text.chars().all(char::is_whitespace) {
-            let ends_with_space = self
-                .current
-                .last()
-                .and_then(|s| s.content.chars().last())
-                .is_none_or(char::is_whitespace);
-            if ends_with_space {
-                return;
-            }
+        if text.chars().all(char::is_whitespace) && self.after_space() {
+            return;
         }
         let text = if self.upper > 0 {
             text.to_uppercase()
@@ -53,11 +61,28 @@ impl<'a> Ctx<'a> {
         self.current.push(Span::styled(text, style));
     }
 
+    /// Text from the card, whose leading space belongs to whatever space is
+    /// already there.
+    fn push_text(&mut self, text: &str, style: Style) {
+        let text = if self.after_space() {
+            text.trim_start()
+        } else {
+            text
+        };
+        self.push_span(text, style);
+    }
+
+    /// Whether the line so far is empty or ends in a space.
+    fn after_space(&self) -> bool {
+        let last = self.current.last().and_then(|s| s.content.chars().last());
+        last.is_none_or(char::is_whitespace)
+    }
+
     /// A whole-line rule placeholder. The renderer cannot know the body width,
     /// so `draw_review` expands the sentinel once it does.
     fn push_rule(&mut self) {
         self.ensure_block_break();
-        self.lines.push(Line::from(Span::styled(
+        self.push_line(Line::from(Span::styled(
             RULE_SENTINEL.to_string(),
             self.theme.rule,
         )));
@@ -67,31 +92,52 @@ impl<'a> Ctx<'a> {
     /// to render.
     fn push_type_mark(&mut self) {
         self.ensure_block_break();
-        self.lines.push(Line::from(TYPE_SENTINEL));
+        self.push_line(Line::from(TYPE_SENTINEL));
+    }
+
+    /// Every line goes through here, for the gap that may be due before it.
+    fn push_line(&mut self, line: Line<'static>) {
+        let blank = |l: &Line| l.spans.iter().all(|s| s.content.trim().is_empty());
+        if std::mem::take(&mut self.gap) && !blank(&line) {
+            let after_text = self
+                .lines
+                .last()
+                .is_some_and(|l| !blank(l) && l.spans[0].content != RULE_SENTINEL);
+            if after_text {
+                self.lines.push(Line::default());
+            }
+        }
+        self.lines.push(line);
     }
 
     fn break_line(&mut self) {
+        self.lead = 0;
         let spans = std::mem::take(&mut self.current);
-        self.lines.push(Line::from(spans));
+        self.push_line(Line::from(spans));
     }
     fn ensure_block_break(&mut self) {
-        if self.current.is_empty() {
-            return;
-        }
-        let all_whitespace = self
-            .current
-            .iter()
-            .all(|s| s.content.chars().all(char::is_whitespace));
-        if all_whitespace {
-            self.current.clear();
+        let blank = |s: &Span| s.content.chars().all(char::is_whitespace);
+        if self.current[self.lead..].iter().all(blank) {
+            self.current.truncate(self.lead);
         } else {
             self.break_line();
         }
     }
+
+    /// Ends a block: like [`Ctx::ensure_block_break`], but a mark that found
+    /// nothing to stand beside in it goes too.
+    fn end_block(&mut self) {
+        self.ensure_block_break();
+        self.current.clear();
+        self.lead = 0;
+    }
 }
 
+/// Renders one side of a card. Its hints show what they hide when
+/// `hints_open`, and only their label otherwise.
 pub fn render_side(
     html: &str,
+    hints_open: bool,
     theme: &Theme,
     hl: &crate::render::code::Highlighter,
     classes: &ClassMap,
@@ -106,13 +152,18 @@ pub fn render_side(
         lines: Vec::new(),
         current: Vec::new(),
         blanks: vec!["[...]".into()],
+        tables: Vec::new(),
+        hints: Vec::new(),
+        hints_open,
+        gap: false,
+        lead: 0,
         upper: 0,
     };
     let root = fragment.tree.root();
     for child in root.children() {
         walk(child, Style::default(), &mut ctx);
     }
-    ctx.ensure_block_break();
+    ctx.end_block();
     if ctx.lines.is_empty() {
         ctx.lines.push(Line::default());
     }
@@ -121,6 +172,8 @@ pub fn render_side(
         text: Text::from(ctx.lines),
         images,
         blanks: ctx.blanks,
+        tables: ctx.tables,
+        hints: ctx.hints,
     }
 }
 
@@ -149,6 +202,10 @@ fn walk_ruled(
     if block {
         ctx.ensure_block_break();
     }
+    let section = rule.is_some_and(|r| r.gap);
+    if section {
+        ctx.gap = true;
+    }
     let style = match rule {
         Some(r) => style.patch(r.style),
         None => style,
@@ -176,9 +233,15 @@ fn walk_ruled(
         let upper = std::mem::replace(&mut ctx.upper, 0);
         ctx.push_span(&r.suffix, style);
         ctx.upper = upper;
+        if r.lead {
+            ctx.lead = ctx.current.len();
+        }
     }
     if block {
-        ctx.ensure_block_break();
+        ctx.end_block();
+    }
+    if section {
+        ctx.gap = false;
     }
 }
 
@@ -219,7 +282,7 @@ fn walk(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
                 if i > 0 {
                     ctx.push_type_mark();
                 }
-                ctx.push_span(&collapse_ws(&strip_av_tags(text)), style);
+                ctx.push_text(&collapse_ws(&strip_av_tags(text)), style);
             }
         }
         Node::Element(el) => {
@@ -263,14 +326,17 @@ fn walk(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
                 "img" => { /* stripped; recorded via extract_images */ }
                 "b" | "strong" => descend(node, style.patch(ctx.theme.bold), ctx),
                 "i" | "em" => descend(node, style.patch(ctx.theme.italic), ctx),
-                "a" => descend(node, style.patch(ctx.theme.link), ctx),
+                "a" => match hint_body(node) {
+                    Some(body) => walk_hint(node, body, style, ctx),
+                    None => descend(node, style.patch(ctx.theme.link), ctx),
+                },
                 "code" => descend(node, style.patch(ctx.theme.code), ctx),
                 "pre" => {
                     ctx.ensure_block_break();
                     let code_text = node_text(node);
                     let lang = el.attr("class").and_then(language_from_class);
                     for line in ctx.hl.highlight(&code_text, lang) {
-                        ctx.lines.push(line);
+                        ctx.push_line(line);
                     }
                     if holds_type_mark(node) {
                         ctx.push_type_mark();
@@ -278,9 +344,9 @@ fn walk(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
                 }
                 "table" => {
                     ctx.ensure_block_break();
-                    for line in render_table(node) {
-                        ctx.lines.push(line);
-                    }
+                    let table = read_table(node, ctx.theme.dim);
+                    ctx.tables.push(table);
+                    ctx.push_line(Line::from(TABLE_SENTINEL));
                     if holds_type_mark(node) {
                         ctx.push_type_mark();
                     }
@@ -297,6 +363,40 @@ fn walk(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
         }
         _ => {}
     }
+}
+
+/// What `{{hint:Field}}` hides, when `node` is the link Anki shows in its
+/// place: the hidden element that follows it, which goes by the same class.
+fn hint_body(node: ego_tree::NodeRef<Node>) -> Option<ego_tree::NodeRef<Node>> {
+    let is_hint = |n: &ego_tree::NodeRef<Node>| matches!(n.value(), Node::Element(e) if e.classes().any(|c| c == "hint"));
+    if !is_hint(&node) {
+        return None;
+    }
+    let body = node.next_siblings().find_map(ElementRef::wrap)?;
+    let hidden = body.attr("style").is_some_and(is_display_none);
+    (is_hint(&body) && hidden).then_some(*body)
+}
+
+/// Draws a hint on lines of its own, marked like a deck in the picker: its
+/// label while it is shut, and in the same place what it hides once open.
+fn walk_hint(
+    label: ego_tree::NodeRef<Node>,
+    body: ego_tree::NodeRef<Node>,
+    style: Style,
+    ctx: &mut Ctx,
+) {
+    ctx.ensure_block_break();
+    let start = ctx.lines.len();
+    if ctx.hints_open {
+        ctx.push_span("\u{25be} ", ctx.theme.dim);
+        ctx.lead = ctx.current.len();
+        descend(body, style, ctx);
+    } else {
+        let label = collapse_ws(&node_text(label));
+        ctx.push_span(&format!("\u{25b8} {}", label.trim()), ctx.theme.dim);
+    }
+    ctx.end_block();
+    ctx.hints.push(start..ctx.lines.len());
 }
 
 fn descend(node: ego_tree::NodeRef<Node>, style: Style, ctx: &mut Ctx) {
@@ -328,30 +428,66 @@ fn language_from_class(class: &str) -> Option<&str> {
         .find_map(|c| c.strip_prefix("language-"))
 }
 
-fn render_table(node: ego_tree::NodeRef<Node>) -> Vec<Line<'static>> {
-    use comfy_table::Table;
-    let mut table = Table::new();
-    table.load_preset(comfy_table::presets::UTF8_FULL);
-    for tr in node
-        .descendants()
-        .filter(|n| matches!(n.value(), Node::Element(e) if e.name() == "tr"))
-    {
-        let cells: Vec<String> = tr
-            .children()
-            .filter(
-                |n| matches!(n.value(), Node::Element(e) if e.name() == "td" || e.name() == "th"),
-            )
-            .map(node_text)
-            .collect();
-        if !cells.is_empty() {
-            table.add_row(cells);
+fn is_element(node: ego_tree::NodeRef<Node>, names: &[&str]) -> bool {
+    matches!(node.value(), Node::Element(e) if names.contains(&e.name()))
+}
+
+fn read_table(node: ego_tree::NodeRef<Node>, label: Style) -> CardTable {
+    let mut header = None;
+    let mut rows = Vec::new();
+    for tr in node.descendants().filter(|n| is_element(*n, &["tr"])) {
+        let cells = || tr.children().filter(|n| is_element(*n, &["td", "th"]));
+        let texts: Vec<String> = cells().map(cell_text).collect();
+        if texts.is_empty() {
+            continue;
+        }
+        if rows.is_empty() && header.is_none() && cells().all(|c| is_element(c, &["th"])) {
+            header = Some(texts);
+        } else {
+            rows.push(texts);
         }
     }
-    table
-        .to_string()
-        .lines()
-        .map(|l| Line::from(l.to_string()))
-        .collect()
+    if rows.is_empty() {
+        rows.extend(header.take());
+    }
+    CardTable {
+        header,
+        rows,
+        label,
+    }
+}
+
+/// The text of a table cell, a line for each the cell would take in a
+/// browser with room to spare.
+fn cell_text(cell: ego_tree::NodeRef<Node>) -> String {
+    fn collect(node: ego_tree::NodeRef<Node>, out: &mut String) {
+        for child in node.children() {
+            match child.value() {
+                Node::Text(t) => {
+                    let text = t.replace(TYPE_SENTINEL, "");
+                    out.push_str(&collapse_ws(&strip_av_tags(&text)));
+                }
+                Node::Element(e) if matches!(e.name(), "script" | "style") => {}
+                Node::Element(e) if e.attr("style").is_some_and(is_display_none) => {}
+                Node::Element(e) if e.name() == "br" => out.push('\n'),
+                Node::Element(e) => {
+                    let block = matches!(e.name(), "p" | "div" | "li" | "pre");
+                    if block {
+                        out.push('\n');
+                    }
+                    collect(child, out);
+                    if block {
+                        out.push('\n');
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut text = String::new();
+    collect(cell, &mut text);
+    let lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 fn collapse_ws(s: &str) -> String {
@@ -384,7 +520,7 @@ mod tests {
     }
 
     fn render(html: &str) -> RenderedSide {
-        render_side(html, &Theme::default(), &hl(), &classes())
+        render_side(html, false, &Theme::default(), &hl(), &classes())
     }
 
     fn plain(side: &RenderedSide) -> String {
@@ -496,11 +632,11 @@ mod tests {
     }
 
     #[test]
-    fn audio_row_becomes_a_replay_hint() {
+    fn audio_row_says_there_is_audio() {
         let r = render(
             r#"<div class="audio-row"><span class="audio-link" data-audio="s">&#9656; play sentence</span></div>"#,
         );
-        assert_eq!(plain(&r), "\u{266a} r: replay");
+        assert_eq!(plain(&r), "\u{266a} audio");
     }
 
     #[test]

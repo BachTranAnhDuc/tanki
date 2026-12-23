@@ -12,9 +12,8 @@ presses into `App` actions and redraws.
 | `preflight` | `pub fn preflight<C: AnkiClient>(client: &C) -> Result<PathBuf>` | Checks the AnkiConnect version, returns the media directory |
 | `run` | `pub fn run() -> Result<()>` | Loads config, runs preflight, drives the terminal UI to completion |
 
-`is_ctrl_c` and `event_loop` are private (`fn`, no `pub`) and are
-covered here as part of `run`'s internal walkthrough since they're
-inseparable from it.
+`event_loop` is private (`fn`, no `pub`) and is covered here as part of
+`run`'s internal walkthrough since it is inseparable from it.
 
 ## Internal walkthrough
 
@@ -77,15 +76,6 @@ real HTTP — see [run.rs's tests](#tests) below.
    `event_loop` and the three teardown calls — `loop_result` is stored
    and returned only after the terminal is restored.
 
-`is_ctrl_c` is a two-line helper checked *before* anything else in the
-key-handling branch inside `event_loop`. Its doc comment explains why
-it exists as a special case rather than going through the normal
-keymap: when `App::is_typing()` is true (the type-in-the-answer
-screen), every printable key including `c` is captured as literal
-input text, so there is no configured binding that could ever mean
-"quit" while typing. Ctrl-C is checked ahead of that typing branch so
-it always means "quit," regardless of screen or focus.
-
 `event_loop` itself is the crate's central dispatch loop:
 
 - `app.start()?` once, before the loop, to kick off loading (deck
@@ -98,10 +88,8 @@ it always means "quit," regardless of screen or focus.
   state like elapsed-time-based hints).
 - On a `Event::Key` with `KeyEventKind::Press` (crossterm reports both
   press and release on some platforms; only press should trigger an
-  action), the action is resolved in strict priority order: `is_ctrl_c`
-  first, then `app.is_typing()` routes to `app.type_key(key)`,
-  otherwise `app.config_keymap_action(key)` looks up the configured
-  binding and calls `app.handle(action)`.
+  action), the key goes to [`App::on_key`](/walkthrough/app/state) as it
+  came. What it means there depends on the screen, which only `App` knows.
 - Any `Err` from that call is converted into `Screen::Error { message
   }` rather than propagated — a mid-review failure (e.g. AnkiConnect
   drops) surfaces as an in-app error screen instead of crashing the
@@ -110,21 +98,6 @@ it always means "quit," regardless of screen or focus.
   never via a `break` embedded in the action match itself.
 
 ## Key excerpts
-
-The action-resolution priority chain — the one place that encodes
-"Ctrl-C always wins, then typing mode, then the configured keymap":
-
-```rust
-let result = if is_ctrl_c(key) {
-    app.handle(Action::Quit)
-} else if app.is_typing() {
-    app.type_key(key)
-} else if let Some(action) = app.config_keymap_action(key) {
-    app.handle(action)
-} else {
-    Ok(())
-};
-```
 
 The panic hook, which exists purely to undo terminal setup before a
 panic's default output prints to a screen the user can't scroll or
@@ -144,20 +117,15 @@ std::panic::set_hook(Box::new(move |info| {
 `run::run` is called only from [`main`](/walkthrough/entry-point). It
 constructs an `HttpAnkiClient` ([Anki client](/walkthrough/anki/client))
 and an [`App`](/walkthrough/app/state), and its event loop calls
-`app.handle`/`app.type_key`/`app.config_keymap_action`
-([App state](/walkthrough/app/state) /
-[Review actions](/walkthrough/app/review-actions)) and
+`app.on_key` ([App state](/walkthrough/app/state)) and
 [`ui::draw`](/walkthrough/ui/index) every iteration.
 
 ## Tests
 
-`run.rs`'s `#[cfg(test)]` module has two tests: `preflight_returns_media_dir`
+`run.rs`'s `#[cfg(test)]` module has one test: `preflight_returns_media_dir`
 constructs a `FakeClient` with empty deck/card lists and asserts
 `preflight` returns the fake's hard-coded `/tmp` media directory —
 pinning that `preflight` is generic enough to run without real HTTP.
-`ctrl_c_is_a_hard_quit` asserts `is_ctrl_c` returns `true` for
-Ctrl+C and `false` for a plain `c`, pinning the exact modifier check
-that the priority-chain excerpt above depends on.
 
 ## See also
 

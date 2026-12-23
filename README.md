@@ -42,8 +42,12 @@ exits tanki outright.
     │  I'm going away next week, happy to show off my image!    │
     │  ✗ shew of  →  show off                                   │
     │  ───────────────────────────────────────────────────────  │
+    │  show sth off                                             │
     │  show people something that you are proud of              │
-    └─ 12/35 ━━━━━━━━━━━━━━────────────────────────────── 3:20 ─┘
+    │                                                           │
+    │  NOTE                                                     │
+    │  Separable: show off my image / show my image off.        │
+    └─ 12/35 ━━━━━━━━━━━━━━─────────────────── ↓ 2 more ─ 3:20 ─┘
 
        1 Again <1m     2 Hard 6m     3 Good 10m     4 Easy 4d
 
@@ -54,7 +58,16 @@ it are the card's own deck and the `new` / `lrn` / `due` counts of the deck you
 picked, as they stood when the session began: they do not tick down as you
 grade. Below it is the key that turns the card over (`space`, or `enter` on a
 type-in card), then on the back a button for each grade the card offers, with
-the interval it would schedule. The remaining keys are at the bottom.
+the interval it would schedule. The remaining keys are at the bottom, and only
+the ones that work at that moment.
+
+When the card is longer than the screen, the bottom edge says how many lines are
+below: `↓ 14 more`. `j`/`k` or the arrows scroll by a line and `PgDn`/`PgUp` by
+half of what is showing, as far as the last line.
+
+A card with a hint (`{{hint:Field}}`) shows its label, `▸ Definition`. `Tab`
+opens it in place and shuts it again. It is shut on every new card, and using it
+does not change the grade.
 
 When the answer repeats the question's sentence, the sentence stays where it is
 as the card turns over. When it does not, one dim line of the question is kept
@@ -62,7 +75,8 @@ above the answer. A picture sits inside the card, to the right of the text; the
 card grows so the picture's share comes on top of the text's 88 cells.
 
 Terminals shorter than 16 rows drop the outline and merge what it carried into
-one row, without the queue counts, and the grades move to the bottom row.
+one row, without the queue counts. The grades move to the bottom row, and what is
+left to read is said on the rule above them.
 
 Press `esc` while reviewing to drop back to the picker — it refreshes the due
 counts but keeps the tree's expanded shape and your place in it. `s` suspends
@@ -82,8 +96,10 @@ See `config.example.toml` for keybindings and options; copy it to
 
 On cards that use Anki's *type-in-the-answer* (`{{type:Field}}`), a `❯` prompt
 appears where the card's template asks for the answer. Type it and press
-`enter` to check it (`space` types a space here, it does not reveal). The result
-takes the prompt's place:
+`enter` to check it (`space` types a space here, it does not reveal). Letters are
+the answer while you type, so `Ctrl+R` replays, `Ctrl+S` suspends and `Ctrl+C`
+quits; `Tab`, `esc`, the arrows and `PgUp`/`PgDn` work as they do elsewhere. These
+keys are fixed, whatever `[keys]` says. The result takes the prompt's place:
 
 - `✓ show off` when it matches, and the card's outline turns green;
 - `✗ shew of  →  show off` when it does not, and the outline turns red. What you
@@ -102,8 +118,11 @@ cloze deletion that particular card tests, matching desktop Anki.
 
 Card HTML renders through a table mapping the CSS classes Anki templates emit
 to terminal styles — labels uppercased, a row of chips joined with ` · `, `<hr>` and
-`.divider` as full-width rules, `<script>`/`<style>` and `display:none`
-subtrees dropped rather than dumped as text. Retune or extend it per class
+`.divider` as full-width rules, a blank line before each section, the headword in
+the labels' colour and the source as one dim line, `<script>`/`<style>` and
+`display:none` subtrees dropped rather than dumped as text. A table wraps inside
+its cells to fit the card; where its columns would get too narrow to read, each
+row becomes `Header: value` lines instead. Retune or extend it per class
 under `[styles."<class>"]` in your config. That table covers card HTML only;
 the interface's own colours — the outline, the queue counts, the grades — come
 from the theme below, and so do the card-content

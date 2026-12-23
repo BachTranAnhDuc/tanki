@@ -3,8 +3,10 @@
 
 use crate::anki::{AnkiClient, CurrentCard};
 use crate::app::state::{App, Screen, Side, TypeAnswerState};
+use crate::config::Action;
 use crate::error::Result;
 use crate::render::typeans;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl<C: AnkiClient> App<C> {
     /// True while the reviewer should be typing an answer: the front of a
@@ -18,11 +20,26 @@ impl<C: AnkiClient> App<C> {
     }
 
     /// Routes a raw key while the reviewer is typing an answer. Printable
-    /// characters (including space and digits) are literal text; `enter`
-    /// reveals; `up`/`down` scroll the body; `esc` leaves for the picker,
-    /// since every configured binding is captured as text here.
-    pub fn type_key(&mut self, key: crossterm::event::KeyEvent) -> Result<()> {
-        use crossterm::event::KeyCode;
+    /// characters (including space and digits) are literal text, so the
+    /// configured keymap does not apply here and these keys are fixed:
+    /// `enter` reveals, `esc` leaves for the picker, the arrows and page keys
+    /// scroll, `tab` opens the hint, `ctrl-r` replays and `ctrl-s` suspends.
+    /// Any other chord is ignored rather than typed as its letter.
+    pub fn type_key(&mut self, key: KeyEvent) -> Result<()> {
+        if key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            return match key.code {
+                KeyCode::Char('r') if key.modifiers == KeyModifiers::CONTROL => {
+                    self.handle_review(Action::Replay)
+                }
+                KeyCode::Char('s') if key.modifiers == KeyModifiers::CONTROL => {
+                    self.handle_review(Action::Suspend)
+                }
+                _ => Ok(()),
+            };
+        }
         match key.code {
             KeyCode::Char(c) => {
                 if let Screen::Review {
@@ -45,15 +62,12 @@ impl<C: AnkiClient> App<C> {
                 }
             }
             KeyCode::Enter => self.reveal()?,
-            KeyCode::Up => {
-                self.scroll = self.scroll.saturating_sub(1);
-                self.follow_input = false;
-            }
-            KeyCode::Down => {
-                self.scroll = self.scroll.saturating_add(1);
-                self.follow_input = false;
-            }
+            KeyCode::Up => self.handle_review(Action::ScrollUp)?,
+            KeyCode::Down => self.handle_review(Action::ScrollDown)?,
+            KeyCode::PageUp => self.handle_review(Action::PageUp)?,
+            KeyCode::PageDown => self.handle_review(Action::PageDown)?,
             KeyCode::Esc => self.return_to_picker()?,
+            KeyCode::Tab => self.toggle_hint(),
             _ => {}
         }
         Ok(())
@@ -109,7 +123,6 @@ mod tests {
     use super::*;
     use crate::app::fake::{app_with, enter_type_front, press, some_card, some_type_card};
     use crate::config::Action;
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     #[test]
     fn entering_a_type_card_enables_typing() {

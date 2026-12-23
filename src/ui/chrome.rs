@@ -70,6 +70,11 @@ pub(super) fn outline(
     inside
 }
 
+/// Where the text goes in an [`outline`] around `area`, before it is drawn.
+pub(super) fn text_area(area: Rect) -> Rect {
+    padded(Block::bordered().inner(area))
+}
+
 /// `inside` an outline, less the cells its text keeps clear of the lines.
 pub(super) fn padded(inside: Rect) -> Rect {
     let left = PAD.min(inside.width);

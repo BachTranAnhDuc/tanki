@@ -15,6 +15,7 @@ data out, with no `App`, no `AnkiClient`, no I/O.
 | `pub mod html;` | HTML-to-`Text` renderer (`/walkthrough/render/html`) |
 | `pub mod media_refs;` | Regex extraction of image filenames (`/walkthrough/render/media-refs`) |
 | `pub mod palette;` | reads a theme's colours from a `colors.toml`, and the contrast correction (`/walkthrough/render/theme`) |
+| `pub mod table;` | a card's tables, laid out at the width they are drawn (`src/render/table.rs`; see `/walkthrough/render/html`) |
 | `pub mod theme;` | UI-level `Theme` struct: which colour paints what (`/walkthrough/render/theme`) |
 | `pub mod typeans;` | Type-answer parsing, extraction, diffing (`/walkthrough/render/typeans`) |
 | `pub use class_style::{ClassMap, ClassRule, StyleOverride, RULE_SENTINEL};` | class-table types, re-exported for `crate::render::` callers |
@@ -24,6 +25,7 @@ data out, with no `App`, no `AnkiClient`, no I/O.
 | `pub use palette::theme_names;` | the names `theme = "…"` accepts besides `omarchy` |
 | `pub use theme::{supports_truecolor, Theme};` | the theme struct, and the `COLORTERM` probe `run` passes to `App::with_omarchy` |
 | `pub use source::ThemeSource;` | turns the config's `theme` into a `Theme` and, for `omarchy`, follows Omarchy's selected theme (`src/render/source.rs`; Omarchy's state is read by `src/render/omarchy.rs`) |
+| `pub use table::{CardTable, TABLE_SENTINEL};` | a table waiting for its width, and the mark that holds its place |
 | `pub use typeans::{CompareOpts, DiffKind, DiffSpan, TypeComparison, TypeField, TYPE_SENTINEL};` | type-answer types, and the mark for where the answer goes |
 
 ## Internal walkthrough

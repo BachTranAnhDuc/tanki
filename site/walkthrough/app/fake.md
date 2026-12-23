@@ -8,7 +8,7 @@ Anki instance or AnkiConnect server.
 
 | Item | Purpose |
 |---|---|
-| `pub struct FakeClient { decks, queue, answered, reviews_started, fail_undo, ord, fail_cards_info, deck_browser_calls, replays, fail_replay }` | scripted `AnkiClient`, driven by whatever the test pre-loads |
+| `pub struct FakeClient { decks, queue, answered, reviews_started, fail_undo, ord, fail_cards_info, deck_browser_calls, replays, fail_replay, suspended }` | scripted `AnkiClient`, driven by whatever the test pre-loads |
 | `pub fn FakeClient::new(decks: Vec<DeckStat>, queue: Vec<Option<CurrentCard>>) -> Self` | constructs with default (non-failing, zeroed) behavior flags |
 | `pub fn some_card(id: i64) -> Option<CurrentCard>` | a plain Basic card |
 | `pub fn some_type_card(id: i64) -> Option<CurrentCard>` | a supported `[[type:Answer]]` card |
@@ -41,7 +41,7 @@ undo bookkeeping, cloze ordinal resolution, grade tallying — in
 isolation and without flakiness.
 
 `FakeClient` holds its mutable call-tracking state (`queue`, `answered`,
-`reviews_started`, `deck_browser_calls`, `replays`) in `RefCell`s so the
+`reviews_started`, `deck_browser_calls`, `replays`, `suspended`) in `RefCell`s so the
 `AnkiClient` trait methods can take `&self` — matching the real
 `HttpAnkiClient`'s shape — while still recording what was called.
 `queue: RefCell<Vec<Option<CurrentCard>>>` is the core scripting
@@ -60,7 +60,7 @@ a plain reveal instead of crashing the session; `fail_replay` makes
 <code v-pre>{{cN::…}}</code> deletion a cloze card resolves to (`ord == 0` selects
 <code v-pre>{{c1::…}}</code>). `deck_browser_calls` just counts calls, so a test can
 assert that leaving a session also leaves Anki's own reviewer, and
-`replays` does the same for `r`.
+`replays` does the same for `r`. `suspended` keeps the ids `suspend` was given.
 
 The four `some_*_card` builders are fixtures, not client behavior:
 each returns a `CurrentCard` shaped to exercise one specific code

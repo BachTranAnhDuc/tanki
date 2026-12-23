@@ -9,12 +9,12 @@ parser that connects the two.
 
 | Item | Signature | Purpose |
 |---|---|---|
-| `Action` | `pub enum Action { Reveal, Grade(u8), Replay, Undo, Suspend, Quit, ScrollUp, ScrollDown, Expand, Collapse, Back }` | Every user-triggerable command, independent of which key produced it |
+| `Action` | `pub enum Action { Reveal, Grade(u8), Replay, Undo, Suspend, Hint, Quit, ScrollUp, ScrollDown, PageUp, PageDown, Expand, Collapse, Back }` | Every user-triggerable command, independent of which key produced it |
 | `TypeConfig` | `pub struct TypeConfig { pub ignore_case: bool, pub ignore_whitespace: bool }` | Type-in-the-answer matching leniency |
 | `Config` | `pub struct Config { pub anki_url: String, pub theme: String, pub default_code_language: String, pub keys: Keymap, pub type_cfg: TypeConfig, pub image_width_percent: u16, pub styles: BTreeMap<String, StyleOverride> }` | The full deserialized `config.toml` (`type_cfg` renamed to `type` on the wire) |
 | `Config::load` | `pub fn load() -> Result<Config>` | Reads `config.toml` from the OS config dir, falling back to defaults |
 | `KeyBinding` | `pub struct KeyBinding(String)` (`#[serde(transparent)]`) | One key spec as written in TOML, e.g. `"ctrl-z"` |
-| `Keymap` | `pub struct Keymap { pub reveal, again, hard, good, easy, replay, undo, suspend, quit, scroll_up, scroll_down, expand, collapse, back: Vec<KeyBinding> }` | Every configurable action's bound keys |
+| `Keymap` | `pub struct Keymap { pub reveal, again, hard, good, easy, replay, undo, suspend, hint, quit, scroll_up, scroll_down, page_up, page_down, expand, collapse, back: Vec<KeyBinding> }` | Every configurable action's bound keys |
 | `Keymap::action_for` | `pub fn action_for(&self, key: KeyEvent) -> Option<Action>` | Resolves a real crossterm key event to an `Action`, if bound |
 
 `parse_binding` and `b` are private helpers, covered below.
@@ -77,13 +77,13 @@ method. `KeyBinding::matches` delegates to the free function
 `ctrl`+`alt`, main key `z`), accumulates `KeyModifiers` for
 recognized prefixes, and maps the final token to a `crossterm::KeyCode`
 via a fixed name table (`space`, `enter`, `up`/`down`/`left`/`right`,
-`esc`/`escape`, `tab`, or any single character literally). Unknown
+`esc`/`escape`, `tab`, `pageup`/`pgup`, `pagedown`/`pgdn`, or any single character literally). Unknown
 modifier names or unparseable mains return `None`, meaning a typo in a
 user's config silently makes that one binding never match rather than
 crashing config load — parsing failures are per-binding, not
 per-file.
 
-`Keymap`'s fourteen fields are each `Vec<KeyBinding>` (not a single
+`Keymap`'s seventeen fields are each `Vec<KeyBinding>` (not a single
 binding) so one action can have multiple keys — the default `reveal`
 is bound to both `space` and `enter`, `scroll_up` to both `k` and `up`.
 The private `b()` helper is just `KeyBinding::from` sugar used
@@ -92,12 +92,12 @@ throughout `Keymap::default()` to avoid repeating
 
 `Keymap::action_for` is a flat `if any(&self.X) { return … }` chain,
 checked in a fixed priority order: `quit` first, then `reveal`, the
-four grades, `replay`, `undo`, `suspend`, `scroll_up`, `scroll_down`,
-`expand`, `collapse`, `back`, falling through to `None` if nothing
+four grades, `replay`, `undo`, `suspend`, `hint`, `scroll_up`, `scroll_down`,
+`page_up`, `page_down`, `expand`, `collapse`, `back`, falling through to `None` if nothing
 matches. The order only matters if a user binds the same key to two
 actions in their own config (unlikely, but `quit` winning over
 everything is the deliberate safety choice — see
-[`run.rs`'s `is_ctrl_c`](/walkthrough/run), which is the *unconditional*
+Ctrl-C in [`App::on_key`](/walkthrough/app/state), which is the *unconditional*
 version of the same idea one layer up).
 
 ## Key excerpts
@@ -137,8 +137,8 @@ match std::fs::read_to_string(&path) {
 
 `Config::load` is called once, from [`run::run`](/walkthrough/run), at
 startup. `Keymap::action_for` is called through
-`App::config_keymap_action` inside
-[`run::event_loop`](/walkthrough/run) for every non-typing key press,
+[`App::on_key`](/walkthrough/app/state) for every key press that is not
+part of a typed answer,
 and the resulting `Action` is handled by
 [`App::handle`](/walkthrough/app/state). `Config::styles` is consumed
 by [`render::class_style`](/walkthrough/render/class-style).

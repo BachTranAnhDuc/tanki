@@ -72,17 +72,17 @@ pub enum Screen {
 Inbound, all of it from `run`: `App::new(client, config, media_dir)`,
 one assignment of `app.picker` (the terminal graphics protocol has to be
 probed before raw mode, so `run` detects it and hands it over),
-`app.start()`, and then per keypress `config_keymap_action`,
-`is_typing`, and either `handle(action)` or `type_key(key)`. That
-three-way branch is the whole input contract: `app` decides what typing
-mode *is* (`is_typing`), and `run` decides which of the two entry points
-a key goes to.
+`app.start()`, and then `on_key(key)` per keypress. `on_key` is the whole
+input contract: Ctrl-C quits, `type_key` takes the raw key while
+`is_typing`, and otherwise the keymap turns it into an `Action` for
+`handle`.
 
 The `ui` module is the only other consumer, entered through
 `ui::draw`'s dispatcher. It reads `app.screen`, `app.reviewed`,
 `app.session_total`, `app.queue_*`, `app.scroll`, `app.elapsed()`,
 `app.theme()`, `app.image_width_percent()` — and it writes no session
-field. Those reads happen in the per-screen modules `ui::review`,
+field, only where the card is scrolled to and `half_page`, which depend on
+the size it is drawn at. Those reads happen in the per-screen modules `ui::review`,
 `ui::picker` and `ui::done`, not in `ui::draw` itself, which only
 matches on `app.screen` and forwards. `draw`'s signature is
 `&mut App<C>` for exactly one reason: `app.image.as_mut()` has to reach
@@ -118,12 +118,12 @@ key means — it receives an `Action`.
 | `pub enum Side { Front, Back }` | out | `src/app/state/mod.rs` | the reveal state of the card in `Screen::Review`; `back` is `None` until the first reveal, so `Side::Back` and `back: Some(_)` are set together in `reveal` |
 | `pub struct TypeAnswerState { pub field: String, pub expected: String, pub input: String, pub comparison: Option<TypeComparison>, pub unsupported: Option<String> }` | out | `src/app/state/mod.rs` | `field` is the token's field name, `expected` the answer scraped from `card.fields`, `input` what has been typed, `comparison` `None` until `reveal` computes it. `unsupported: Some(note)` marks a card tanki cannot type-check — cloze with an unresolvable ordinal, or a field the note does not have; the note is shown and the card degrades to a plain reveal, with `expected` left empty |
 | `pub struct CurrentCard { pub card_id: i64, pub question: String, pub answer: String, pub deck_name: String, pub buttons: Vec<u8>, pub next_reviews: Vec<String>, pub fields: BTreeMap<String, FieldValue>, pub model_name: String }` | in | [`src/anki/types.rs`](/walkthrough/anki/types) | both sides' HTML arrive together, which is why `reveal` renders the back from data in hand instead of re-querying. `buttons.len()` is this card's real grade-button count and bounds every ease |
-| `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String> }` | in | [`src/render/html.rs`](/walkthrough/render/html) | owned `'static` output, so `Screen::Review` can hold it across frames. `app` reads `images.first()` and never inspects `text` |
-| `pub fn render_side(html: &str, theme: &Theme, hl: &Highlighter, classes: &ClassMap) -> RenderedSide` | out | `src/render/html.rs` | pure; `app` supplies the three long-lived tables it built in `App::new` |
+| `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String>, pub blanks: Vec<String>, pub tables: Vec<CardTable>, pub hints: Vec<Range<usize>> }` | in | [`src/render/html.rs`](/walkthrough/render/html) | owned `'static` output, so `Screen::Review` can hold it across frames. `app` reads `images.first()` and never inspects `text` |
+| `pub fn render_side(html: &str, hints_open: bool, theme: &Theme, hl: &Highlighter, classes: &ClassMap) -> RenderedSide` | out | `src/render/html.rs` | pure; `app` supplies the three long-lived tables it built in `App::new` |
 | `DeckTree` (opaque roots) and `pub struct DeckRow { pub path: String, pub leaf: String, pub depth: usize, pub due: u32, pub new: u32, pub learn: u32, pub review: u32, pub has_children: bool, pub expanded: bool }` | in | [`src/app/deck_tree.rs`](/walkthrough/app/deck-tree) | `DeckTree` lives inside `Screen::Picker`; `DeckRow` is produced fresh by `visible_rows()` and is what both `handle_picker` and `draw_picker` work from |
 | `Vec<DeckStat>` | in | [`src/anki/types.rs`](/walkthrough/anki/types) | the only input to `DeckTree::build`, and the source of `session_total`/`queue_new`/`queue_learn`/`queue_review` |
 | `Option<ratatui_image::picker::Picker>` and `Option<ratatui_image::protocol::StatefulProtocol>` | `Picker` in from `run`; both out to `ui` | `ratatui_image` | `picker` is the probed terminal protocol, `None` when the probe failed (no pictures, ever). `image` is one card side's encoded picture; `ui` renders it through `StatefulImage` |
-| `pub enum Action { Reveal, Grade(u8), Replay, Undo, Suspend, Quit, ScrollUp, ScrollDown, Expand, Collapse, Back }` | in | [`src/config.rs`](/walkthrough/config) | the entire vocabulary `handle` dispatches on. `Grade(u8)` carries an ease that `grade` still validates against `card.buttons.len()` |
+| `pub enum Action { Reveal, Grade(u8), Replay, Undo, Suspend, Hint, Quit, ScrollUp, ScrollDown, PageUp, PageDown, Expand, Collapse, Back }` | in | [`src/config.rs`](/walkthrough/config) | the entire vocabulary `handle` dispatches on. `Grade(u8)` carries an ease that `grade` still validates against `card.buttons.len()` |
 | `crossterm::event::KeyEvent` | in | `crossterm` | the one raw-key path, `type_key`, used only while `is_typing()` — every printable key is literal text there, so no `Action` mapping can apply |
 
 ## Invariants
@@ -150,6 +150,15 @@ key means — it receives an `Action`.
   is set, `draw_review` keeps the line being typed on in view; the arrow
   keys, a new card and `reveal` clear it, so a scroll of yours is never
   undone by a redraw.
+- **`scroll` can be past the end between a key and the next frame.**
+  Where a card ends depends on how it wraps, so `scroll_by` only stops at
+  the top and `draw_review` brings `scroll` back to the last line. It
+  writes the result into `app.scroll`, so presses past the end are not
+  owed back.
+- **`hint_open` belongs to the card on screen.** `enter_front` clears it
+  before it renders the front, `toggle_hint` flips it and renders the front
+  again, and `recolour_card` keeps it. The back is always rendered with its
+  hints open: there is nothing left to spoil.
 - **`saved_picker` is written on the way in, consumed on the way out.**
   `handle_picker` stores `(tree.expanded_paths(), selected)` at the
   moment a deck is chosen; `return_to_picker` refetches `deck_stats`

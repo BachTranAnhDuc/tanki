@@ -113,7 +113,9 @@ itself; nothing else in the program holds state between iterations.
 | `quit: bool` | the loop's exit condition, read via `should_quit` | only `Action::Quit` sets it |
 | `screen: Screen` | the entire visible state: `Picker`/`Review`/`Done`/`Error` | replacing it drops the previous variant's payload — a `Review`'s `CurrentCard` and both `RenderedSide`s go with it |
 | `reviewed`, `session_total`, `queue_new`, `queue_learn`, `queue_review`, `started`, `grades`, `last_ease` | the session's counters and clock | reset together on deck entry and on retry from `Done`/`Error`; `last_ease` is `None` when there is nothing of ours left to undo |
-| `scroll: u16` | the card's scroll offset | zeroed in `enter_front`, in `reveal` (a scrolled front must not carry its offset onto the answer side) and in `leave_card`; moved by `draw_review` to keep the input in view while `follow_input` is set |
+| `scroll: u16` | the card's scroll offset | zeroed in `enter_front`, in `reveal` (a scrolled front must not carry its offset onto the answer side) and in `leave_card`; moved by `draw_review` to keep the input in view while `follow_input` is set, and kept from going past the card's last line |
+| `half_page: u16` | rows a page key moves | written by `draw_review`: half of what the card shows |
+| `hint_open: bool` | whether the front's hint is open | cleared in `enter_front` |
 | `saved_picker: Option<(Vec<String>, usize)>` | expanded paths plus selected row, to restore the tree on `esc` | `None` means rebuild the tree from scratch |
 | `image: Option<StatefulProtocol>` | the decoded image plus the graphics protocol's cached encoding | one side's picture: dropped before the next side's is loaded, and in `leave_card` |
 | `picker: Option<Picker>` | the detected terminal graphics protocol | assigned by `run` after `App::new` and before the loop, because detection must happen before raw mode |
@@ -142,14 +144,14 @@ One piece of state lives outside `App`, deliberately:
 into visible state:
 
 ```rust
-if let Err(e) = result {
+if let Err(e) = app.on_key(key) {
     app.screen = crate::app::Screen::Error {
         message: e.to_string(),
     };
 }
 ```
 
-`result` there is whichever of the four branches ran — `handle(Quit)`
+`on_key` returns the result of whichever of its four branches ran — `handle(Quit)`
 for Ctrl-C, `type_key` while typing, `handle(action)` for a bound key,
 or `Ok(())` for an unbound one. So any error raised anywhere below
 `handle` lands on the error screen with the `Display` text of its
@@ -216,7 +218,8 @@ See [Anki client](/architecture/anki-client),
   `render_stateful_widget` needs `app.image.as_mut()`, because
   `StatefulProtocol` caches its encoded output until the picture's area
   changes, and only the drawing knows how wide the card is, so it is
-  what moves `app.scroll` to keep the line being typed on in view. `draw_picker` takes `&App<C>`,
+  what moves `app.scroll` to keep the line being typed on in view and
+  stops it at the card's last line. `draw_picker` takes `&App<C>`,
   and every branch matches on `app.screen` rather than assigning to
   it. That is what makes the unconditional per-iteration redraw safe:
   a frame cannot advance the session.
