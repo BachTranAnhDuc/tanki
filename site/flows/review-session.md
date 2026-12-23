@@ -71,6 +71,8 @@ queue has as many entries as the chosen row has root decks under it.
 | Enter the front | `enter_front(card)` | `cardsInfo` only for a `[[type:cloze:…]]` card, lazily | `scroll = 0`, `image = None`, then `screen = Screen::Review { card, side: Side::Front, front, back: None, type_answer }` | question text, deck breadcrumb, the entry queue split, `reviewed`/`session_total` progress |
 | Load the image | inside `enter_front`, when `picker.is_some()` and `front.images.first()` is `Some` | — | `image = Some(picker.new_resize_protocol(img))` | the picture inside the card, right of the text |
 | Reveal | `space`/`enter` on `Side::Front` → `reveal` | `guiShowAnswer` | `back = Some(render_side(card.answer))`, `side = Side::Back`, `scroll = 0`; `image` is dropped and rebuilt from the back's first image | answer text, with a dim line of the question above it if the answer does not repeat it |
+| Open the hint | `tab` on `Side::Front` → `toggle_hint` | — | `hint_open` flips and `front` is rendered again; `enter_front` shuts it for the next card | what the hint hides, in place of its label. Anki is not told, so the grade is not affected |
+| Scroll | `j`/`k`, the arrows, `pageup`/`pagedown` → `scroll_by` | — | `scroll`, by a row or by `half_page`; the draw brings it back to the last line | the card, with `↓ 14 more` on the outline while there is more below |
 | Replay | `r` on either side | `guiPlayAudio` | none — Anki plays the side it is on, and its deck options decide whether a side also plays by itself | nothing; audio is out of band |
 | Grade, suspend, undo | `1`–`4`, `space` on the back, `s`, `u` | — | see [Grade / suspend / undo](/flows/grade-suspend-undo) | — |
 

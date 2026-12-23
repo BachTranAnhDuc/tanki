@@ -32,8 +32,8 @@ sequenceDiagram
         R->>T: terminal.draw → ui#58;#58;draw(f, app)
         T-->>R: event#58;#58;poll(200ms)
         T-->>R: event#58;#58;read() — Press only
-        R->>R: is_ctrl_c → is_typing → keymap
-        R->>A: type_key(key) or handle(action)
+        R->>A: on_key(key)
+        A->>A: ctrl-c → is_typing → keymap
         A-->>R: Result
         Note over R,A: Err → app.screen = Screen#58;#58;Error
         R->>A: should_quit()?
@@ -48,10 +48,9 @@ sequenceDiagram
 the returned `Error` to an exit code. Nothing calls `event_loop`; it is
 private to the module.
 
-**Outbound.** `run` depends on `config` (`Config::load`, `Action`),
+**Outbound.** `run` depends on `config` (`Config::load`),
 `anki` (the `AnkiClient` trait and `HttpAnkiClient`), `app`
-(`App::with_omarchy`, `App::refresh_theme`, `App::start`, `App::handle`, `App::type_key`,
-`App::is_typing`, `App::config_keymap_action`, `App::should_quit`,
+(`App::with_omarchy`, `App::refresh_theme`, `App::start`, `App::on_key`, `App::should_quit`,
 and a direct write to `app.screen`), `ui` (`draw`), `error`, plus
 crossterm, ratatui and `ratatui_image::picker::Picker`.
 
@@ -76,8 +75,7 @@ caller rather than being logged and dropped.
 | `pub fn preflight<C: AnkiClient>(client: &C) -> Result<PathBuf>` | `run` → `anki` → `run` | `src/run.rs` | generic over the client, so the tests call it with `FakeClient`; returns Anki's `collection.media` path |
 | `Config` | `config` → `run` → `app` | `src/config.rs` | `run` reads exactly one field, `anki_url`, then moves the whole thing into `App::with_omarchy` |
 | `HttpAnkiClient` | `run` → `app` | `src/anki/client.rs` | constructed here, moved into `App::with_omarchy`; `run` holds no client afterwards |
-| `crossterm::event::KeyEvent` | terminal → `run` | crossterm | reaches `app` unresolved in the typing branch (`type_key(key)`), resolved in the action branch |
-| `Option<Action>` | `app` → `run` | `src/config.rs` | via `app.config_keymap_action(key)`, which forwards to `Config::keys.action_for`; `run` has no `Config` of its own by then |
+| `crossterm::event::KeyEvent` | terminal → `run` | crossterm | handed to `App::on_key` as it came; `app` decides what it means |
 | `App<HttpAnkiClient>` | `run` owns it | `src/app/state/mod.rs` | `event_loop` is monomorphised on the concrete client, unlike `App<C>` itself — the trait's purpose is `FakeClient` in `app`'s tests, not a second production client |
 | `Terminal<CrosstermBackend<Stdout>>` | `run` owns it | ratatui | passed to `draw` per frame; never escapes the module |
 | `Option<Picker>` | `run` → `app.picker` | ratatui-image | `None` when detection fails; images are then simply not rendered |
@@ -120,16 +118,16 @@ caller rather than being logged and dropped.
   Without the filter, holding `3` would grade a card several times and
   every keystroke would fire twice — one grade per press *and* one per
   release.
-- **`is_ctrl_c` precedes the keymap lookup.** Ctrl-C is the universal
+- **`App::on_key` tests Ctrl-C before the keymap.** Ctrl-C is the universal
   exit and must work while typing an answer, where every printable key
-  is captured as literal text. Checking it after `is_typing` would make
-  Ctrl-C insert a character on a type-in card.
+  is captured as literal text. Checking it after `is_typing` would leave
+  no way to quit from a type-in card.
 - **`app.is_typing()` diverts keys ahead of any binding.** On a
   supported type-answer front, `type_key` gets the raw `KeyEvent` and
   the keymap is never consulted — otherwise typing "quiz" would quit on
-  the `q`. This is why the typing branch takes a `KeyEvent` rather than
-  an `Action`: the meaning of a key depends on the screen, and only
-  `app` knows the screen.
+  the `q`. This is why `run` hands over a `KeyEvent` rather than an
+  `Action`: the meaning of a key depends on the screen, and only `app`
+  knows the screen.
 - **An unbound key is `Ok(())`.** The `else` arm exists so that an
   unrecognised key is a no-op rather than a lookup failure; the loop
   falls through to the redraw and the `should_quit` check.
@@ -151,7 +149,7 @@ caller rather than being logged and dropped.
 | Graphics protocol detection fails | swallowed by `.ok()` in `detect_picker` | `run` | no pictures; nothing is reported |
 | Unknown `theme` name, or unparseable `[styles.*]` colour | `Error::Config` from `ThemeSource::new` or `ClassMap::new` | `App::with_omarchy(...)?` returns from `run` directly, after the alt screen has been entered and before the teardown block | nothing, and the alt screen is not restored; exit 1 |
 | `app.start()` fails (initial `getDeckStats`) | any `Error` | `app.start()?` **propagates** — it is above the funnel | no error screen at all; teardown restores the shell, nothing is printed, exit 1 (2 for `Unreachable`) |
-| Any action error under `handle`/`type_key` | any `Error` | `event_loop`'s funnel: `app.screen = Screen::Error { message }` | the error screen, loop continues |
+| Any action error under `on_key` | any `Error` | `event_loop`'s funnel: `app.screen = Screen::Error { message }` | the error screen, loop continues |
 | `terminal.draw`, `event::poll` or `event::read` fails | `Error::Io` via `?` | propagates out of `event_loop`, ends the loop | teardown runs, nothing is printed, exit 1 |
 | Panic anywhere | not an `Error` | the panic hook restores the terminal, then the default hook prints | the normal Rust panic message on a usable shell |
 
@@ -199,8 +197,9 @@ facts:
 - **New action:** add the variant to `Action` and its `Vec<KeyBinding>`
   field to `Keymap`, add the arm in `Keymap::action_for` (first match
   wins, so order decides precedence), then handle it in `App::handle`.
-  `event_loop` needs no change — it dispatches whatever
-  `config_keymap_action` returns. See [config.rs](/walkthrough/config)
+  `event_loop` needs no change, and nor does `App::on_key` — it
+  dispatches whatever `action_for` returns. The keys that work while an
+  answer is typed are `type_key`'s, not the keymap's. See [config.rs](/walkthrough/config)
   and [App state](/architecture/app-state).
 - **New screen:** `run` needs no change either; the full checklist is
   [Adding a screen](/contributing/adding-a-screen).

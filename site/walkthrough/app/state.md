@@ -22,7 +22,7 @@ covered separately in
 | `pub fn App::new(client: C, config: Config, media_dir: PathBuf) -> Result<App<C>>` | constructs the app, builds the theme, highlighter and class map from config |
 | `pub fn App::should_quit(&self) -> bool` | whether the event loop should exit |
 | `pub fn App::theme(&self) -> &Theme` | accessor for the resolved theme |
-| `pub fn App::config_keymap_action(&self, key: crossterm::event::KeyEvent) -> Option<Action>` | maps a raw key through the loaded keymap |
+| `pub fn App::on_key(&mut self, key: KeyEvent) -> Result<()>` | everything a key press can do: ctrl-c quits, `type_key` takes it while an answer is typed, and otherwise the loaded keymap decides |
 | `pub fn App::start(&mut self) -> Result<()>` | fetches deck stats, lands on `Picker` or `Done` |
 | `pub fn App::handle(&mut self, action: Action) -> Result<()>` | top-level action dispatch, screen-independent quit handling |
 | `pub fn App::elapsed(&self) -> String` | `m:ss` elapsed since session start |
@@ -30,7 +30,7 @@ covered separately in
 
 `App<C>`'s `pub` fields: `screen`, `reviewed`, `session_total`,
 `queue_new`, `queue_learn`, `queue_review`, `started`, `grades`,
-`scroll`, `follow_input`, `image`, `picker`. Private fields relevant to
+`scroll`, `half_page`, `follow_input`, `image`, `picker`. Private fields relevant to
 this page: `last_ease: Option<u8>` and
 `saved_picker: Option<(Vec<String>, usize)>` (see below). Those
 private fields are private to the whole `state` module, not to
@@ -219,8 +219,7 @@ Action::Collapse => {
 ## Callers / callees
 
 [`run.rs`](/walkthrough/run) constructs `App<HttpAnkiClient>`, calls
-`start()` once, and feeds every key through `config_keymap_action` then
-`handle()` in its event loop. [`src/ui/`](/walkthrough/ui/index) reads
+`start()` once, and feeds every key to `on_key` in its event loop. [`src/ui/`](/walkthrough/ui/index) reads
 `app.screen`, `theme()`, and the `pub` counters to draw. The two files
 this page covers call into [Deck tree](/walkthrough/app/deck-tree) for
 `DeckTree`/`DeckRow`/`parent_path`, [`Config`](/walkthrough/config) for

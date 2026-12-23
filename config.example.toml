@@ -31,9 +31,14 @@ undo = ["u"]
 # recording a grade, so the session summary's percentages can add up to less
 # than 100 % after one.
 suspend = ["s"]
+# Open the hint on a card's front ({{hint:Field}}), or shut it again.
+hint = ["tab"]
 quit = ["q"]
 scroll_up = ["k", "up"]
 scroll_down = ["j", "down"]
+# Half of what the card shows; reviewing only.
+page_up = ["pageup"]
+page_down = ["pagedown"]
 # Deck picker only: open / close the selected deck's subdecks.
 # `collapse` on an already-closed deck (or a leaf) steps up to its parent.
 expand = ["l", "right"]
@@ -46,6 +51,9 @@ back = ["esc"]
 # Type-in-the-answer cards ({{type:Field}}).
 # On these cards, letters/space/digits are typed after the `❯` in the card;
 # press `enter` to check (space types a space, it does not reveal).
+# The bindings above do not apply while typing. These keys do, and are fixed:
+# enter, esc, tab (hint), up/down, pageup/pagedown, ctrl-r (replay),
+# ctrl-s (suspend) and ctrl-c (quit).
 [type]
 ignore_case = false        # true = case-insensitive comparison
 ignore_whitespace = false  # true = trim and collapse whitespace before comparing

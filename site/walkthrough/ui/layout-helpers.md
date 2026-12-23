@@ -27,6 +27,7 @@ Every item here is `pub(super)`, and nothing on this page is `pub` — but `supe
 | `pub(super) fn centred_block(area: Rect, rows: u16) -> Rect` | `area` cut to `rows` and centred vertically, or all of it when it is not taller |
 | `pub(super) fn outline(frame, area: Rect, style: Style, top: Line, bottom: Line) -> Rect` | draws a square outline with `top` and `bottom` between its corners; returns the area inside |
 | `pub(super) fn padded(inside: Rect) -> Rect` | that area less `PAD` cells on either side |
+| `pub(super) fn text_area(area: Rect) -> Rect` | the same for an outline not drawn yet |
 | `pub(super) fn edge(left: Vec<Span>, right: Vec<Span>, width: u16, line: Style) -> Line` | one horizontal edge, `─ left ───── right ─` |
 | `pub(super) fn split_row(left: Vec<Span>, right: Vec<Span>, width: u16) -> Line` | `left` against the start, `right` against the end; `right` dropped unless both fit with a two-cell gap |
 | `pub(super) fn button(text: Vec<Span>, theme: &Theme) -> Vec<Span>` | `text` with a cell of padding either side, on the `theme.raised` tint |
@@ -44,6 +45,7 @@ Every item here is `pub(super)`, and nothing on this page is `pub` — but `supe
 | `pub(super) fn review_rows(area: Rect) -> ReviewRows` | vertical row plan for the review screen, roomy or compact |
 | `pub(super) fn compact_body(area: Rect) -> Rect` | insets a compact card's text to where it would sit inside an outline |
 | `pub(super) fn is_mark(line: &Line, sentinel: &str) -> bool` | whether a line is nothing but one of the card renderer's placeholders |
+| `pub(super) fn expand_tables(lines: Vec<Line<'static>>, tables: &[CardTable], width: u16) -> Vec<Line<'static>>` | replace each `TABLE_SENTINEL` line with the next table, laid out in `width` cells |
 | `pub(super) fn expand_rules(text: Text<'static>, width: u16) -> Text<'static>` | replace `RULE_SENTINEL` lines with a real-width horizontal rule |
 
 ## Internal walkthrough

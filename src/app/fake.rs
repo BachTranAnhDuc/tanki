@@ -32,6 +32,8 @@ pub struct FakeClient {
     /// When set, `gui_play_audio` fails, as it does on an AnkiConnect too old
     /// to know the action.
     pub fail_replay: bool,
+    /// The cards suspended, in order.
+    pub suspended: RefCell<Vec<i64>>,
 }
 
 impl FakeClient {
@@ -46,6 +48,7 @@ impl FakeClient {
             deck_browser_calls: RefCell::new(0),
             replays: RefCell::new(0),
             fail_replay: false,
+            suspended: RefCell::new(vec![]),
             fail_cards_info: false,
         }
     }
@@ -191,7 +194,8 @@ impl AnkiClient for FakeClient {
         *self.deck_browser_calls.borrow_mut() += 1;
         Ok(true)
     }
-    fn suspend(&self, _card_ids: &[i64]) -> Result<bool> {
+    fn suspend(&self, card_ids: &[i64]) -> Result<bool> {
+        self.suspended.borrow_mut().extend(card_ids);
         Ok(true)
     }
     fn media_dir(&self) -> Result<PathBuf> {

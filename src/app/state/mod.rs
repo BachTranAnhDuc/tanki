@@ -14,6 +14,7 @@ use crate::config::{Action, Config};
 use crate::error::Result;
 use crate::render::typeans::TypeComparison;
 use crate::render::{ClassMap, Highlighter, RenderedSide, Theme, ThemeSource};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::path::PathBuf;
 
 mod picker;
@@ -127,11 +128,17 @@ pub struct App<C: AnkiClient> {
     /// something we never counted, and decrementing then would report a
     /// session shorter than it was.
     last_ease: Option<u8>,
+    /// Rows of the card scrolled past. The drawing brings it back when it goes
+    /// beyond the end, which only the drawing knows.
     pub scroll: u16,
+    /// Rows a page key moves: half of what the card shows, as last drawn.
+    pub half_page: u16,
     /// Set by typing and cleared by scrolling: the next frame moves `scroll`
     /// just far enough to show the input, which sits in the card's text and
     /// can be below what fits. Only the drawing knows where that is.
     pub follow_input: bool,
+    /// Whether the hint on this card's front is open.
+    hint_open: bool,
     /// Tree shape and selection to restore when returning to the picker: the
     /// expanded paths plus the selected row index.
     saved_picker: Option<(Vec<String>, usize)>,
@@ -189,7 +196,9 @@ impl<C: AnkiClient> App<C> {
             grades: [0; 4],
             last_ease: None,
             scroll: 0,
+            half_page: 1,
             follow_input: false,
+            hint_open: false,
             saved_picker: None,
             image: None,
             picker: None,
@@ -230,8 +239,25 @@ impl<C: AnkiClient> App<C> {
         self.config.image_width_percent
     }
 
-    pub fn config_keymap_action(&self, key: crossterm::event::KeyEvent) -> Option<Action> {
-        self.config.keys.action_for(key)
+    /// The fake a test scripted, to see what was asked of it.
+    #[cfg(test)]
+    pub fn client(&self) -> &C {
+        &self.client
+    }
+
+    /// Everything a key press can do. `ctrl-c` quits from anywhere, even
+    /// where every printable key is an answer being typed; the configured
+    /// keymap applies everywhere else.
+    pub fn on_key(&mut self, key: KeyEvent) -> Result<()> {
+        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            self.handle(Action::Quit)
+        } else if self.is_typing() {
+            self.type_key(key)
+        } else if let Some(action) = self.config.keys.action_for(key) {
+            self.handle(action)
+        } else {
+            Ok(())
+        }
     }
 
     pub fn start(&mut self) -> Result<()> {

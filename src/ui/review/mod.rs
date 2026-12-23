@@ -7,9 +7,10 @@ mod typing;
 use crate::anki::AnkiClient;
 use crate::app::{App, Screen, Side};
 use crate::render::{Theme, RULE_SENTINEL, TYPE_SENTINEL};
-use crate::ui::chrome::{column, edge, hint_line, outline, padded};
+use crate::ui::chrome::{column, edge, hint_line, outline, text_area};
 use layout::{
-    column_cap, compact_body, expand_rules, is_mark, review_rows, state_label, text_and_picture,
+    column_cap, compact_body, expand_rules, expand_tables, is_mark, review_rows, state_label,
+    text_and_picture,
 };
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -18,7 +19,8 @@ use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::Frame;
 use ratatui_image::FilterType;
 use rows::{
-    compact_grades, compact_line, grade_line, header_line, progress_edge, recap_line, reveal_line,
+    compact_grades, compact_line, grade_line, header_line, more_below, progress_edge, recap_line,
+    reveal_line,
 };
 use typing::typed_lines;
 
@@ -31,46 +33,52 @@ fn reveal_hint(type_front: bool) -> (&'static str, &'static str) {
     }
 }
 
-/// The keys row. Under a row of buttons it is only the keys that are not the
-/// main action; compact has no such row, so there it carries that too.
-fn keys_line(
-    side: &Side,
-    type_front: bool,
+/// The keys that work on a front. Under the row that says how to turn the card
+/// over that is all but that one; compact has no such row, so there it leads.
+fn front_keys(type_front: bool, hint: bool, compact: bool) -> Vec<(&'static str, &'static str)> {
+    let mut keys = Vec::new();
+    if compact {
+        keys.push(reveal_hint(type_front));
+    }
+    if hint {
+        keys.push(("tab", "hint"));
+    }
+    // Letters are the answer while there is one to type.
+    let [replay, suspend, quit] = if type_front {
+        ["ctrl+r", "ctrl+s", "ctrl+c"]
+    } else {
+        ["r", "s", "q"]
+    };
+    keys.extend([
+        (replay, "replay"),
+        (suspend, "suspend"),
+        ("esc", "decks"),
+        (quit, "quit"),
+    ]);
+    keys
+}
+
+/// The keys row on a back. Compact has no row of buttons above it, so there it
+/// carries the grades and has room for little else.
+fn back_keys(
     compact: bool,
     buttons: usize,
     intervals: &[String],
     width: u16,
     theme: &Theme,
 ) -> Line<'static> {
-    const FRONT: [(&str, &str); 4] = [
+    if compact {
+        let tail = hint_line(&[("esc", "decks"), ("u", "undo")], u16::MAX, theme);
+        return compact_grades(buttons, intervals, tail, width, theme);
+    }
+    let keys = [
         ("r", "replay"),
+        ("u", "undo"),
         ("s", "suspend"),
         ("esc", "decks"),
         ("q", "quit"),
     ];
-    match (side, compact) {
-        (Side::Front, false) => hint_line(&FRONT, width, theme),
-        (Side::Front, true) => {
-            let mut keys = vec![reveal_hint(type_front)];
-            keys.extend(FRONT);
-            hint_line(&keys, width, theme)
-        }
-        (Side::Back, false) => hint_line(
-            &[
-                ("r", "replay"),
-                ("u", "undo"),
-                ("s", "suspend"),
-                ("esc", "decks"),
-                ("q", "quit"),
-            ],
-            width,
-            theme,
-        ),
-        (Side::Back, true) => {
-            let tail = hint_line(&[("esc", "decks"), ("u", "undo")], u16::MAX, theme);
-            compact_grades(buttons, intervals, tail, width, theme)
-        }
-    }
+    hint_line(&keys, width, theme)
 }
 
 pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, area: Rect) {
@@ -100,9 +108,10 @@ pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, ar
     let buttons = card.buttons.len();
     let intervals = card.next_reviews.clone();
     let card_type = card.model_name.clone();
-    let body_text = match (side, back) {
-        (Side::Back, Some(b)) => b.text.clone(),
-        _ => front.text.clone(),
+    let has_hint = !front.hints.is_empty();
+    let shown = match (side, back) {
+        (Side::Back, Some(back)) => back,
+        _ => front,
     };
     // The outline is the accent until there is a typed answer to judge.
     let (line, title) = match type_answer.as_ref().and_then(|ta| ta.matched()) {
@@ -122,7 +131,7 @@ pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, ar
         // outranks a snapshot of the queue it started from.
         frame.render_widget(
             Paragraph::new(compact_line(
-                state,
+                state.clone(),
                 &deck_name,
                 &card_type,
                 progress,
@@ -138,15 +147,7 @@ pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, ar
             Paragraph::new(header_line(&deck_name, queue, r.header.width, &theme)),
             r.header,
         );
-        let between = r.card.width.saturating_sub(2);
-        let card_type = Span::styled(card_type, theme.dim);
-        padded(outline(
-            frame,
-            r.card,
-            line,
-            edge(vec![state], vec![card_type], between, line),
-            progress_edge(progress, &elapsed, between, line, &theme),
-        ))
+        text_area(r.card)
     };
 
     // Text on the left, picture (if any) on the right.
@@ -157,16 +158,18 @@ pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, ar
         (inside, None)
     };
 
-    let mut lines = Vec::with_capacity(body_text.lines.len() + 4);
+    let mut lines = Vec::with_capacity(shown.text.lines.len() + 4);
     if *side == Side::Back {
         // Turning the card over must not throw the question away: a dim recap
         // and a rule keep it above the answer, unless that already shows it.
-        if let Some(recap) = recap_line(front, &body_text, body.width, &theme) {
+        if let Some(recap) = recap_line(front, &shown.text, body.width, &theme) {
             lines.push(recap);
             lines.push(Line::from(Span::styled(RULE_SENTINEL, theme.rule)));
         }
     }
-    lines.extend(body_text.lines);
+    // Before anything is placed by line: a table is as many as it needs.
+    let text = shown.text.lines.clone();
+    lines.extend(expand_tables(text, &shown.tables, body.width));
     // Where the template asks for the typed answer, or after everything else
     // when it does not say.
     let mark = lines.iter().position(|l| is_mark(l, TYPE_SENTINEL));
@@ -178,29 +181,44 @@ pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, ar
     let input_end = at + typed.len();
     lines.splice(at..at + usize::from(mark.is_some()), typed);
     let side = side.clone();
+    // Blank lines at the end of a field are not more to read.
+    let is_blank = |l: &Line| l.spans.iter().all(|s| s.content.trim().is_empty());
+    while lines.last().is_some_and(is_blank) {
+        lines.pop();
+    }
     let text = expand_rules(Text::from(lines), body.width);
+    let wrapped = |text: Text<'static>| Paragraph::new(text).wrap(Wrap { trim: false });
+    let rows = |text: Text<'static>| {
+        u16::try_from(wrapped(text).line_count(body.width)).unwrap_or(u16::MAX)
+    };
     if type_front && app.follow_input {
-        let rows = |lines: &[Line<'static>]| {
-            let text = Text::from(lines.to_vec());
-            let rows = Paragraph::new(text)
-                .wrap(Wrap { trim: false })
-                .line_count(body.width);
-            u16::try_from(rows).unwrap_or(u16::MAX)
-        };
+        let above = |line: usize| rows(Text::from(text.lines[..line].to_vec()));
         // The cursor is at the input's end, so that is the part that wins
         // when the whole of it does not fit.
-        let end = rows(&text.lines[..input_end]);
         app.scroll = app
             .scroll
-            .min(rows(&text.lines[..at]))
-            .max(end.saturating_sub(body.height));
+            .min(above(at))
+            .max(above(input_end).saturating_sub(body.height));
     }
-    frame.render_widget(
-        Paragraph::new(text)
-            .wrap(Wrap { trim: false })
-            .scroll((app.scroll, 0)),
-        body,
-    );
+    // Only here is it known how far the card goes, so this is where scrolling
+    // stops.
+    let beyond = rows(text.clone()).saturating_sub(body.height);
+    app.scroll = app.scroll.min(beyond);
+    app.half_page = (body.height / 2).max(1);
+    let below = usize::from(beyond - app.scroll);
+    frame.render_widget(wrapped(text).scroll((app.scroll, 0)), body);
+
+    if !r.compact {
+        let between = r.card.width.saturating_sub(2);
+        let card_type = Span::styled(card_type, theme.dim);
+        outline(
+            frame,
+            r.card,
+            line,
+            edge(vec![state], vec![card_type], between, line),
+            progress_edge(progress, &elapsed, below, between, line, &theme),
+        );
+    }
 
     if let (Some(area), Some(proto)) = (picture, app.image.as_mut()) {
         // `StatefulImage::new()` defaults to `Resize::Fit(None)`, and `None`
@@ -216,18 +234,13 @@ pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, ar
         );
     }
 
-    // Compact only: a rule separating the card's business from the keys.
+    // Compact only: a rule separating the card's business from the keys, which
+    // also says how much of the card is below, having no outline to.
     if let Some(rule) = r.rule {
-        frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::raw(" "),
-                Span::styled(
-                    "\u{2500}".repeat(rule.width.saturating_sub(2) as usize),
-                    theme.rule,
-                ),
-            ])),
-            rule,
-        );
+        let more = more_below(below, &theme).into_iter().collect();
+        let mut line = edge(vec![], more, rule.width.saturating_sub(2), theme.rule);
+        line.spans.insert(0, Span::raw(" "));
+        frame.render_widget(Paragraph::new(line), rule);
     }
 
     // The grades on the back, the one key that turns the card over on the
@@ -243,18 +256,15 @@ pub(super) fn draw_review<C: AnkiClient>(frame: &mut Frame, app: &mut App<C>, ar
         frame.render_widget(Paragraph::new(row), actions);
     }
 
-    frame.render_widget(
-        Paragraph::new(keys_line(
-            &side,
-            type_front,
-            r.compact,
-            buttons,
-            &intervals,
+    let keys = match side {
+        Side::Front => hint_line(
+            &front_keys(type_front, has_hint, r.compact),
             r.keys.width,
             &theme,
-        )),
-        r.keys,
-    );
+        ),
+        Side::Back => back_keys(r.compact, buttons, &intervals, r.keys.width, &theme),
+    };
+    frame.render_widget(Paragraph::new(keys), r.keys);
 }
 
 #[cfg(test)]

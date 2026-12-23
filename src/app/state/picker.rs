@@ -209,17 +209,17 @@ mod tests {
 
         // Full path: keymap resolves the key, then handle() dispatches it.
         let down = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
-        assert_eq!(app.config_keymap_action(down), Some(Action::ScrollDown));
-        app.handle(app.config_keymap_action(down).unwrap()).unwrap();
+        assert_eq!(app.config.keys.action_for(down), Some(Action::ScrollDown));
+        app.on_key(down).unwrap();
         assert!(matches!(app.screen, Screen::Picker { selected: 1, .. }));
 
         let up = KeyEvent::new(KeyCode::Up, KeyModifiers::NONE);
-        assert_eq!(app.config_keymap_action(up), Some(Action::ScrollUp));
+        assert_eq!(app.config.keys.action_for(up), Some(Action::ScrollUp));
         app.handle(Action::ScrollUp).unwrap();
         assert!(matches!(app.screen, Screen::Picker { selected: 0, .. }));
 
         let j = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE);
-        assert_eq!(app.config_keymap_action(j), Some(Action::ScrollDown));
+        assert_eq!(app.config.keys.action_for(j), Some(Action::ScrollDown));
     }
 
     #[test]

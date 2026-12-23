@@ -91,7 +91,8 @@ color15 = "#ffffff"
 fn rich_card() -> CurrentCard {
     let front = r#"<div class="meta-row"><span class="chip chip--pos">phr-v</span>
         <span class="chip chip--register">informal</span><span class="chip chip--ref">2.2</span></div>
-        <p>happy to <span class="cloze">[...]</span> my <code>image</code>, <a href="x">Definition</a></p>
+        <p>happy to <span class="cloze">[...]</span> my <code>image</code>, <a href="x">more</a></p>
+        <a class=hint href="">Definition</a><div class=hint style="display: none">show people</div>
         [[type:Answer]]"#;
     let back = r#"<p>happy to <span class="cloze">show off</span> my image</p><hr>
         <div class="section-label">Note</div><div class="term-label">See</div>
@@ -417,28 +418,33 @@ fn switch(omarchy: &Current, app: &mut App<FakeClient>, fixture: &Fixture) {
 
 #[test]
 fn switching_theme_recolours_the_card_on_screen_and_keeps_your_place() {
-    // Half way through typing an answer, scrolled down a row.
+    // Half way through typing an answer, hint open, scrolled down a row.
     let (omarchy, mut app) = on_the_front(&KANAGAWA, true);
     type_text(&mut app, "sho");
+    app.type_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE))
+        .unwrap();
     app.scroll = 1;
     switch(&omarchy, &mut app, &CATPPUCCIN);
-    let front = drawn(&mut app, 88, 18);
+    // Too short for the whole card, or there would be nowhere to scroll to.
+    let front = drawn(&mut app, 88, 6);
     assert_eq!(ink_of(&front, "[...]"), Color::Rgb(0xf9, 0xe2, 0xaf));
     ink_of(&front, "sho\u{258c}");
+    ink_of(&front, "show people");
     assert_eq!(app.scroll, 1);
 
     // The same card again on the back, where the answer has been checked.
     enter(&mut app);
     app.scroll = 2;
     switch(&omarchy, &mut app, &MIASMA);
-    let back = drawn(&mut app, 88, 44);
+    let back = drawn(&mut app, 88, 12);
+    assert_eq!(app.scroll, 2);
     let (_fresh_dir, mut fresh) = on_the_front(&MIASMA, true);
     type_text(&mut fresh, "sho");
     enter(&mut fresh);
     fresh.scroll = 2;
     assert_eq!(
         back,
-        drawn(&mut fresh, 88, 44),
+        drawn(&mut fresh, 88, 12),
         "not what a card opened under the new theme looks like"
     );
 }

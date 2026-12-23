@@ -8,9 +8,9 @@ ways back out — quit, the picker, or a retry that re-asks Anki.
 
 None beyond "the event loop is running". The funnel is
 screen-independent: `Picker`, `Review`, `Done` and `Error` itself all
-dispatch through the same `App::handle` call in `run::event_loop`, and
-every one of them can raise. Typing an answer routes through
-`App::type_key` instead, which returns the same `Result` and is funnelled
+dispatch through the same `App::on_key` call in `run::event_loop`, and
+every one of them can raise. Inside it, typing an answer routes
+to `type_key` rather than `handle`, which returns the same `Result` and is funnelled
 identically.
 
 The one thing that must already have happened is `app.start()`. It runs
@@ -58,7 +58,7 @@ sequenceDiagram
 | 1. dispatch | a key press that `Keymap::action_for` resolves | — | — | the previous frame is still on screen |
 | 2. the call fails | `HttpAnkiClient::invoke` in `src/anki/client.rs` | whatever the action needed — `guiShowAnswer`, `guiAnswerCard`, `guiDeckReview`, `guiCurrentCard`, `deckNamesAndIds`, `getDeckStats` | none — the mutation the action wanted never runs | — |
 | 3. `Err` unwinds | `?` in `grade` / `reveal` / `advance_deck_or_finish` / `return_to_picker`, then out of `App::handle` | — | **none.** `App` has no `Screen::Error` assignment anywhere in `src/app/state/` | — |
-| 4. the funnel | `if let Err(e) = result` in `run::event_loop` | — | `app.screen = Screen::Error { message: e.to_string() }` — the `thiserror` `Display` string, so `Error::AnkiConnect` contributes `"AnkiConnect returned an error: …"` | — |
+| 4. the funnel | `if let Err(e) = app.on_key(key)` in `run::event_loop` | — | `app.screen = Screen::Error { message: e.to_string() }` — the `thiserror` `Display` string, so `Error::AnkiConnect` contributes `"AnkiConnect returned an error: …"` | — |
 | 5. redraw | top of the next loop iteration, unconditional | — | — | `draw_error` in `src/ui/error.rs`: a red outline (`theme.wrong`) centred in a 72-cell column with the title `Error`, the message verbatim and wrapped (`Wrap { trim: false }`) with the box sized to fit it, and a key hint row |
 | 6. `q` | `Action::Quit`, intercepted in `App::handle` before screen dispatch | — | `quit = true` and nothing else — no `leave_card`, so Anki stays parked in its own reviewer | last frame; `should_quit` breaks the loop and `run` restores the terminal |
 | 7. `esc` | `Action::Back` → `return_to_picker` | `guiDeckBrowser` (swallowed), then `deckNamesAndIds` + `getDeckStats` | `image = None`, `scroll = 0`, `deck_queue.clear()`, then the tree is rebuilt and `saved_picker.take()`'s expanded paths and selection are reapplied. `reviewed`, `grades`, `last_ease`, `started`, `session_total` and the `queue_*` split all **survive** | `draw_picker` — or `draw_done` if the rebuilt tree is empty, still reporting the abandoned session's counts and its running clock |
@@ -134,14 +134,14 @@ in a state that could show one.
   empty `DeckTree`. A following `esc` then rebuilds the tree from scratch:
   `saved_picker` was cleared by the retry, so the abandoned session's
   expansion is not restored.
-- **An error while typing an answer.** `event_loop` chooses `type_key`
+- **An error while typing an answer.** `App::on_key` chooses `type_key`
   over the keymap on `app.is_typing()`, and `type_key`'s `enter` and `esc`
   arms both propagate. Once the funnel assigns `Screen::Error` the screen
   is no longer `Review`, so `is_typing` goes `false` and the next key is
   read as a binding again — `r` retries rather than typing an `r`. The
   typed input dies with the card; see [Type answer](/flows/type-answer).
 - **`ctrl-c` from the error screen** is checked before the keymap by
-  `is_ctrl_c` in `src/run.rs` and dispatches `Action::Quit`, which
+  `App::on_key` and dispatches `Action::Quit`, which
   `App::handle` intercepts before the `Done`/`Error` arm ever sees it.
   Same teardown as `q`: none.
 - **The message is Anki's own text, verbatim.** `draw_error` does not
@@ -168,8 +168,8 @@ In call order:
 - `run::preflight` and `run::run` (stderr hint, raw mode, panic hook,
   `App::new(...)?`, teardown ordering) — `src/run.rs`
 - `ThemeSource::new` — `src/render/source.rs`; `Palette::named` — `src/render/palette.rs`; `ClassMap::new` — `src/render/class_style.rs`
-- `run::event_loop` — `is_ctrl_c`, `app.start()?`, and the
-  `if let Err(e) = result` funnel — `src/run.rs`
+- `run::event_loop` — `app.start()?`, and the
+  `if let Err(e) = app.on_key(key)` funnel — `src/run.rs`
 - `App::handle`'s `Done`/`Error` arm and `App::start` —
   `src/app/state/mod.rs`
 - `App::leave_card`, `App::grade`, `App::grade_advance` and the

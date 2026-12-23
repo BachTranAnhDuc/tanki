@@ -25,7 +25,7 @@ session counters, which is the part the diagram cannot show.
   selected deck that is one qualified path — `guiDeckReview` recurses
   into subdecks itself; for the synthetic `All due` row it is every
   visible root.
-- `is_typing()` is false, otherwise `run::event_loop` routes the key to
+- `is_typing()` is false, otherwise `App::on_key` routes the key to
   `type_key` instead and every printable character is literal text —
   see [Type answer](/flows/type-answer).
 

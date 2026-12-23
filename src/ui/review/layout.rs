@@ -3,7 +3,7 @@
 //! body width.
 
 use crate::app::Side;
-use crate::render::RULE_SENTINEL;
+use crate::render::{CardTable, RULE_SENTINEL, TABLE_SENTINEL};
 use crate::ui::chrome::{COLUMN_MAX, PAD};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span, Text};
@@ -119,6 +119,26 @@ pub(super) fn compact_body(area: Rect) -> Rect {
 /// renderer leaves for things it cannot draw itself.
 pub(super) fn is_mark(line: &Line, sentinel: &str) -> bool {
     line.spans.len() == 1 && line.spans[0].content == sentinel
+}
+
+/// Lays out each table where its [`TABLE_SENTINEL`] line is, in `width` cells.
+pub(super) fn expand_tables(
+    lines: Vec<Line<'static>>,
+    tables: &[CardTable],
+    width: u16,
+) -> Vec<Line<'static>> {
+    let mut tables = tables.iter();
+    let mut out = Vec::with_capacity(lines.len());
+    for line in lines {
+        match tables.as_slice().first() {
+            Some(table) if is_mark(&line, TABLE_SENTINEL) => {
+                out.extend(table.lines(width));
+                tables.next();
+            }
+            _ => out.push(line),
+        }
+    }
+    out
 }
 
 /// Replaces each [`RULE_SENTINEL`] line with a rule of the real inner width.

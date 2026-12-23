@@ -19,7 +19,7 @@ with a dim note and an ordinary reveal.
 - `Screen::Review` is live with `side: Side::Front` and
   `type_answer: Some(_)`.
 - That state's `unsupported` is `None`, which makes `App::is_typing()`
-  true. `run::event_loop` checks `is_typing()` *before* consulting the
+  true. `App::on_key` checks `is_typing()` *before* consulting the
   keymap, so every printable key — including `space`, digits, and
   whatever letters the reviewer bound to grades — routes to `type_key`
   as literal text instead of firing an `Action`. The one exception is
@@ -70,7 +70,9 @@ sequenceDiagram
 | 4. render the front | `App::render`: `render_side` on the question HTML with `TYPE_SENTINEL` in place of the *first* matching token | — | `Screen::Review { side: Side::Front, front, back: None, type_answer }`; `scroll` reset to 0, `image` refreshed from `front.images` | the question, with an accent `❯ ` prompt and an accent `▌` cursor on the line where the template asks for the answer; the button reads `enter check answer` rather than `space show answer` |
 | 5. a printable key | `type_key`, `KeyCode::Char(c)` | — | `ta.input.push(c)` — including `' '`, which is why space does not reveal here; `follow_input = true` | the input grows, scrolled into view if the card is longer than the screen |
 | 6. backspace | `type_key`, `KeyCode::Backspace` | — | `ta.input.pop()`; `follow_input = true` | one character shorter |
-| 7. scroll while typing | `type_key`, `KeyCode::Up` / `Down` | — | `self.scroll` saturating ∓1; `follow_input = false` | the card scrolls, the input with it |
+| 7. scroll while typing | `type_key`, `KeyCode::Up` / `Down` / `PageUp` / `PageDown` | — | `scroll_by` a row or half a page; `follow_input = false` | the card scrolls, the input with it |
+| 7a. `tab` | `type_key` → `toggle_hint` | — | `hint_open` flips and `front` is rendered again; nothing if the front has no hint | `▸ Definition` becomes `▾` and what it hides, or the other way round |
+| 7b. `ctrl-r`, `ctrl-s` | `type_key` → `handle_review` with `Action::Replay` / `Action::Suspend` | `guiPlayAudio` / `suspend` | as in [Review session](/flows/review-session); any other chord is ignored rather than typed as its letter | the keys row names these two and `ctrl+c`, not `r`, `s` and `q`, which would only be typed |
 | 8. `enter` | `type_key`, `KeyCode::Enter` → `reveal()` | `guiShowAnswer` | `ta.comparison = Some(typeans::compare(&ta.input, &ta.expected, opts))` with `opts` read from `config.type_cfg`; then `side = Side::Back`, `back = Some(render_side(answer_html, …))`, `image` recomputed from `back.images`, and `scroll` back to 0 | the answer, with the result on the line the template gives it, and the outline green or red |
 | 9. mark the token in the answer | still inside `reveal`, `App::render` runs `parse_type_field` on the answer's HTML for its marked output | — | none — the second `TypeField` is discarded | the back never shows a raw `[[type:…]]` either |
 | 10. draw the result | `typed_lines(ta, Side::Back, theme, width)` during the draw, spliced in at the mark | — | none | `✓ answer`, or `✗ typed  →  answer` with `Good` green, `Bad` red and struck through, `Missed` underlined |
@@ -154,10 +156,10 @@ returning a note string rather than an `Error`.
   `deckNamesAndIds` + `getDeckStats` and rebuilds the tree with the
   saved expansion and selection restored. Whatever was typed is
   discarded with the `Screen::Review` that held it.
-- **`Ctrl-C` while typing.** `run::event_loop`'s `is_ctrl_c` test runs
-  before `is_typing()`, so it still dispatches `Action::Quit` and tanki
-  exits. Without that ordering, `c` would be swallowed as input and the
-  universal exit would not work on a type card.
+- **`Ctrl-C` while typing.** `App::on_key` tests for it before
+  `is_typing()`, so it still dispatches `Action::Quit` and tanki exits.
+  Without that ordering `type_key` would ignore it like any other chord
+  and the universal exit would not work on a type card.
 - **Cards that are not type cards.** `parse_type_field` returns `None`,
   so does `build_type_answer`, and none of the above runs — see
   [Review session](/flows/review-session).
@@ -166,7 +168,7 @@ returning a note string rather than an `Error`.
 
 In call order:
 
-- `is_ctrl_c`, `event_loop` in `src/run.rs` — the key routing that puts
+- `App::on_key` in `src/app/state/mod.rs` — the key routing that puts
   the reviewer in typing mode
 - `enter_front` in `src/app/state/review.rs` — the caller, including the
   lazy `ord` closure around `cards_info`

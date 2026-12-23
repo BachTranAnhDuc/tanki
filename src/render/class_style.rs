@@ -39,6 +39,10 @@ pub struct ClassRule {
     /// Put between the element's children, for a row of items the template
     /// spaces apart in CSS alone.
     pub separator: &'static str,
+    /// Leave a blank line before it, unless it comes first or under a rule.
+    pub gap: bool,
+    /// It marks what comes next, so nothing may break the line between them.
+    pub lead: bool,
 }
 
 impl ClassRule {
@@ -68,6 +72,13 @@ impl ClassRule {
 
     fn uppercase(mut self) -> ClassRule {
         self.uppercase = true;
+        self
+    }
+
+    /// A block set apart from what is above it.
+    fn section(mut self) -> ClassRule {
+        self.block = true;
+        self.gap = true;
         self
     }
 
@@ -191,10 +202,14 @@ fn builtin(theme: &Theme) -> Vec<(String, ClassRule)> {
     push("hidden-audio", ClassRule::hidden());
     push("prompt-row", ClassRule::hidden());
     // A breadcrumb's `›` is meaningful, unlike the input prompt's: keep it, and
-    // keep its text on the same line even though the template uses a `<div>`.
+    // keep its text on the same line even though the template uses a `<div>`,
+    // which may hold blocks of its own.
     push(
         "breadcrumb-mark",
-        ClassRule::styled(theme.dim).affix("", " "),
+        ClassRule {
+            lead: true,
+            ..ClassRule::styled(theme.dim).affix("", " ")
+        },
     );
     push("breadcrumb-text", ClassRule::default().inline());
     push("law-breadcrumb", ClassRule::default().block());
@@ -205,12 +220,13 @@ fn builtin(theme: &Theme) -> Vec<(String, ClassRule)> {
     push("input-wrap", ClassRule::hidden());
     push("audio-link", ClassRule::hidden());
     // The row's only child is the hidden link, so the prefix stands alone and
-    // still signals that the card carries audio.
+    // still signals that the card carries audio. It names no key: the one that
+    // replays depends on whether an answer is being typed.
     push(
         "audio-row",
         ClassRule::styled(theme.dim)
             .block()
-            .affix("\u{266a} r: replay", ""),
+            .affix("\u{266a} audio", ""),
     );
 
     for (chip, style) in [
@@ -248,17 +264,24 @@ fn builtin(theme: &Theme) -> Vec<(String, ClassRule)> {
     for label in ["term-label", "syn-label", "ant-label"] {
         push(label, ClassRule::styled(theme.label).uppercase());
     }
+    push("headword", ClassRule::styled(theme.label));
     push("term-value", ClassRule::styled(theme.bold));
-    push("book-see-also", ClassRule::styled(theme.dim).block());
+    push("book-see-also", ClassRule::styled(theme.dim).section());
+    // Where the card is from, as separate pieces in one template and as a
+    // finished line in another.
+    push(
+        "provenance",
+        ClassRule {
+            separator: " \u{b7} ",
+            ..ClassRule::styled(theme.dim).section()
+        },
+    );
+    push("card-footer", ClassRule::styled(theme.dim).section());
+    for section in ["book-section", "book-tip"] {
+        push(section, ClassRule::default().section());
+    }
 
-    for block in [
-        "cloze-text",
-        "definition",
-        "section-body",
-        "book-section",
-        "book-tip",
-        "typeans",
-    ] {
+    for block in ["cloze-text", "definition", "section-body", "typeans"] {
         push(block, ClassRule::default().block());
     }
 
@@ -439,10 +462,10 @@ mod tests {
     }
 
     #[test]
-    fn audio_row_announces_replay() {
+    fn audio_row_announces_the_audio() {
         let m = map();
         let rule = m.rule_for("audio-row").expect("audio-row rule");
         assert!(rule.block);
-        assert!(rule.prefix.contains("replay"));
+        assert!(rule.prefix.contains("audio"));
     }
 }

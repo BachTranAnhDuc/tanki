@@ -11,7 +11,7 @@ plain terminal text.
 | Item | Purpose |
 |---|---|
 | `pub const RULE_SENTINEL: &str` | placeholder text emitted for `<hr>`/`.divider`; expanded to a real-width rule later by the UI layer |
-| `pub struct ClassRule { pub hidden: bool, pub block: bool, pub rule: bool, pub inline: bool, pub uppercase: bool, pub style: Style, pub prefix: String, pub suffix: String, pub separator: &'static str }` | the resolved behaviour for one class |
+| `pub struct ClassRule { pub hidden: bool, pub block: bool, pub rule: bool, pub inline: bool, pub uppercase: bool, pub style: Style, pub prefix: String, pub suffix: String, pub separator: &'static str, pub gap: bool, pub lead: bool }` | the resolved behaviour for one class |
 | `pub struct StyleOverride { pub fg: Option<String>, pub bold: Option<bool>, pub italic: Option<bool>, pub dim: Option<bool>, pub underline: Option<bool>, pub uppercase: Option<bool>, pub prefix: Option<String>, pub suffix: Option<String>, pub hidden: Option<bool>, pub block: Option<bool>, pub inline: Option<bool> }` | a `[styles."<class>"]` config entry — every field optional, `None` leaves the built-in untouched |
 | `pub struct ClassMap { table: Vec<(String, ClassRule)> }` | the resolved, ordered class table (fields private) |
 | `impl ClassMap { pub fn new(theme: &Theme, overrides: &BTreeMap<String, StyleOverride>) -> Result<ClassMap> }` | builds the built-in table and layers config overrides on top |
@@ -22,7 +22,7 @@ plain terminal text.
 
 `ClassRule` is a plain data bag; its `impl` block is a small
 builder API — `hidden()`, `styled(style)`, `.block()`, `.inline()`,
-`.uppercase()`, `.affix(prefix, suffix)` — used purely to keep the `builtin`
+`.uppercase()`, `.section()`, `.affix(prefix, suffix)` — used purely to keep the `builtin`
 table below readable as a sequence of `push("name", ClassRule::...)` calls
 rather than struct literals with every field spelled out.
 
@@ -53,10 +53,12 @@ dropped outright (audio holders and the input-prompt row have no terminal
 value); `breadcrumb-mark`/`breadcrumb-text`/`law-breadcrumb` cooperate to
 keep a `›` marker and its text on one line even though the template marks
 it up with `<div>`s (`inline` cancels the block-break a `<div>` would
-otherwise force); `prompt-mark`/`input-wrap`/`audio-link` are hidden
+otherwise force, and `lead` on the mark holds off any other until there is
+text beside it); `prompt-mark`/`input-wrap`/`audio-link` are hidden
 because tanki draws its own input and replay hint rather than
-reusing the template's; `audio-row` gets a `♪ r: replay` prefix since its
-only visible child is the (hidden) link. The `chip*` family are
+reusing the template's; `audio-row` gets a `♪ audio` prefix since its
+only visible child is the (hidden) link; it names no key, because the one that
+replays depends on whether an answer is being typed. The `chip*` family are
 words in a colour: the part-of-speech chip (`chip--pos`) and the register
 chip (`chip--register`) have their own and the rest are dim. What sets them
 apart is `meta-row`, the row templates put them in and space out in CSS: its
@@ -66,9 +68,12 @@ true`. `tip-label`/`section-label` are `.block().uppercase()` in the same
 colour (separate entries, so a config can style a tip apart), and
 `term-label`/`syn-label`/`ant-label` are uppercase but not forced to their
 own block (they sit inline before a value). A batch of container classes
-(`cloze-text`, `definition`, `section-body`, `book-section`, `book-tip`,
-`typeans`) are marked `.block()` with no other styling — they
-exist purely to force layout breaks. `typeGood`/`typeBad`/`typeMissed`
+(`cloze-text`, `definition`, `section-body`, `typeans`) are marked `.block()`
+with no other styling — they exist purely to force layout breaks.
+`book-section`, `book-tip`, `book-see-also`, `provenance` and `card-footer` are
+`.section()`: a block with a blank line above it. The last two say where the card
+is from, so they are dim, and `provenance` joins its pieces with ` · `.
+`headword` has the labels' colour. `typeGood`/`typeBad`/`typeMissed`
 map straight to the matching `Theme` fields, styling Anki's own type-answer
 feedback spans when they appear in rendered HTML.
 

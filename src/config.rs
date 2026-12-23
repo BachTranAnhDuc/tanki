@@ -11,9 +11,14 @@ pub enum Action {
     Replay,
     Undo,
     Suspend,
+    /// Open or shut the hint on a card's front.
+    Hint,
     Quit,
     ScrollUp,
     ScrollDown,
+    /// Review only: half of what the card shows, up or down.
+    PageUp,
+    PageDown,
     /// Deck picker only: open the selected node's children.
     Expand,
     /// Deck picker only: close the selected node, or step up to its parent.
@@ -112,6 +117,8 @@ fn parse_binding(s: &str) -> Option<(KeyCode, KeyModifiers)> {
         "right" => KeyCode::Right,
         "esc" | "escape" => KeyCode::Esc,
         "tab" => KeyCode::Tab,
+        "pageup" | "pgup" => KeyCode::PageUp,
+        "pagedown" | "pgdn" => KeyCode::PageDown,
         other if other.chars().count() == 1 => KeyCode::Char(other.chars().next().unwrap()),
         _ => return None,
     };
@@ -129,9 +136,12 @@ pub struct Keymap {
     pub replay: Vec<KeyBinding>,
     pub undo: Vec<KeyBinding>,
     pub suspend: Vec<KeyBinding>,
+    pub hint: Vec<KeyBinding>,
     pub quit: Vec<KeyBinding>,
     pub scroll_up: Vec<KeyBinding>,
     pub scroll_down: Vec<KeyBinding>,
+    pub page_up: Vec<KeyBinding>,
+    pub page_down: Vec<KeyBinding>,
     pub expand: Vec<KeyBinding>,
     pub collapse: Vec<KeyBinding>,
     pub back: Vec<KeyBinding>,
@@ -152,9 +162,12 @@ impl Default for Keymap {
             replay: vec![b("r")],
             undo: vec![b("u")],
             suspend: vec![b("s")],
+            hint: vec![b("tab")],
             quit: vec![b("q")],
             scroll_up: vec![b("k"), b("up")],
             scroll_down: vec![b("j"), b("down")],
+            page_up: vec![b("pageup")],
+            page_down: vec![b("pagedown")],
             expand: vec![b("l"), b("right")],
             collapse: vec![b("h"), b("left")],
             back: vec![b("esc")],
@@ -192,11 +205,20 @@ impl Keymap {
         if any(&self.suspend) {
             return Some(Action::Suspend);
         }
+        if any(&self.hint) {
+            return Some(Action::Hint);
+        }
         if any(&self.scroll_up) {
             return Some(Action::ScrollUp);
         }
         if any(&self.scroll_down) {
             return Some(Action::ScrollDown);
+        }
+        if any(&self.page_up) {
+            return Some(Action::PageUp);
+        }
+        if any(&self.page_down) {
+            return Some(Action::PageDown);
         }
         if any(&self.expand) {
             return Some(Action::Expand);

@@ -30,10 +30,12 @@ drives it: `App::new` builds the three long-lived inputs
 (`ThemeSource::new`, `Highlighter::new`, `ClassMap::new`; `App::refresh_theme`
 rebuilds them when Omarchy switches theme), `enter_front`
 and `reveal` call `render_side` once per card side (and `recolour_card`
-again after a theme switch), and
+again after a theme switch, and `toggle_hint` for the front when its hint
+opens or shuts), and
 `build_type_answer` and `reveal` call into `typeans`. The `ui` module
 only consumes — `Theme` in `ui::chrome`, `ui::picker`, `ui::done`,
-`ui::error` and `ui::review`, `RULE_SENTINEL` in `ui::review`,
+`ui::error` and `ui::review`, `RULE_SENTINEL`, `TABLE_SENTINEL` and
+`CardTable` in `ui::review`,
 `DiffKind` and `DiffSpan` in `ui::review::typing` — and it reads a
 `RenderedSide`'s `text` out of `Screen::Review`
 and never calls a `render` function that produces one. `config`
@@ -59,7 +61,7 @@ into `CompareOpts`.
 And `render` never learns the terminal width. It cannot: `render_side`
 runs when a card is entered, the width is a property of the frame being
 drawn, and the width changes under it on every resize. That single
-absence is the whole reason `RULE_SENTINEL` exists — see
+absence is the whole reason `RULE_SENTINEL` and `TABLE_SENTINEL` exist — see
 [Invariants](#invariants).
 
 The payoff is testability. `render_side`'s own `#[cfg(test)]` module
@@ -72,12 +74,13 @@ tests call `parse_type_field` / `cloze_expected` / `compare` on plain
 
 | Type | Direction | Defined in | Note |
 |---|---|---|---|
-| `pub fn render_side(html: &str, theme: &Theme, hl: &crate::render::code::Highlighter, classes: &ClassMap) -> RenderedSide` | in | `src/render/html.rs` | the whole rendering entry point; infallible |
-| `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String> }` | out | `src/render/html.rs` | fully owned, so it can be parked in `Screen::Review` |
+| `pub fn render_side(html: &str, hints_open: bool, theme: &Theme, hl: &crate::render::code::Highlighter, classes: &ClassMap) -> RenderedSide` | in | `src/render/html.rs` | the whole rendering entry point; infallible |
+| `pub struct RenderedSide { pub text: Text<'static>, pub images: Vec<String>, pub blanks: Vec<String>, pub tables: Vec<CardTable>, pub hints: Vec<Range<usize>> }` | out | `src/render/html.rs` | fully owned, so it can be parked in `Screen::Review` |
 | `pub const RULE_SENTINEL: &str = "\u{1}tanki-rule\u{1}"` | out | `src/render/class_style.rs` | two U+0001 bytes around a literal name — card text cannot collide with it |
+| `pub struct CardTable`, `CardTable::lines(&self, width: u16) -> Vec<Line>`, `pub const TABLE_SENTINEL: &str` | out | `src/render/table.rs` | a table's cells as text, laid out when it is drawn; the constant holds its place in `text` |
 | `pub fn ClassMap::new(theme: &Theme, overrides: &BTreeMap<String, StyleOverride>) -> Result<ClassMap>` | in | `src/render/class_style.rs` | fallible, like `ThemeSource::new`; both run at startup, and again together when Omarchy switches theme |
 | `pub fn ClassMap::rule_for(&self, class_attr: &str) -> Option<&ClassRule>` | within | `src/render/class_style.rs` | `walk` in `html.rs` is the only caller |
-| `pub struct ClassRule { pub hidden: bool, pub block: bool, pub rule: bool, pub inline: bool, pub uppercase: bool, pub style: Style, pub prefix: String, pub suffix: String }` | within | `src/render/class_style.rs` | `hidden` drops a subtree, `rule` emits `RULE_SENTINEL`, `inline` cancels a block-level tag's break |
+| `pub struct ClassRule { pub hidden: bool, pub block: bool, pub rule: bool, pub inline: bool, pub uppercase: bool, pub style: Style, pub prefix: String, pub suffix: String, pub separator: &'static str, pub gap: bool, pub lead: bool }` | within | `src/render/class_style.rs` | `hidden` drops a subtree, `rule` emits `RULE_SENTINEL`, `inline` cancels a block-level tag's break, `gap` leaves a blank line before a section, `lead` keeps a mark on the line of what it marks |
 | `pub struct StyleOverride { fg, bold, italic, dim, underline, uppercase, prefix, suffix, hidden, block, inline }` | in | `src/render/class_style.rs` | every field `Option`; `#[serde(default, deny_unknown_fields)]` |
 | `pub fn Highlighter::new(default_language: &str, theme: &Theme) -> Highlighter` | in | `src/render/code.rs` | fed `Config::default_code_language` (`"JavaScript"` by default) and the active theme, whose `syntax` colours it uses |
 | `pub fn Highlighter::highlight(&self, code: &str, language: Option<&str>) -> Vec<Line<'static>>` | within | `src/render/code.rs` | `<pre>` only |
@@ -119,7 +122,11 @@ which callers reach as `typeans::…`.
   a template asks for the typed answer: `parse_type_field` puts it in the
   HTML, the walk gives it a line of its own (or drops it inside a `<pre>`
   or a table, where a line cannot be spliced in), and `draw_review` puts
-  the input or the result there. **This page is the only place on the site that
+  the input or the result there. `TABLE_SENTINEL` is a whole line for a
+  table, for the same reason as a rule: `expand_tables` swaps each one,
+  in order, for `CardTable::lines` at the real width. It has to run
+  before anything is placed by line number, since a table is one line
+  until then. **This page is the only place on the site that
   explains the mechanism**;
   [render/html.rs](/walkthrough/render/html) says it emits one and
   [UI layout helpers](/walkthrough/ui/layout-helpers) says it expands
@@ -191,7 +198,7 @@ which callers reach as `typeans::…`.
 | an element's `class` matches no table entry | not a failure | `rule_for` → `None` | theme defaults; blocking decided by tag name alone |
 | `<pre>` with no `language-…` class, or an unknown one | not a failure | `Highlighter::highlight` falls through `find_syntax_by_token` → `find_syntax_by_name(default_language)` → `find_syntax_plain_text` | code coloured as `Config::default_code_language` (`JavaScript`) or left plain |
 | syntect's `highlight_line` returns `Err` | **swallowed** in `line_spans_or_fallback` | one unstyled `Span` carrying the raw line | that line keeps its text but loses its colour; `unwrap_or_default()` here would have dropped the content instead |
-| a `<tr>` whose children include no `<td>`/`<th>` | not a failure | skipped by `render_table` before `add_row` | that row is absent from the box drawing |
+| a `<tr>` whose children include no `<td>`/`<th>` | not a failure | skipped by `read_table` | that row is absent from the table |
 | malformed or unbalanced card HTML | not a failure | html5ever error-corrects inside `Html::parse_fragment` | best-effort text; no error path exists to take |
 | an `[[type:…]]` token naming a field the note lacks, an unresolvable cloze ordinal, or no deletion at that ordinal | not a failure | `build_type_answer` in `src/app/state/typing.rs` sets `unsupported: Some(note)` | a dim note in place of the input, and that one card falls back to a plain reveal — see [Type answer](/flows/type-answer) |
 
@@ -233,13 +240,13 @@ overrides. These are the only caches in the module, and they are keyed
 on nothing — there is no memo of rendered sides, so re-entering a card
 re-renders it from scratch.
 
-Per construct rather than per card: a `comfy_table::Table` for each
-`<table>`, a syntect `HighlightLines` for each `<pre>`, and a
+Per construct rather than per card: a `CardTable` for each `<table>`, a syntect `HighlightLines` for each `<pre>`, and a
 `String` of the whole `<pre>`'s descendant text via `node_text` before
 highlighting.
 
 Downstream, the drawing end pays per frame, not per card:
-`draw_review` clones the text of the side on screen, and `expand_rules` rebuilds the whole `Text` every redraw.
+`draw_review` clones the text of the side on screen, `expand_tables` lays each table out with `comfy_table`,
+`expand_rules` rebuilds the whole `Text`, and the wrapped text is counted once to know where scrolling ends, every redraw.
 `render` itself never blocks on I/O, but it runs on the same single
 thread as the draw loop, at the redraw cadence described under
 [Blocking model](/architecture/overview#blocking-model).

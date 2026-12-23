@@ -25,10 +25,48 @@ impl<C: AnkiClient> App<C> {
 
     /// One side of a card as styled text in the current theme. A type card's
     /// `[[type:…]]` token leaves a mark, where the input or the result goes.
-    fn render(&self, html: &str) -> RenderedSide {
+    /// The back has nothing left to spoil, so any hint on it is open.
+    fn render(&self, html: &str, side: Side) -> RenderedSide {
         let marked = typeans::parse_type_field(html).map(|(_, marked)| marked);
         let html = marked.as_deref().unwrap_or(html);
-        render_side(html, &self.theme, &self.highlighter, &self.classes)
+        let hints_open = side == Side::Back || self.hint_open;
+        render_side(
+            html,
+            hints_open,
+            &self.theme,
+            &self.highlighter,
+            &self.classes,
+        )
+    }
+
+    /// Moves the card by `rows`, and leaves it there: reading takes over from
+    /// keeping the input in view until the next letter.
+    pub(super) fn scroll_by(&mut self, rows: i32) {
+        let to = i32::from(self.scroll).saturating_add(rows);
+        self.scroll = to.clamp(0, i32::from(u16::MAX)) as u16;
+        self.follow_input = false;
+    }
+
+    /// Opens the hint on the front, or shuts it again. Not something Anki is
+    /// told about: a hint has no say in the grade.
+    pub(super) fn toggle_hint(&mut self) {
+        let Screen::Review {
+            card,
+            side: Side::Front,
+            front,
+            ..
+        } = &self.screen
+        else {
+            return;
+        };
+        if front.hints.is_empty() {
+            return;
+        }
+        self.hint_open = !self.hint_open;
+        let toggled = self.render(&card.question, Side::Front);
+        if let Screen::Review { front, .. } = &mut self.screen {
+            *front = toggled;
+        }
     }
 
     /// Renders the card on screen again, for a theme that has changed under
@@ -38,8 +76,10 @@ impl<C: AnkiClient> App<C> {
         let Screen::Review { card, back, .. } = &self.screen else {
             return;
         };
-        let new_front = self.render(&card.question);
-        let new_back = back.is_some().then(|| self.render(&card.answer));
+        let new_front = self.render(&card.question, Side::Front);
+        let new_back = back
+            .is_some()
+            .then(|| self.render(&card.answer, Side::Back));
         if let Screen::Review { front, back, .. } = &mut self.screen {
             *front = new_front;
             *back = new_back;
@@ -55,7 +95,8 @@ impl<C: AnkiClient> App<C> {
                 .ok()
                 .and_then(|v| v.first().map(|c| c.ord))
         });
-        let front = self.render(&card.question);
+        self.hint_open = false;
+        let front = self.render(&card.question, Side::Front);
         self.image = None;
         if let (Some(picker), Some(file)) = (self.picker.as_mut(), front.images.first()) {
             if let Ok(img) = crate::media::load_image(&self.media_dir, file) {
@@ -73,11 +114,14 @@ impl<C: AnkiClient> App<C> {
 
     pub(super) fn handle_review(&mut self, action: Action) -> Result<()> {
         match action {
-            Action::ScrollDown => self.scroll = self.scroll.saturating_add(1),
-            Action::ScrollUp => self.scroll = self.scroll.saturating_sub(1),
+            Action::ScrollDown => self.scroll_by(1),
+            Action::ScrollUp => self.scroll_by(-1),
+            Action::PageDown => self.scroll_by(i32::from(self.half_page)),
+            Action::PageUp => self.scroll_by(-i32::from(self.half_page)),
             // Tree navigation belongs to the picker; a stray `l`/`h` mid-review
             // must do nothing rather than scroll or grade.
             Action::Expand | Action::Collapse => {}
+            Action::Hint => self.toggle_hint(),
             Action::Back => self.return_to_picker()?,
             Action::Replay => {
                 // Anki is on the same side of the same card, and its autoplay
@@ -190,7 +234,7 @@ impl<C: AnkiClient> App<C> {
                 }
             }
 
-            let back = self.render(&answer_html);
+            let back = self.render(&answer_html, Side::Back);
             self.image = None;
             if let (Some(picker), Some(file)) = (self.picker.as_mut(), back.images.first()) {
                 if let Ok(img) = crate::media::load_image(&self.media_dir, file) {
