@@ -153,3 +153,7 @@ until text has a contrast of 4.5:1 with what is behind it and lines and bars
 Everything is drawn on your terminal's own background, with a tint only under
 the buttons, the keys and the selected deck, so a translucent terminal and kitty graphics keep
 working. An unknown name stops tanki at startup and lists the valid ones.
+
+## Licence
+
+[MIT](LICENSE)
