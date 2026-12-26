@@ -7,7 +7,7 @@
         "@upstash/context7-mcp@latest"
       ],
       "env": {
-        "CONTEXT7_API_KEY": "ctx7sk-3ca912b5-7937-4a96-8d39-01b58b23b39d"
+        "CONTEXT7_API_KEY": "${CONTEXT7_API_KEY}"
       }
     },
     "fetch": {
@@ -26,17 +26,6 @@
       "env": {
         "ANKI_CONNECT_URL": "http://localhost:8765"
       }
-    },
-    "filesystem": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@modelcontextprotocol/server-filesystem",
-        "/home/ducbach/OneDrive/Anh Duc/Obsidian Vault",
-        "/home/ducbach/OneDrive/Anh Duc/Obsidian Vault",
-        "/home/ducbach/.config",
-        "/home/ducbach/Documents/study/anki-awesome"
-      ]
     }
   }
 }
